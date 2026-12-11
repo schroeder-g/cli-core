@@ -321,6 +321,18 @@ describe('builds the argv', () => {
 		]);
 	});
 
+	test.each<[string[]]>([
+		[['task-engine', '--config=x.toml', 'a@b%c+d=e:f,g./h_i']],
+		[['a b', "it's", '', '*', '~/x', 'ok \u{2764}\u{fe0f}']],
+		[['=word', '=']],
+		[['a\u{7}b', '\u{1b}[31m', 'a\nb\tc\r', 'a\u{7f}b']],
+		[['a\u{9b}b', 'gnp\u{202e}.exe', 'a\u{200b}b', 'a\u{e0041}']],
+		[["it's\\\u{200b}", '\u{26a0}\u{fe0f}\u{200d}x', '$x', "$'"]],
+		[['\u{1f600}\u{200b}', 'x\u{1f600}']],
+	])('reads back what joinWords writes: %p', values => {
+		expect(splitWords(joinWords(values))).toEqual(values);
+	});
+
 	test('shows a control character as the shell would take it', () => {
 		expect(commandLine('f7', ['fx', 'ok@b.c\rx'])).toBe(
 			"f7 fx $'ok@b.c\\rx'",
