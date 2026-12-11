@@ -29,6 +29,9 @@ export const LOG_OPEN_FLAGS =
 
 export const LOG_MODE = 0o600;
 
+/** How long a capture past its timeout has to end before SIGKILL. */
+const KILL_GRACE_MS = 1000;
+
 const SPAWN_REASONS: Readonly<Record<string, string>> = {
 	ENOENT: 'not found on PATH',
 	EACCES: 'not executable',
@@ -53,11 +56,13 @@ interface Stdio {
 interface Resolved {
 	readonly argv: readonly string[];
 	readonly env: Readonly<Record<string, string>>;
+	readonly unset: readonly string[];
 }
 
 interface Unresolved {
 	readonly argv: readonly Arg[];
 	readonly env?: Readonly<Record<string, Arg>>;
+	readonly unset?: readonly string[];
 }
 
 interface Writer {
@@ -125,11 +130,18 @@ interface Reader {
 	cancel(): Promise<void>;
 }
 
-/** @public */
+/**
+ * A captured run: `timedOut` when the run was ended at its `timeoutMs`,
+ * its `code` then the signal's, and its output what it wrote until it
+ * ended.
+ *
+ * @public
+ */
 export interface CaptureResult {
 	readonly code: number;
 	readonly stdout: string;
 	readonly stderr: string;
+	readonly timedOut?: true;
 }
 
 const QUIET: Stdio = {
@@ -166,7 +178,7 @@ const reasonOf = (error: unknown): string => {
  * `what` names the run in that refusal.
  */
 async function resolved(
-	{ argv, env = {} }: Unresolved,
+	{ argv, env = {}, unset = [] }: Unresolved,
 	what: string,
 ): Promise<Resolved> {
 	const entries = Object.entries(env);
@@ -195,16 +207,31 @@ async function resolved(
 		env: Object.fromEntries(
 			entries.map(([name, arg]) => [name, value(arg, name)]),
 		),
+		unset,
 	};
 }
 
+/** The program's environment less `unset`, with `env` over it. */
+const environment = ({
+	env,
+	unset,
+}: Resolved): Record<string, string | undefined> => ({
+	...Object.fromEntries(
+		Object.entries(process.env).filter(
+			([name]) => !unset.includes(name),
+		),
+	),
+	...env,
+});
+
 function start(
-	{ argv, env }: Resolved,
+	values: Resolved,
 	program: string,
 	cwd: string,
 	stdio: Stdio,
 	detached = false,
 ): Subprocess {
+	const { argv } = values;
 	if (argv.length === 0) throw new Failure('a step names no program');
 	if (!existsSync(cwd))
 		throw new Failure(
@@ -213,7 +240,7 @@ function start(
 	try {
 		return Bun.spawn([...argv], {
 			cwd,
-			env: { ...process.env, ...env },
+			env: environment(values),
 			detached,
 			...stdio,
 		});
@@ -371,13 +398,13 @@ function stdioFor(
 
 /**
  * Starts a step's process with its secrets read, its env over the
- * program's, and its output forwarded, prefixed or logged as `output`
- * says. Rejects with `SpawnFailure` for a program that cannot start,
- * with `Failure` for a missing working directory, a value holding a
- * NUL byte or a log file that cannot open, and with whatever a
- * `resolve()` threw. A plan step's `gate` runs once the secrets are
- * read and before the spawn, so an interrupt that arrived during a
- * `resolve()` starts nothing.
+ * program's less what it unsets, and its output forwarded, prefixed or
+ * logged as `output` says. Rejects with `SpawnFailure` for a program
+ * that cannot start, with `Failure` for a missing working directory, a
+ * value holding a NUL byte or a log file that cannot open, and with
+ * whatever a `resolve()` threw. A plan step's `gate` runs once the
+ * secrets are read and before the spawn, so an interrupt that arrived
+ * during a `resolve()` starts nothing.
  *
  * @public
  */
@@ -427,22 +454,35 @@ export async function spawnChild(
 	};
 }
 
+async function textOf(reader: Reader | undefined): Promise<string> {
+	if (reader === undefined) return '';
+	const decoder = new TextDecoder();
+	let text = '';
+	for await (const chunk of chunksOf(reader))
+		text += decoder.decode(chunk, { stream: true });
+	return text + decoder.decode();
+}
+
 /**
  * Runs a read-only check's program with both streams captured, its
  * secrets read at the spawn, in `cwd` or the working directory, with
- * `env` over the program's. Rejects with `SpawnFailure` for a program
- * that cannot start, with `Failure` for a missing directory or a value
- * holding a NUL byte, and with whatever a `resolve()` threw.
+ * `env` over the program's less what `unset` names. Past `timeoutMs`
+ * the program is ended, SIGTERM then SIGKILL a second later, and the
+ * capture answers `timedOut` once it has gone, though a process it
+ * started still holds its output open. Rejects with
+ * `SpawnFailure` for a program that cannot start, with `Failure` for a
+ * missing directory or a value holding a NUL byte, and with whatever a
+ * `resolve()` threw.
  *
  * @public
  */
 export async function capture(
 	argv: readonly Arg[],
-	{ cwd, root, env, input }: CaptureOptions = {},
+	{ cwd, root, env, unset, input, timeoutMs }: CaptureOptions = {},
 ): Promise<CaptureResult> {
 	const program = shown(argv[0] ?? '');
 	const proc = start(
-		await resolved({ argv, env }, program),
+		await resolved({ argv, env, unset }, program),
 		program,
 		resolve(root ?? process.cwd(), cwd ?? '.'),
 		{
@@ -450,12 +490,37 @@ export async function capture(
 			...(input === undefined ? {} : { stdin: new Blob([input]) }),
 		},
 	);
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(pipeOf(proc.stdout)).text(),
-		new Response(pipeOf(proc.stderr)).text(),
-		proc.exited,
-	]);
-	return { code: exitCode(proc, code), stdout, stderr };
+	const readers = [
+		pipeOf(proc.stdout)?.getReader(),
+		pipeOf(proc.stderr)?.getReader(),
+	];
+	let timedOut = false;
+	const timer =
+		timeoutMs === undefined
+			? undefined
+			: setTimeout(() => {
+					timedOut = true;
+					proc.kill('SIGTERM');
+					const kill = setTimeout(
+						() => proc.kill('SIGKILL'),
+						KILL_GRACE_MS,
+					);
+					void proc.exited.then(() => {
+						clearTimeout(kill);
+						for (const reader of readers) void reader?.cancel();
+					});
+				}, timeoutMs);
+	try {
+		const [stdout, stderr, code] = await Promise.all([
+			textOf(readers[0]),
+			textOf(readers[1]),
+			proc.exited,
+		]);
+		const result = { code: exitCode(proc, code), stdout, stderr };
+		return timedOut ? { ...result, timedOut } : result;
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** @public */
@@ -478,8 +543,9 @@ const stderrOr = (stderr: string, code: number): string =>
 /**
  * A captured program's stdout, untrimmed, when it exits 0. Otherwise a
  * `Failure` naming the command, its secrets by reference, the `cwd`
- * when one was given and the cause; under `absent`, a stderr that
- * matches answers `undefined`, logged at debug with the cause.
+ * when one was given and the cause, or, for a program ended at its
+ * `timeoutMs`, that time; under `absent`, a stderr that matches answers
+ * `undefined`, logged at debug with the cause.
  *
  * @public
  */
@@ -496,11 +562,15 @@ export async function captureOrFail(
 	argv: readonly Arg[],
 	opts: CaptureOrFailOptions = {},
 ): Promise<string | undefined> {
-	const { code, stdout, stderr } = await capture(argv, opts);
-	if (code === 0) return stdout;
-	const cause = (opts.cause ?? stderrOr)(stderr, code);
+	const { code, stdout, stderr, timedOut } = await capture(argv, opts);
 	const command = commandLine(argv);
 	const at = opts.cwd === undefined ? '' : ` in ${opts.cwd}`;
+	if (timedOut)
+		throw new Failure(
+			`${command} timed out${at} after ${opts.timeoutMs! / 1000} s`,
+		);
+	if (code === 0) return stdout;
+	const cause = (opts.cause ?? stderrOr)(stderr, code);
 	if (opts.absent?.test(stderr)) {
 		log.debug('{command}{at} found nothing: {cause}', {
 			command,

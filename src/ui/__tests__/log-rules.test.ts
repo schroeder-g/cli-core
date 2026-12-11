@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { LogFollower } from '../../process/follower.ts';
 import { runMarker } from '../../process/logfiles.ts';
-import { LOG_RULES } from '../log-rules.ts';
+import { LOG_RULES, logRules } from '../log-rules.ts';
 import { paint } from '../paint.ts';
 
 const ERROR_STYLE = { color: 'red', bold: true };
@@ -93,6 +93,21 @@ describe('LOG_RULES', () => {
 		);
 		expect(paint(marker, LOG_RULES)).toEqual([
 			{ text: marker, style: { bold: true } },
+		]);
+	});
+
+	test('a marker without a glyph stands out under the rules made for it', () => {
+		const plain = runMarker('nt', { glyph: '' });
+		const line = plain.line(
+			'api',
+			new Date('2026-10-24T10:00:00.000Z'),
+		);
+		expect(paint(line, LOG_RULES)).not.toContainEqual({
+			text: line,
+			style: { bold: true },
+		});
+		expect(paint(line, logRules(plain))).toEqual([
+			{ text: line, style: { bold: true } },
 		]);
 	});
 
