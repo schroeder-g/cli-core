@@ -52,9 +52,9 @@ async function runStep(
 }
 
 /**
- * Runs the steps until one fails, then every `finally` step, then `then`
- * on success; answers the failing code, `128 + n` once a signal lets the
- * steps wind down, or 127 for a missing program. `dryRun` prints it.
+ * Runs steps until one fails, every `finally` step, then `then` on
+ * success. Answers the failing code, `128 + n` after a signal, or
+ * 127 for a missing program; `dryRun` prints the plan.
  */
 export async function runPlan<C extends Context>(
 	plan: Plan<C>,
