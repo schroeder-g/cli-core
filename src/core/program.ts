@@ -56,6 +56,7 @@ import type { ArgvReader } from './argv.ts';
 import { builders, isGroup, screenAt } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
+	Action,
 	Awaitable,
 	Command,
 	CommandBuilders,
@@ -492,6 +493,12 @@ function closedBy<C extends Context>(
 	});
 }
 
+/** Whether `action` runs, rather than being described, under `dryRun`. */
+const runsUnder = (
+	dryRun: boolean,
+	{ readOnly, dryRun: answers }: Action<never>,
+): boolean => !dryRun || readOnly === true || answers === 'self';
+
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
 	stdin: opts.stdin ?? process.stdin,
@@ -743,8 +750,7 @@ async function runWith<C extends Context, T>(
 		const ctx = contextOf(value);
 		const result = await value.plan(ctx);
 		if (isAction(result)) {
-			if (!value.dryRun || result.readOnly)
-				return await result.run(ctx);
+			if (runsUnder(value.dryRun, result)) return await result.run(ctx);
 			for (const line of result.describe(ctx.root)) writeOut(line);
 			return 0;
 		}

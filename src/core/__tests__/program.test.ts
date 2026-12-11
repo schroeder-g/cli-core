@@ -74,6 +74,20 @@ const fixtures = (ran: string[]) =>
 			plan: () => Promise.resolve(action(ran, true)),
 		}),
 		leaf({
+			name: 'preview',
+			description: 'Answers its own dry run.',
+			plan: () => ({
+				dryRun: 'self',
+				describe: () => {
+					throw new Error('a self-answering action is never described');
+				},
+				run: ctx => {
+					ctx.stdout.write(ctx.dryRun ? 'would write\n' : 'wrote\n');
+					return 0;
+				},
+			}),
+		}),
+		leaf({
 			name: 'fail',
 			description: 'Fails.',
 			plan: () => Promise.reject(new Failure('busy port')),
@@ -422,6 +436,20 @@ describe('the program run', () => {
 		expect(acted.code).toBe(0);
 		expect(acted.stdout).toBe('acted\n');
 		expect(ran).toEqual(['ran', 'ran']);
+	});
+
+	test('runs an action that answers its own dry run, which reads it from its context', async () => {
+		const program = fixtures([]);
+		expect(await run(['--dry-run', 'preview'], { program })).toEqual({
+			code: 0,
+			stdout: 'would write\n',
+			stderr: '',
+		});
+		expect(await run(['preview'], { program })).toEqual({
+			code: 0,
+			stdout: 'wrote\n',
+			stderr: '',
+		});
 	});
 
 	test('maps a failure to 1 and an unknown error to 1 with its stack at debug', async () => {

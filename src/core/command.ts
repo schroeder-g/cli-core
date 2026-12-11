@@ -41,12 +41,19 @@ export interface Context extends Streams {
 
 /**
  * A command that is no sequence of steps. `--dry-run` prints
- * `describe()` instead of running it, unless it is `readOnly`.
+ * `describe()` instead of running it, unless it is `readOnly`, which
+ * writes nothing, or answers its dry run itself.
  */
 export interface Action<C extends Context = Context> {
 	describe(root: string): string[];
 	run(ctx: C): Awaitable<number>;
 	readonly readOnly?: boolean;
+	/**
+	 * Who answers `--dry-run`: `'describe'`, the default, prints
+	 * `describe()`; `'self'` runs the action, which reads `ctx.dryRun`
+	 * and answers its own preview.
+	 */
+	readonly dryRun?: 'describe' | 'self';
 }
 
 export type Planner<T, C extends Context = Context> = (
