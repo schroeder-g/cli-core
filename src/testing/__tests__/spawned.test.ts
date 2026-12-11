@@ -53,6 +53,22 @@ describe('runSpawned', () => {
 		]).toEqual(['late\n', 'late\n']);
 	});
 
+	test('waits out a process the run left running though a collection runs while it waits', async () => {
+		const dir = scratch.make();
+		const collected = setInterval(() => Bun.gc(true), 20);
+		const run = await runSpawned(
+			[
+				'sh',
+				'-c',
+				'(sleep 0.3; echo late > left) </dev/null >/dev/null 2>&1 &',
+			],
+			{ cwd: dir },
+		);
+		clearInterval(collected);
+		expect(run.code).toBe(0);
+		expect(readFileSync(join(dir, 'left'), 'utf8')).toBe('late\n');
+	});
+
 	test('answers 128 and the number of the signal that ended the run', async () => {
 		expect((await runSpawned(['sh', '-c', 'kill -TERM $$'])).code).toBe(
 			143,

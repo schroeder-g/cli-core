@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process';
-import type { Readable } from 'node:stream';
+import type { Subprocess } from 'bun';
+import { closeSync } from 'node:fs';
 
-import { FAILED, signalExit } from '../core/exit.ts';
+import { signalExit } from '../core/exit.ts';
 import type { Environment } from '../core/xdg.ts';
 import type { Run } from './program.ts';
 
@@ -14,16 +14,37 @@ export interface SpawnedRunOptions {
 	readonly stdin?: string;
 }
 
-const textOf = (stream: Readable): Promise<string> =>
-	new Promise((resolve, reject) => {
-		let text = '';
-		stream.setEncoding('utf8');
-		stream.on('data', (chunk: string) => {
-			text += chunk;
+const HELD = 3;
+
+const UNSUPPORTED_STDIO = 'ERR_INVALID_ARG_TYPE';
+
+interface Holding {
+	readonly proc: Subprocess<Blob, 'pipe', 'pipe'>;
+	/** Whether the held descriptor is the run's to close. */
+	readonly owned: boolean;
+}
+
+function spawnHolding(
+	argv: readonly string[],
+	{ cwd, env, stdin = '' }: SpawnedRunOptions,
+): Holding {
+	const spawnWith = (held: 'socket-fd' | 'pipe') =>
+		Bun.spawn([...argv], {
+			cwd,
+			env,
+			stdio: [new Blob([stdin]), 'pipe', 'pipe', held],
 		});
-		stream.once('end', () => resolve(text));
-		stream.once('error', reject);
-	});
+
+	try {
+		return { proc: spawnWith('socket-fd'), owned: true };
+	} catch (error) {
+		// Bun 1.3 knows no socket-fd, and itself closes a pipe it opened
+		// past stderr once it collects the process.
+		if ((error as { code?: unknown }).code !== UNSUPPORTED_STDIO)
+			throw error;
+		return { proc: spawnWith('pipe'), owned: false };
+	}
+}
 
 /**
  * One run of `argv` as a process of its own, its streams captured,
@@ -35,42 +56,20 @@ const textOf = (stream: Readable): Promise<string> =>
  */
 export async function runSpawned(
 	argv: readonly string[],
-	{ cwd, env, stdin = '' }: SpawnedRunOptions = {},
+	options: SpawnedRunOptions = {},
 ): Promise<Run> {
-	const [program = '', ...args] = argv;
-	const child = spawn(program, args, {
-		cwd,
-		env,
-		stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
-	});
-	const exited = new Promise<number>(resolve => {
-		child.once('exit', (code, signal) =>
-			resolve(code ?? (signal === null ? FAILED : signalExit(signal))),
-		);
-	});
-	const failed = new Promise<never>((_resolve, reject) => {
-		child.once('error', reject);
-	});
-	// Bun leaves a child that could not start no streams, and emits its
-	// error after.
-	const held = child.stdio[3] as Readable | null;
-	if (held === null) return failed;
-	const released = new Promise<void>(resolve => {
-		held.once('close', () => resolve());
-		held.resume();
-	});
-	// A program that ends without reading its input breaks the pipe
-	// under the write.
-	child.stdin.once('error', () => undefined);
-	child.stdin.end(stdin);
-	const [code, stdout, stderr] = await Promise.race([
-		failed,
-		Promise.all([
-			exited,
-			textOf(child.stdout),
-			textOf(child.stderr),
-			released,
-		]),
+	const { proc, owned } = spawnHolding(argv, options);
+	const held = proc.stdio[HELD] as number;
+	const [exited, stdout, stderr] = await Promise.all([
+		proc.exited,
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+		Bun.file(held).stream().pipeTo(new WritableStream()),
 	]);
+	if (owned) closeSync(held);
+	// Read after the descriptor drains, so that Bun 1.3 cannot collect
+	// the process and close the descriptor under the read.
+	const signal = proc.signalCode;
+	const code = typeof signal === 'string' ? signalExit(signal) : exited;
 	return { code, stdout, stderr };
 }
