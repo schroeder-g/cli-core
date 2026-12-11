@@ -1,4 +1,5 @@
 export * from '@optique/core/constructs';
+export * from '@optique/core/dependency';
 export * from '@optique/core/message';
 export * from '@optique/core/modifiers';
 export * from '@optique/core/nonempty';
