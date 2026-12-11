@@ -9,7 +9,6 @@ import type { InputStream } from '../../core/streams.ts';
 import { presentView } from '../../ui/screen.ts';
 import type { Exit } from '../../ui/screen.ts';
 import {
-	capture,
 	drive,
 	keepingListeners,
 	open,
@@ -79,7 +78,7 @@ const probing = <T,>(
 	onKey: (exit: Exit<T>, key: string) => void,
 ) =>
 	presentView({
-		io: { stdin, stdout, stderr: capture() },
+		io: { stdin, stdout, stderr: stdout },
 		refusal: 'needs a terminal',
 		view: () => Promise.resolve(Probe),
 		props: (exit: Exit<T>) => ({
@@ -137,7 +136,7 @@ describe('drive', () => {
 			open((stdin, stdout) => {
 				stdin.on('data', (key: Buffer) => pressed.push(key.toString()));
 				return presentView({
-					io: { stdin, stdout, stderr: capture() },
+					io: { stdin, stdout, stderr: stdout },
 					refusal: 'needs a terminal',
 					view: () => Promise.resolve(List),
 					props: (exit: Exit<string>) => ({

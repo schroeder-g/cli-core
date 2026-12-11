@@ -1,12 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	drive,
-	hermetic,
-	open,
-	shown,
-	terminal,
-} from '../../testing/index.ts';
+import { drive, hermetic, open, shown } from '../../testing/index.ts';
 import {
 	configFromArgv,
 	isGlobal,
@@ -206,7 +200,12 @@ describe('bare', () => {
 			const loader = recording();
 			const { result } = await drive(
 				open((stdin, stderr) =>
-					run(argv, { stdin, stderr, load: loader.load }),
+					run(argv, {
+						stdin,
+						stdout: stderr,
+						stderr,
+						load: loader.load,
+					}),
 				),
 				[
 					shown('❯ infra', DOWN),
@@ -269,10 +268,11 @@ describe('configFromArgv', () => {
 
 	test("a group's screen loads the file --config=FILE names", async () => {
 		const loader = recording();
-		const opened = await run(['--config=fx.toml', 'dev'], {
-			stdin: terminal(),
-			load: loader.load,
-		});
+		const opened = await run(
+			['--config=fx.toml', 'dev'],
+			{ load: loader.load },
+			{ tty: true },
+		);
 		expect(opened.stdout).toBe('the dev screen\n');
 		expect(loader.asked).toEqual(['fx.toml']);
 	});

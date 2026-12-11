@@ -5,7 +5,7 @@ import { string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import type { Run } from '../../testing/index.ts';
+import type { CapturedRunOptions, Run } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
 import { commands } from '../program.ts';
@@ -114,8 +114,14 @@ export const fixture = program({
 export const run = (
 	argv: readonly string[],
 	opts: RunProgramOptions<Context, FixtureConfig> = {},
+	capturing?: CapturedRunOptions,
 ): Promise<Run> =>
-	runCaptured(fixture.run, argv, {
-		load: hermetic(config),
-		...opts,
-	});
+	runCaptured(
+		fixture.run,
+		argv,
+		{
+			load: hermetic(config),
+			...opts,
+		},
+		capturing,
+	);

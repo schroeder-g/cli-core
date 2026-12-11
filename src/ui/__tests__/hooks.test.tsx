@@ -3,13 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { Text } from 'ink';
 import type { ReactNode } from 'react';
 
-import {
-	again,
-	capture,
-	drive,
-	open,
-	shown,
-} from '../../testing/index.ts';
+import { again, drive, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
 import { useHelp } from '../hooks/useHelp.ts';
 import { useScreen } from '../hooks/useScreen.ts';
@@ -45,7 +39,7 @@ const driveRows = (steps: readonly Step[]) =>
 	drive(
 		open((stdin, stdout) =>
 			presentView({
-				io: { stdin, stdout, stderr: capture() },
+				io: { stdin, stdout, stderr: stdout },
 				refusal: 'needs a terminal',
 				view: rows,
 				props: (exit: Exit<string>) => ({
