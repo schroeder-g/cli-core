@@ -337,8 +337,9 @@ export interface DefinedProgram<C extends Context, T> {
 	/**
 	 * Whether the run needs `group` loaded: the arguments open on it, a
 	 * completion request names it, or the builder is about to open, on
-	 * its leaf or on an argv of globals alone when the run is on a
-	 * terminal, as `interactive` judges it for a screen.
+	 * its leaf or on an argv of globals alone, no dry run among them,
+	 * when the run is on a terminal, as `interactive` judges it for a
+	 * screen.
 	 */
 	readonly needs: (
 		argv: readonly string[],
@@ -387,6 +388,18 @@ const screenOf = <C extends Context>(
 	&& !read.wantsHelp(argv)
 		? screenAt(commands, path)
 		: undefined;
+
+/**
+ * Whether an argv of globals alone opens the builder: on a terminal,
+ * with no dry run asked, which lists the root instead, as it lists a
+ * group.
+ */
+const opensBuilder = (
+	read: ArgvReader,
+	argv: readonly string[],
+	onTerminal: boolean,
+): boolean =>
+	onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
 
 /** `own`, a command's footer, then `closing`, a paragraph apart. */
 const footerOf = (
@@ -728,7 +741,7 @@ async function runWith<C extends Context, T>(
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage));
 		if (read.bare(argv))
-			return onTerminal
+			return opensBuilder(read, argv, onTerminal)
 				? await reenter(loaded, read, [])
 				: await usage(program, []);
 		const placed = await place(program, read.words(argv));
@@ -842,7 +855,8 @@ function defineProgram<C extends Context, T>(
 		const [head, second] = reader.words(argv);
 		if (head === COMPLETION)
 			return needs(argv.slice(argv.indexOf(COMPLETION) + 2), group);
-		if (head === undefined) return onTerminal;
+		if (head === undefined)
+			return opensBuilder(reader, argv, onTerminal);
 		return (
 			head === group
 			|| head === builderLeaf

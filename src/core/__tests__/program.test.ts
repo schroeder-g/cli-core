@@ -12,7 +12,7 @@ import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
 import type { Session } from '../program.ts';
-import { run } from './fixture.ts';
+import { fixture, run } from './fixture.ts';
 
 const SECRET_VALUE = 'hunter2';
 
@@ -364,6 +364,23 @@ describe('the program run', () => {
 			code: 2,
 			stdout: '',
 		});
+	});
+
+	test('opens no builder for a bare --dry-run, as it opens no screen for a group', async () => {
+		const input = terminal();
+		const stderr = screen();
+		const ending = setTimeout(() => input.end(), 200);
+		const { code } = await run(['--dry-run'], {
+			stdin: input,
+			stdout: screen(),
+			stderr,
+			env: { NO_COLOR: '1' },
+		});
+		clearTimeout(ending);
+		expect(code).toBe(2);
+		expect(stderr.text()).toStartWith('Fixes things.\nUsage: fx ');
+		expect(fixture.needs([], 'infra', true)).toBe(true);
+		expect(fixture.needs(['--dry-run'], 'infra', true)).toBe(false);
 	});
 
 	test('opens no screen and no builder unless stdin, stdout and stderr are all terminals', async () => {
