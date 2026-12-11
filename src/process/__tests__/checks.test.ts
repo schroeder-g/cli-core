@@ -20,7 +20,12 @@ import { join } from 'node:path';
 
 import { FAILED } from '../../core/exit.ts';
 import { capture } from '../../testing/index.ts';
-import { allInOrder, loggedCheck, runChecks } from '../checks.ts';
+import {
+	allInOrder,
+	checkOutcomes,
+	loggedCheck,
+	runChecks,
+} from '../checks.ts';
 import type { Check, CheckOutcome } from '../checks.ts';
 
 const SECONDS = String.raw`\d+\.\d s`;
@@ -148,6 +153,48 @@ describe('runChecks', () => {
 		]);
 	});
 
+	test('reports a check that throws as a failure and the checks after it', async () => {
+		const stdout = capture();
+		const code = await runChecks(
+			[
+				{
+					name: 'throws',
+					run: () => Promise.reject(new Error('no config')),
+				},
+				answering('after', { ok: true, detail: 'ran' }),
+			],
+			stdout,
+		);
+		expect(code).toBe(FAILED);
+		expect(lines(stdout.text())).toEqual([
+			'✗ throws no config',
+			'✓ after ran',
+			'1 of 2 checks failed: throws',
+		]);
+	});
+
+	test('shows the control characters of a detail, a fix and the output as text', async () => {
+		const stdout = capture();
+		await runChecks(
+			[
+				answering('passes', { ok: true, detail: 'v1\u001b[2J' }),
+				answering('fails', {
+					ok: false,
+					detail: 'exit 1\r',
+					fix: 'read\u0007 it',
+					output: ['\u001b]0;title\u0007', 'a\tb'],
+				}),
+			],
+			stdout,
+		);
+		expect(lines(stdout.text()).slice(0, 4)).toEqual([
+			'✓ passes v1\\x1b[2J',
+			'✗ fails exit 1\\x0d — read\\x07 it',
+			'    \\x1b]0;title\\x07',
+			'    a\tb',
+		]);
+	});
+
 	test('answers 0 when every check passes, and counts one check as one', async () => {
 		const stdout = capture();
 		expect(
@@ -174,6 +221,50 @@ describe('runChecks', () => {
 			failing,
 		);
 		expect(lines(failing.text()).at(-1)).toBe('1 of 1 check failed: a');
+	});
+});
+
+describe('checkOutcomes', () => {
+	test('hands on each outcome under its name in the order given, and answers them all', async () => {
+		const slow = deferred<CheckOutcome>();
+		const handed: string[] = [];
+		const outcomes = checkOutcomes(
+			[
+				{ name: 'slow', run: () => slow.promise },
+				answering('fine', { ok: true, detail: '1.2.3' }),
+			],
+			({ name }) => handed.push(name),
+		);
+		await Bun.sleep(0);
+		expect(handed).toEqual([]);
+		slow.resolve({ ok: false, detail: 'late', fix: 'wait' });
+		expect(await outcomes).toEqual([
+			{ name: 'slow', ok: false, detail: 'late', fix: 'wait' },
+			{ name: 'fine', ok: true, detail: '1.2.3' },
+		]);
+		expect(handed).toEqual(['slow', 'fine']);
+	});
+
+	test('fails a check that throws with its message, and runs every check after it', async () => {
+		expect(
+			await checkOutcomes([
+				{
+					name: 'throws',
+					run: () => {
+						throw new Error('no config');
+					},
+				},
+				{
+					name: 'rejects',
+					run: () => Promise.reject(new Error('gone')),
+				},
+				answering('after', { ok: true, detail: 'ran' }),
+			]),
+		).toEqual([
+			{ name: 'throws', ok: false, detail: 'no config', fix: '' },
+			{ name: 'rejects', ok: false, detail: 'gone', fix: '' },
+			{ name: 'after', ok: true, detail: 'ran' },
+		]);
 	});
 });
 
