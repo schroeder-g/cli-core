@@ -183,6 +183,35 @@ describe('LogViewer', () => {
 		expect(given.result).toBe('back');
 	});
 
+	test('acts on each key of a run sent in one write: a pattern and its Enter, and scrolling', async () => {
+		const { logs } = follower(
+			Array.from({ length: 30 }, (_, at) => `line ${at}`),
+			['ready'],
+		);
+		const driven = await view(logs, [
+			matching(/showing \d+-31 of 31 · following/, 'kkk'),
+			matching(
+				/showing \d+-28 of 31(?! · following)[^\n]*$/m,
+				'G/line 2\r',
+			),
+			matching(
+				/\/ line 2[\s\S]*showing 1-11 of 11 · following[^\n]*$/m,
+				'q',
+			),
+		]);
+		expect(driven.result).toBe('back');
+	});
+
+	test('opens and closes the key list on ? and q in one write, and the key after them toggles a source', async () => {
+		const { logs } = follower(['up'], ['ready']);
+		const driven = await view(logs, [
+			shown('showing 1-2 of 2', '?q2'),
+			shown('1 filtered out', 'q'),
+		]);
+		expect(driven.result).toBe('back');
+		expect(driven.screen).not.toContain('? or q closes');
+	});
+
 	test('follows the newest line, and holds still once scrolled back while lines come in', async () => {
 		const { logs, files } = follower(
 			Array.from({ length: 30 }, (_, at) => `line ${at}`),

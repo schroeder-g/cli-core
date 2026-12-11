@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useLive } from './useLive.ts';
 
 export interface Checklist {
+	/** The names checked, as the last toggle left them. */
 	readonly checked: ReadonlySet<string>;
 	readonly has: (name: string) => boolean;
 	/** Checks or unchecks one name; `pull` names what checking adds. */
@@ -35,11 +36,14 @@ export function useChecklist(
 		onHeld,
 	}: ChecklistRules = {},
 ): Checklist {
-	const [checked, setChecked] = useState<ReadonlySet<string>>(initial);
+	const [, current, setChecked] = useLive<ReadonlySet<string>>(initial);
 	return {
-		checked,
-		has: name => checked.has(name),
+		get checked() {
+			return current();
+		},
+		has: name => current().has(name),
 		toggle: name => {
+			const checked = current();
 			if (checked.has(name)) {
 				const by = holds(name, checked);
 				if (by.length > 0) {
@@ -53,7 +57,7 @@ export function useChecklist(
 		},
 		toggleAll: () =>
 			setChecked(
-				checked.size === names.length ? new Set() : new Set(names),
+				current().size === names.length ? new Set() : new Set(names),
 			),
 	};
 }
