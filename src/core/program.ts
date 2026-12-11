@@ -13,6 +13,7 @@ import type { Mode, Parser } from '@optique/core/parser';
 import {
 	argument,
 	command,
+	constant,
 	flag,
 	option,
 } from '@optique/core/primitives';
@@ -74,8 +75,18 @@ import type { Environment } from './xdg.ts';
 const PARAGRAPH_BREAK = '\n\n';
 const USAGE_LABEL = 'Usage:';
 
+/** What the globals ask of a leaf's run, as its context carries it. */
+type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
+
 /** The leaf that opens the builder, unless the program names another. */
 const BUILDER = 'i';
+
+const JSON_OPTION = '--json';
+
+const YES_OPTION = '--yes';
+
+/** What a run that opens a screen or the builder was asked: nothing. */
+const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 
 /**
  * A group loaded only for an argv that opens on it: help and
@@ -108,6 +119,8 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly description?: string;
 	/** Text closing every help page, after its sections. */
 	readonly footer?: string;
+	/** The globals the program takes beside cli-core's own. */
+	readonly globals?: DeclaredGlobals;
 	/**
 	 * The top-level commands, in help's order; a lazy group stands in
 	 * place.
@@ -163,37 +176,66 @@ type BuilderRequest = {
 	readonly builder: readonly string[];
 };
 
+/**
+ * The globals a program opts into: `--json`, which asks for the result
+ * alone, as JSON, and `--yes`, which answers every confirmation. Each
+ * is on the context, false when the program declares none.
+ */
+export interface DeclaredGlobals {
+	readonly json?: boolean;
+	readonly yes?: boolean;
+}
+
 /** What the globals parse to, beside the leaf or the builder request. */
 type Globals = {
 	readonly dryRun: boolean;
+	readonly json: boolean;
+	readonly yes: boolean;
 	readonly config: string | undefined;
 	readonly level: LogLevel;
 };
 
-const globals = object({
-	dryRun: option(DRY_RUN_OPTION, {
-		description: doc('Print what would run and run nothing.'),
-	}),
-	config: optional(
-		option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
-			description: doc('The config file, over the default locations.'),
+/** The flag `name` where the program declares it, else always false. */
+const optIn = (
+	takes: boolean | undefined,
+	name: `--${string}`,
+	description: string,
+): Parser<'sync', boolean, unknown> =>
+	takes === true
+		? option(name, { description: doc(description) })
+		: constant(false);
+
+const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
+	object({
+		dryRun: option(DRY_RUN_OPTION, {
+			description: doc('Print what would run and run nothing.'),
 		}),
-	),
-	level: withDefault(
-		or(
-			map(
-				flag(...QUIET_FLAGS, { description: doc('Log errors only.') }),
-				(): LogLevel => 'error',
-			),
-			verbosity({
-				short: VERBOSE_SHORT,
-				long: VERBOSE_LONG,
-				baseLevel: BASE_LEVEL,
+		json: optIn(json, JSON_OPTION, 'Print the result alone, as JSON.'),
+		yes: optIn(yes, YES_OPTION, 'Answer yes to every confirmation.'),
+		config: optional(
+			option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
+				description: doc(
+					'The config file, over the default locations.',
+				),
 			}),
 		),
-		BASE_LEVEL,
-	),
-});
+		level: withDefault(
+			or(
+				map(
+					flag(...QUIET_FLAGS, {
+						description: doc('Log errors only.'),
+					}),
+					(): LogLevel => 'error',
+				),
+				verbosity({
+					short: VERBOSE_SHORT,
+					long: VERBOSE_LONG,
+					baseLevel: BASE_LEVEL,
+				}),
+			),
+			BASE_LEVEL,
+		),
+	});
 
 /**
  * The globals over a tree of leaves: the shape every program has. Help
@@ -204,11 +246,12 @@ const globals = object({
  */
 export function withGlobals<C extends Context>(
 	tree: Parser<Mode, Command<C> | BuilderRequest, unknown>,
+	declared?: DeclaredGlobals,
 ): Program<C> {
 	return offeringFlags(
 		merge(
 			section(COMMANDS_SECTION, tree),
-			section(FLAGS_SECTION, globals),
+			section(FLAGS_SECTION, globalsOf(declared)),
 		),
 	);
 }
@@ -326,7 +369,7 @@ const sharedOptions = <C extends Context, T>(
 		command: { group: COMMANDS_SECTION },
 		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
 	},
-	usageLine: () => synopsisOver(globals.usage),
+	usageLine: () => synopsisOver(globalsOf(spec.globals).usage),
 	showDefault: true,
 	completion: { command: { group: COMMANDS_SECTION } },
 	errorExitCode: REFUSED,
@@ -402,12 +445,14 @@ async function runWith<C extends Context, T>(
 	};
 
 	/** The run's context, once the config is loaded. */
-	const contextOf = (dryRun: boolean): C =>
+	const contextOf = ({ dryRun, json, yes }: Asked = NOTHING_ASKED): C =>
 		session.context({
 			root: root(),
 			cwd,
 			env,
 			dryRun,
+			json,
+			yes,
 			stdin,
 			stdout,
 			stderr,
@@ -422,7 +467,7 @@ async function runWith<C extends Context, T>(
 		read: ArgvReader,
 		path: readonly string[],
 	) => {
-		contextOf(false);
+		contextOf();
 		const assembled = await openBuilder(
 			spec.name,
 			loaded.program,
@@ -539,7 +584,7 @@ async function runWith<C extends Context, T>(
 			: undefined;
 		if (screen !== undefined) {
 			loadConfig({ config: configFromArgv(argv) });
-			return await screen(contextOf(false));
+			return await screen(contextOf());
 		}
 		if (namesGroup(placed, path)) return await usage(program, path);
 		const value = await parse(program, placed.path);
@@ -547,7 +592,7 @@ async function runWith<C extends Context, T>(
 			await configureLogging(value.level, writeErr);
 		if ('builder' in value)
 			return await reenter(loaded, read, value.builder);
-		const ctx = contextOf(value.dryRun);
+		const ctx = contextOf(value);
 		const result = await value.plan(ctx);
 		if (isAction(result)) {
 			if (!value.dryRun || result.readOnly)
@@ -629,7 +674,7 @@ function defineProgram<C extends Context, T>(
 		const [first, ...rest] = resolveAll(loaded);
 		if (first === undefined)
 			throw new Error(`${spec.name} declares no command`);
-		return withGlobals<C>(or(first, ...rest, ...builder));
+		return withGlobals<C>(or(first, ...rest, ...builder), spec.globals);
 	};
 
 	const reader: ArgvReader = argvReader(valuedOptions(build().usage));

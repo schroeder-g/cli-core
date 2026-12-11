@@ -326,3 +326,81 @@ describe("a run's environment", () => {
 		});
 	});
 });
+
+describe('the globals a program declares', () => {
+	const asked = leaf({
+		name: 'asked',
+		description: 'Print what was asked.',
+		plan: () => ({
+			describe: () => [],
+			run: ctx => {
+				ctx.stdout.write(`json=${ctx.json} yes=${ctx.yes}\n`);
+				return 0;
+			},
+		}),
+	});
+
+	const session = () => ({
+		context: (base: Context) => ({ ...base, greeting: 'hello' }),
+	});
+
+	const declaring = program({
+		name: 'dc',
+		globals: { json: true, yes: true },
+		commands: [asked, wave],
+		session,
+	});
+
+	const plain = program({
+		name: 'pl',
+		commands: [asked, wave],
+		session,
+	});
+
+	const runOf = (defined: typeof plain) => (argv: readonly string[]) =>
+		runCaptured(defined.run, argv, { load: hermetic(config) });
+
+	test('reach the action through its context, at any position', async () => {
+		for (const argv of [
+			['--json', 'asked'],
+			['asked', '--json'],
+		])
+			expect(await runOf(declaring)(argv)).toMatchObject({
+				code: 0,
+				stdout: 'json=true yes=false\n',
+			});
+		expect(
+			await runOf(declaring)(['--yes', 'asked', '--json']),
+		).toMatchObject({ code: 0, stdout: 'json=true yes=true\n' });
+	});
+
+	test('are listed under Flags and offered by completion', async () => {
+		const { stdout } = await runOf(declaring)(['--help']);
+		const flags = stdout.split('\nFlags:\n')[1] ?? '';
+		expect(flags).toMatch(
+			/\n?\s+--json\s+Print the result alone, as JSON\./,
+		);
+		expect(flags).toMatch(
+			/\s+--yes\s+Answer yes to every confirmation\./,
+		);
+		const offered = await runOf(declaring)([
+			'completion',
+			'zsh',
+			'asked',
+			'-',
+		]);
+		expect(offered.stdout).toMatch(/^--json\b/m);
+		expect(offered.stdout).toMatch(/^--yes\b/m);
+	});
+
+	test('are false, and refused as flags, where the program declares none', async () => {
+		expect(await runOf(plain)(['asked'])).toMatchObject({
+			code: 0,
+			stdout: 'json=false yes=false\n',
+		});
+		expect((await runOf(plain)(['asked', '--json'])).code).toBe(2);
+		expect((await runOf(plain)(['--help'])).stdout).not.toContain(
+			'--json',
+		);
+	});
+});

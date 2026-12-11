@@ -13,6 +13,8 @@ export const testContext = (
 	cwd: root,
 	env: {},
 	dryRun: false,
+	json: false,
+	yes: false,
 	stdin: stdin({ tty: false }),
 	stdout: capture(),
 	stderr: capture(),

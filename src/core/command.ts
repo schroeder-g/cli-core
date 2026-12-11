@@ -23,6 +23,16 @@ export interface Context extends Streams {
 	readonly env: Environment;
 	readonly dryRun: boolean;
 	/**
+	 * Whether the run asked for its result alone, as JSON; false unless
+	 * the program declares `--json`.
+	 */
+	readonly json: boolean;
+	/**
+	 * Whether the run answers yes to every confirmation; false unless
+	 * the program declares `--yes`.
+	 */
+	readonly yes: boolean;
+	/**
 	 * Writes the question to stderr and reads one line from stdin;
 	 * rejects with a `Refusal` when the input ends before an answer.
 	 */
