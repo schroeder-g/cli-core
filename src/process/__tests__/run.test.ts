@@ -460,6 +460,30 @@ describe('runPlan', () => {
 		);
 	});
 
+	test('a dry run hands its then action the preview when it answers its own', async () => {
+		const stdout = captured();
+		const code = await runPlan(
+			{
+				steps: [{ title: 'build', cwd: ROOT, argv: ['true'] }],
+				then: {
+					describe: () => ['open the report'],
+					run: ctx => {
+						ctx.stdout.write(
+							ctx.dryRun ? 'would open the report\n' : 'opened\n',
+						);
+						return 3;
+					},
+					dryRun: 'self',
+				},
+			},
+			testContext(ROOT, { dryRun: true, stdout }),
+		);
+		expect(stdout.text()).toBe(
+			'# build\n$ true\n  cwd: .\nwould open the report\n',
+		);
+		expect(code).toBe(3);
+	});
+
 	test('skips a step its check excuses', async () => {
 		const plan: Plan = {
 			steps: [

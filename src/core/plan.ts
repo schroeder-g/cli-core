@@ -84,7 +84,8 @@ export interface CaptureOptions {
 /**
  * Steps run in order, `finally` steps run however the run went, and
  * `then` an action run once the plan has succeeded, after its `finally`
- * steps; `--dry-run` prints the steps and then describes it.
+ * steps; `--dry-run` prints the steps and then describes it, or runs
+ * it when it answers its dry run itself.
  */
 export interface Plan<C extends Context = Context> {
 	readonly steps: readonly Step[];

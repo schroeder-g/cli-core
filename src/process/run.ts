@@ -63,8 +63,8 @@ async function runStep(
  * the `finally` steps run; the plan then stops and answers `128 + n`
  * for that signal, whatever else happened. A plan that succeeded then
  * runs its `then` action, outside the guard, and answers its code.
- * Under `dryRun` the plan is printed, the action described, and
- * nothing runs.
+ * Under `dryRun` the plan is printed and no step runs; the action is
+ * described, or run when it answers its dry run itself.
  */
 export async function runPlan<C extends Context>(
 	plan: Plan<C>,
@@ -73,11 +73,10 @@ export async function runPlan<C extends Context>(
 	const root = ctx.root;
 	const streams: OutputStreams = ctx;
 	if (ctx.dryRun) {
-		for (const line of [
-			...planLines(plan, root),
-			...(plan.then?.describe(root) ?? []),
-		])
-			lineWriter(streams.stdout)(line);
+		const write = lineWriter(streams.stdout);
+		for (const line of planLines(plan, root)) write(line);
+		if (plan.then?.dryRun === 'self') return await plan.then.run(ctx);
+		for (const line of plan.then?.describe(root) ?? []) write(line);
 		return 0;
 	}
 
