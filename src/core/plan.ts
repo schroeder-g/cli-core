@@ -82,10 +82,9 @@ export interface CaptureOptions {
 }
 
 /**
- * Steps run in order, `finally` steps run however the run went, and
- * `then` an action run once the plan has succeeded, after its `finally`
- * steps; `--dry-run` prints the steps and then describes it, or runs
- * it when it answers its dry run itself.
+ * Steps run in order, `finally` steps however the run went, then `then`
+ * once the plan has succeeded; `--dry-run` prints the steps and
+ * describes `then`, or runs it when it answers its dry run itself.
  */
 export interface Plan<C extends Context = Context> {
 	readonly steps: readonly Step[];
@@ -109,16 +108,14 @@ const dollarEscape = (char: string): string =>
 	).join('');
 
 /**
- * A word as a shell takes it: plain, single-quoted, or in bash's `$'…'`
- * form when it holds a character `visibleText` would write out, so one
- * word always prints on one line and an escape sequence, a bidi
- * override or a zero-width character shows as text. A word that starts
- * with `=` is quoted, since zsh expands it.
+ * A word as a shell takes it: plain, single-quoted, or `$'…'` when it
+ * holds a character `visibleText` writes out, so it prints on one line
+ * as text. A word starting with `=` is quoted, since zsh expands it.
  */
 export const shellWord = (word: string): string => {
-	const quoted = word.replaceAll(/[\\']/g, '\\$&');
-	const escaped = escapeHidden(quoted, dollarEscape);
-	if (escaped !== quoted) return `$'${escaped}'`;
+	const backslashed = word.replaceAll(/[\\']/g, '\\$&');
+	const escaped = escapeHidden(backslashed, dollarEscape);
+	if (escaped !== backslashed) return `$'${escaped}'`;
 	return PLAIN_WORD.test(word) && !word.startsWith('=')
 		? word
 		: `'${word.replaceAll("'", "'\\''")}'`;
@@ -160,8 +157,7 @@ export function formatStep(step: Step, root: string): string {
 
 /**
  * A capture as a dry run prints it, on one line: its directory under
- * `root`, the command, and the variables it carries and those it
- * unsets, as `formatStep` shows them.
+ * `root`, the command, and the variables it sets and unsets.
  *
  * @public
  */

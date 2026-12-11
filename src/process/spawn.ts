@@ -131,9 +131,8 @@ interface Reader {
 }
 
 /**
- * A captured run: `timedOut` when the run was ended at its `timeoutMs`,
- * its `code` then the signal's, and its output what it wrote until it
- * ended.
+ * A captured run: `timedOut` when it was ended at its `timeoutMs`, its
+ * `code` then the signal's.
  *
  * @public
  */
@@ -397,14 +396,9 @@ function stdioFor(
 }
 
 /**
- * Starts a step's process with its secrets read, its env over the
- * program's less what it unsets, and its output forwarded, prefixed or
- * logged as `output` says. Rejects with `SpawnFailure` for a program
- * that cannot start, with `Failure` for a missing working directory, a
- * value holding a NUL byte or a log file that cannot open, and with
- * whatever a `resolve()` threw. A plan step's `gate` runs once the
- * secrets are read and before the spawn, so an interrupt that arrived
- * during a `resolve()` starts nothing.
+ * Starts a step's process once its secrets are read and its `gate` run,
+ * its output routed as `output` says. Rejects with `SpawnFailure`,
+ * `Failure`, or what a `resolve()` threw.
  *
  * @public
  */
@@ -464,15 +458,9 @@ async function textOf(reader: Reader | undefined): Promise<string> {
 }
 
 /**
- * Runs a read-only check's program with both streams captured, its
- * secrets read at the spawn, in `cwd` or the working directory, with
- * `env` over the program's less what `unset` names. Past `timeoutMs`
- * the program is ended, SIGTERM then SIGKILL a second later, and the
- * capture answers `timedOut` once it has gone, though a process it
- * started still holds its output open. Rejects with
- * `SpawnFailure` for a program that cannot start, with `Failure` for a
- * missing directory or a value holding a NUL byte, and with whatever a
- * `resolve()` threw.
+ * Runs a read-only check's program with both streams captured; past
+ * `timeoutMs` it answers `timedOut` once the program exits, whatever
+ * its children hold open. Rejects as `spawnChild` does.
  *
  * @public
  */
@@ -541,11 +529,9 @@ const stderrOr = (stderr: string, code: number): string =>
 	stderr.trim() || `exit ${code}`;
 
 /**
- * A captured program's stdout, untrimmed, when it exits 0. Otherwise a
- * `Failure` naming the command, its secrets by reference, the `cwd`
- * when one was given and the cause, or, for a program ended at its
- * `timeoutMs`, that time; under `absent`, a stderr that matches answers
- * `undefined`, logged at debug with the cause.
+ * A captured program's stdout, untrimmed, on exit 0; else a `Failure`
+ * naming the command, its `cwd` and the cause or the timeout. Under
+ * `absent`, a matching stderr answers `undefined`, logged at debug.
  *
  * @public
  */

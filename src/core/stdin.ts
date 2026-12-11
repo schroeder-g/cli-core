@@ -1,14 +1,9 @@
 import type { InputStream } from './streams.ts';
 
-/**
- * Everything `stdin` holds, read to its end and decoded as UTF-8; the
- * process's own stdin through Bun's reader.
- */
+/** Everything `stdin` holds, read to its end and decoded as UTF-8. */
 export async function stdinText(stdin: InputStream): Promise<string> {
-	// Bun's process.stdin over a regular file (a `< file` redirect, and
-	// on Linux a spawn's Blob, handed over as a memfd) yields nothing
-	// once a tick has passed since it was made, and a run makes it when
-	// it starts.
+	// Bun's process.stdin over a regular file (`< file`, or a spawn's Blob
+	// on Linux) yields nothing a tick after it is made, at the run's start.
 	if (stdin === process.stdin) return Bun.stdin.text();
 	const decoder = new TextDecoder();
 	let read = '';

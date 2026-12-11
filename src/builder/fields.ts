@@ -309,10 +309,9 @@ export const form = async (
 	fieldsOf(program, path, await getDocPage(program, path));
 
 /**
- * The `$'…'` word that opens at `from`, the index past its `$'`, as
- * `shellWord` writes it: `\n`, `\t`, `\r`, `\e`, `\\`, `\'` and `\xNN`
- * bytes, read as UTF-8; and the index of its closing quote, or the end
- * when it is left open.
+ * The `$'…'` word whose text starts at `from`, read as `shellWord`
+ * writes it, and the index of its closing quote, or the end when it is
+ * left open.
  */
 function dollarQuoted(
 	text: string,
@@ -340,11 +339,9 @@ function dollarQuoted(
 }
 
 /**
- * The words of a free-text value, split as a POSIX shell splits them:
- * blanks separate, single quotes keep everything, double quotes keep
- * everything but a backslash escape, a backslash keeps the next
- * character, and `$'…'` reads the escapes `shellWord` writes. A quote
- * left open runs to the end.
+ * The words of a free-text value, split as a POSIX shell splits them,
+ * with `$'…'` read as `shellWord` writes it; a quote left open runs to
+ * the end.
  */
 export function splitWords(text: string): string[] {
 	const found: string[] = [];

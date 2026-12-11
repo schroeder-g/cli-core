@@ -84,7 +84,7 @@ describe('a group a program builds itself', () => {
 			'dev',
 			section(COMMANDS_SECTION, or(...members())),
 			{ description: doc('Run it here.'), usageLine: synopsis },
-		) as CommandParser;
+		);
 		const page = await helpOf(own);
 		expect(page).toBe(
 			await helpOf(

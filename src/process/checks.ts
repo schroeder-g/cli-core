@@ -114,11 +114,9 @@ const failedWith = (error: unknown): CheckOutcome => ({
 });
 
 /**
- * Runs the checks at once and hands each outcome, under its check's
- * name, to `each` in the order given, as soon as it and those before it
- * have ended. A check that throws fails with the error's message and no
- * fix, and every check after it still runs. Answers every outcome in
- * that order.
+ * Runs the checks at once and hands each named outcome to `each`, in
+ * the order given, once those before it have ended; a check that throws
+ * fails with its message and no fix. Answers every outcome in order.
  */
 export async function checkOutcomes(
 	checks: readonly Check[],
@@ -144,11 +142,9 @@ export async function checkOutcomes(
 }
 
 /**
- * Runs the checks through `checkOutcomes` and reports each on `stdout`
- * as it is handed on: a pass as `✓ name detail`, a failure as
- * `✗ name detail — fix` with its output indented under it, every
- * control character in them written as text, then a count of the
- * failures by name. Answers `FAILED` when any check failed, else 0.
+ * Reports each of `checkOutcomes` on `stdout` as `✓ name detail` or
+ * `✗ name detail — fix` over its output, then the failures by name.
+ * Answers `FAILED` when any check failed, else 0.
  */
 export async function runChecks(
 	checks: readonly Check[],

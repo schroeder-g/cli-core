@@ -144,12 +144,11 @@ export function defineConfig<
 	const defaults: T = schema.parse({});
 	const context = createConfigContext({ schema });
 
-	// An empty variable names no file, as an empty overlay variable sets
-	// no key.
 	const locate = (
 		path: string | undefined,
 		env: Environment,
 	): Location => {
+		// An empty variable names no file, as an empty overlay one sets no key.
 		const named =
 			path ?? (env[`${envPrefix}${CONFIG_VARIABLE}`] || undefined);
 		return named === undefined
@@ -217,12 +216,9 @@ export function defineConfig<
 	};
 
 	/**
-	 * Reads the file, `path`, else the one `<envPrefix>CONFIG` names,
-	 * else the first of the XDG and `~/.config` locations, lays the
-	 * variables of `env` over it, and validates the result; a file or a
-	 * variable the schema refuses is a `Refusal` naming the file and each
-	 * failing key. A named file that is absent is refused; an absent
-	 * default file gives the defaults.
+	 * The file `fileOf` names, the variables of `env` over it, validated;
+	 * a named file that is absent is refused, and an absent default file
+	 * gives the defaults.
 	 */
 	function load(
 		path?: string,

@@ -63,8 +63,8 @@ async function runStep(
  * the `finally` steps run; the plan then stops and answers `128 + n`
  * for that signal, whatever else happened. A plan that succeeded then
  * runs its `then` action, outside the guard, and answers its code.
- * Under `dryRun` the plan is printed and no step runs; the action is
- * described, or run when it answers its dry run itself.
+ * `dryRun` prints the plan and describes the action, or runs one that
+ * answers its dry run itself.
  */
 export async function runPlan<C extends Context>(
 	plan: Plan<C>,

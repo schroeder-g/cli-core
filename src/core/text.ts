@@ -7,10 +7,7 @@ const HIDDEN =
 
 const EMOJI = /\p{RGI_Emoji}/gv;
 
-/**
- * An emoji character outside ASCII, which U+FE0E draws as text; the
- * ASCII ones, digits, `#` and `*`, draw as text without it.
- */
+/** An emoji character outside ASCII, which U+FE0E draws as text. */
 const PICTURED = /^[\p{Emoji}--[\0-\x7f]]$/v;
 
 const TEXT_PRESENTATION = '\ufe0e';
@@ -38,13 +35,9 @@ function emojiUnits(text: string): Set<number> {
 }
 
 /**
- * `text` with every character a terminal acts on or does not show
- * written by `escape`, but those of `keep`: a control, a format
- * character such as a bidi override or a zero-width space, a lone
- * surrogate, a line or paragraph separator, and a default-ignorable
- * character. A joiner, a variation selector or a tag that belongs to
- * an emoji stays, as does U+FE0E after an emoji character outside
- * ASCII, so the emoji draws as it should.
+ * `text` with each character a terminal acts on or does not show, but
+ * those of `keep`, written by `escape`; an emoji's own joiners,
+ * selectors and tags stay, so the emoji draws as it should.
  */
 export function escapeHidden(
 	text: string,
@@ -75,11 +68,7 @@ export function escapeHidden(
 export const isPlaceholder = (word: string): boolean =>
 	/^<[^<>]+>$/.test(word);
 
-/**
- * The widest of `items` by `text`, in the columns a terminal draws it
- * in: a CJK character or an emoji takes two, a combining mark none;
- * 0 for none.
- */
+/** The widest of `items` by `text`, in terminal columns; 0 for none. */
 export const widthOf = <T>(
 	items: readonly T[],
 	text: (item: T) => string,
@@ -89,10 +78,7 @@ export const widthOf = <T>(
 		0,
 	);
 
-/**
- * `text` padded with spaces to `width` terminal columns, as `widthOf`
- * counts them; a wider text as it is.
- */
+/** `text` padded with spaces to `width` terminal columns, never cut. */
 export const padColumns = (text: string, width: number): string =>
 	text + ' '.repeat(Math.max(0, width - Bun.stringWidth(text)));
 
@@ -108,11 +94,9 @@ export const lastLine = (text: string): string =>
 	text.trim().split('\n').at(-1) ?? '';
 
 /**
- * `text` as the terminal may show it, so it can neither drive the
- * terminal nor hide or reorder what it shows: every hidden character
- * that `escapeHidden` finds but those of `keep` written out, a C0
- * control or DEL as `\xNN` and any other as `\u{NNNN}`, its code point
- * in hex, as a JavaScript string reads it back.
+ * `text` as the terminal may show it: each character `escapeHidden`
+ * finds, but those of `keep`, as `\xNN` for a C0 control or DEL, else
+ * as `\u{NNNN}`, so the text can neither drive the terminal nor hide.
  */
 export const visibleText = (
 	text: string,

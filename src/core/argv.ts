@@ -24,10 +24,7 @@ export const COMPLETION = 'completion';
 
 export const HELP = 'help';
 
-/**
- * The words cli-core takes at the root for commands of its own, which
- * no command of a program's may take.
- */
+/** The root words cli-core keeps for commands of its own. */
 export const RESERVED_WORDS = [HELP, COMPLETION] as const;
 
 const VERBOSE_LEVELS: readonly LogLevel[] = [
@@ -67,11 +64,7 @@ const isDeclared = (
 	(json === true && token === JSON_OPTION)
 	|| (yes === true && token === YES_OPTION);
 
-/**
- * Whether `token` is an option the root takes under every command: a
- * global, one of the `declared` globals, `--config` in either form, or
- * a help flag.
- */
+/** Whether `token` is an option the root takes under every command. */
 export const isGlobal = (
 	token: string,
 	declared: DeclaredGlobals = {},
@@ -147,8 +140,7 @@ export function argvReader(
 	valued: ReadonlySet<string>,
 	declared: DeclaredGlobals = {},
 ): ArgvReader {
-	// A help flag asks for the help page, so an argv carrying one is
-	// never bare nor plain.
+	// A help flag asks for help, so it never leaves an argv bare or plain.
 	const runsAsGiven = (token: string): boolean =>
 		isGlobal(token, declared) && !isHelp(token);
 
@@ -172,8 +164,6 @@ export function argvReader(
 		return false;
 	};
 
-	// A valued option's value is its own, whatever it reads as: an
-	// option, a help flag or a word.
 	const isValue = (argv: readonly string[], at: number): boolean =>
 		valued.has(argv[at - 1] ?? '');
 
@@ -204,9 +194,8 @@ export function argvReader(
 }
 
 /**
- * The file `--config FILE` or `--config=FILE` names, read lexically,
- * for a run that skips the parse; the first one written, where the
- * parse would refuse a second.
+ * The file the first `--config FILE` or `--config=FILE` names, read
+ * lexically, for a run that skips the parse.
  */
 export const configFromArgv = (
 	argv: readonly string[],
