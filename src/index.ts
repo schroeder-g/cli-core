@@ -10,6 +10,7 @@ export * from './core/plan.ts';
 export * from './core/program.ts';
 export * from './core/prompt.ts';
 export * from './core/store.ts';
+export * from './core/stdin.ts';
 export * from './core/streams.ts';
 export * from './core/text.ts';
 export * from './core/main.ts';
