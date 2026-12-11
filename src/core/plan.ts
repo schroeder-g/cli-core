@@ -34,6 +34,11 @@ export interface Step {
 	readonly argv: readonly Arg[];
 	readonly env?: Readonly<Record<string, Arg>>;
 	/**
+	 * Variables of the program's environment the step does not inherit;
+	 * `env` still sets one it names.
+	 */
+	readonly unset?: readonly string[];
+	/**
 	 * `stderr` for a step whose output is not the command's own, so
 	 * stdout carries only what the command prints.
 	 */
@@ -62,6 +67,11 @@ export interface CaptureOptions {
 	 */
 	readonly root?: string;
 	readonly env?: Readonly<Record<string, Arg>>;
+	/**
+	 * Variables of the program's environment the run does not inherit;
+	 * `env` still sets one it names.
+	 */
+	readonly unset?: readonly string[];
 	/** Text the program reads on stdin; nothing by default. */
 	readonly input?: string;
 }
@@ -124,27 +134,36 @@ export function formatStep(step: Step, root: string): string {
 	const env = Object.entries(step.env ?? {});
 	if (env.length > 0)
 		lines.push(`  env: ${env.map(envEntry).join(', ')}`);
+	if (step.unset?.length)
+		lines.push(`  unset: ${step.unset.join(', ')}`);
 	if (step.unless) lines.push(`  only if not: ${step.unless.describe}`);
 	return lines.join('\n');
 }
 
 /**
  * A capture as a dry run prints it, on one line: its directory under
- * `root`, the command and the variables it carries, as `formatStep`
- * shows them.
+ * `root`, the command, and the variables it carries and those it
+ * unsets, as `formatStep` shows them.
  *
  * @public
  */
 export function formatCapture(
 	argv: readonly Arg[],
-	{ cwd = '.', root = process.cwd(), env = {} }: CaptureOptions = {},
+	{
+		cwd = '.',
+		root = process.cwd(),
+		env = {},
+		unset = [],
+	}: CaptureOptions = {},
 ): string {
 	const entries = Object.entries(env);
 	const vars =
 		entries.length === 0
 			? ''
 			: `  env: ${entries.map(envEntry).join(', ')}`;
-	return `in ${shownCwd(root, cwd)}: ${commandLine(argv)}${vars}`;
+	const unsets =
+		unset.length === 0 ? '' : `  unset: ${unset.join(', ')}`;
+	return `in ${shownCwd(root, cwd)}: ${commandLine(argv)}${vars}${unsets}`;
 }
 
 const stepLines = (steps: readonly Step[], root: string): string[] =>

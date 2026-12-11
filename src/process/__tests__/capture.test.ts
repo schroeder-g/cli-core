@@ -140,5 +140,13 @@ describe('formatCapture', () => {
 		expect(
 			formatCapture(['git', 'status'], { root: ROOT, cwd: ROOT }),
 		).toBe('in .: git status');
+		expect(
+			formatCapture(['gh', 'auth', 'status'], {
+				env: { PLAIN: 'shown' },
+				unset: ['GH_TOKEN', 'GITHUB_TOKEN'],
+			}),
+		).toBe(
+			'in .: gh auth status  env: PLAIN  unset: GH_TOKEN, GITHUB_TOKEN',
+		);
 	});
 });

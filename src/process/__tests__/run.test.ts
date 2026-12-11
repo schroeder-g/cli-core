@@ -439,6 +439,27 @@ describe('runPlan', () => {
 		expect(stdout.toString()).toContain('finally:\n# last\n');
 	});
 
+	test('a dry run shows the variables a step unsets', async () => {
+		const stdout = captured();
+		await runPlan(
+			{
+				steps: [
+					{
+						title: 'the daemon',
+						cwd: ROOT,
+						argv: ['true'],
+						env: { PLAIN: 'shown' },
+						unset: ['SESSION_ID', 'TMUX'],
+					},
+				],
+			},
+			testContext(ROOT, { dryRun: true, stdout }),
+		);
+		expect(stdout.text()).toBe(
+			'# the daemon\n$ true\n  cwd: .\n  env: PLAIN\n  unset: SESSION_ID, TMUX\n',
+		);
+	});
+
 	test('skips a step its check excuses', async () => {
 		const plan: Plan = {
 			steps: [
@@ -768,6 +789,33 @@ describe('spawnChild', () => {
 		expect(await child.exited).toBe(0);
 		expect(readFileSync(at('env'), 'utf8')).toBe('stepped');
 	});
+
+	test('leaves out of the inherited env the variables the step unsets, and sets what its env gives', async () => {
+		process.env.RUNNER_GONE = 'inherited';
+		process.env.RUNNER_KEPT = 'inherited';
+		try {
+			const child = await spawnChild({
+				title: 'env',
+				cwd: ROOT,
+				argv: [
+					'bun',
+					'-e',
+					`require('node:fs').writeFileSync(${JSON.stringify(at('env'))}, JSON.stringify([process.env.RUNNER_GONE ?? null, process.env.RUNNER_KEPT ?? null, process.env.RUNNER_GIVEN ?? null]))`,
+				],
+				env: { RUNNER_GIVEN: 'given' },
+				unset: ['RUNNER_GONE', 'RUNNER_KEPT', 'RUNNER_GIVEN'],
+			});
+			expect(await child.exited).toBe(0);
+		} finally {
+			delete process.env.RUNNER_GONE;
+			delete process.env.RUNNER_KEPT;
+		}
+		expect(JSON.parse(readFileSync(at('env'), 'utf8'))).toEqual([
+			null,
+			null,
+			'given',
+		]);
+	});
 });
 
 describe('capture', () => {
@@ -805,6 +853,18 @@ describe('capture', () => {
 				(await capture(argv, { env: { CAPTURE_TEST: 'given' } }))
 					.stdout,
 			).toBe('given\n');
+		} finally {
+			delete process.env.CAPTURE_TEST;
+		}
+	});
+
+	test('leaves out of the inherited env the variables it unsets', async () => {
+		const argv = ['bun', '-e', 'console.log(process.env.CAPTURE_TEST)'];
+		process.env.CAPTURE_TEST = 'inherited';
+		try {
+			expect(
+				(await capture(argv, { unset: ['CAPTURE_TEST'] })).stdout,
+			).toBe('undefined\n');
 		} finally {
 			delete process.env.CAPTURE_TEST;
 		}

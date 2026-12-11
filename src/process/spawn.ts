@@ -53,11 +53,13 @@ interface Stdio {
 interface Resolved {
 	readonly argv: readonly string[];
 	readonly env: Readonly<Record<string, string>>;
+	readonly unset: readonly string[];
 }
 
 interface Unresolved {
 	readonly argv: readonly Arg[];
 	readonly env?: Readonly<Record<string, Arg>>;
+	readonly unset?: readonly string[];
 }
 
 interface Writer {
@@ -166,7 +168,7 @@ const reasonOf = (error: unknown): string => {
  * `what` names the run in that refusal.
  */
 async function resolved(
-	{ argv, env = {} }: Unresolved,
+	{ argv, env = {}, unset = [] }: Unresolved,
 	what: string,
 ): Promise<Resolved> {
 	const entries = Object.entries(env);
@@ -195,16 +197,31 @@ async function resolved(
 		env: Object.fromEntries(
 			entries.map(([name, arg]) => [name, value(arg, name)]),
 		),
+		unset,
 	};
 }
 
+/** The program's environment less `unset`, with `env` over it. */
+const environment = ({
+	env,
+	unset,
+}: Resolved): Record<string, string | undefined> => ({
+	...Object.fromEntries(
+		Object.entries(process.env).filter(
+			([name]) => !unset.includes(name),
+		),
+	),
+	...env,
+});
+
 function start(
-	{ argv, env }: Resolved,
+	values: Resolved,
 	program: string,
 	cwd: string,
 	stdio: Stdio,
 	detached = false,
 ): Subprocess {
+	const { argv } = values;
 	if (argv.length === 0) throw new Failure('a step names no program');
 	if (!existsSync(cwd))
 		throw new Failure(
@@ -213,7 +230,7 @@ function start(
 	try {
 		return Bun.spawn([...argv], {
 			cwd,
-			env: { ...process.env, ...env },
+			env: environment(values),
 			detached,
 			...stdio,
 		});
@@ -371,13 +388,13 @@ function stdioFor(
 
 /**
  * Starts a step's process with its secrets read, its env over the
- * program's, and its output forwarded, prefixed or logged as `output`
- * says. Rejects with `SpawnFailure` for a program that cannot start,
- * with `Failure` for a missing working directory, a value holding a
- * NUL byte or a log file that cannot open, and with whatever a
- * `resolve()` threw. A plan step's `gate` runs once the secrets are
- * read and before the spawn, so an interrupt that arrived during a
- * `resolve()` starts nothing.
+ * program's less what it unsets, and its output forwarded, prefixed or
+ * logged as `output` says. Rejects with `SpawnFailure` for a program
+ * that cannot start, with `Failure` for a missing working directory, a
+ * value holding a NUL byte or a log file that cannot open, and with
+ * whatever a `resolve()` threw. A plan step's `gate` runs once the
+ * secrets are read and before the spawn, so an interrupt that arrived
+ * during a `resolve()` starts nothing.
  *
  * @public
  */
@@ -430,19 +447,20 @@ export async function spawnChild(
 /**
  * Runs a read-only check's program with both streams captured, its
  * secrets read at the spawn, in `cwd` or the working directory, with
- * `env` over the program's. Rejects with `SpawnFailure` for a program
- * that cannot start, with `Failure` for a missing directory or a value
- * holding a NUL byte, and with whatever a `resolve()` threw.
+ * `env` over the program's less what `unset` names. Rejects with
+ * `SpawnFailure` for a program that cannot start, with `Failure` for a
+ * missing directory or a value holding a NUL byte, and with whatever a
+ * `resolve()` threw.
  *
  * @public
  */
 export async function capture(
 	argv: readonly Arg[],
-	{ cwd, root, env, input }: CaptureOptions = {},
+	{ cwd, root, env, unset, input }: CaptureOptions = {},
 ): Promise<CaptureResult> {
 	const program = shown(argv[0] ?? '');
 	const proc = start(
-		await resolved({ argv, env }, program),
+		await resolved({ argv, env, unset }, program),
 		program,
 		resolve(root ?? process.cwd(), cwd ?? '.'),
 		{
