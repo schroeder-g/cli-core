@@ -107,6 +107,10 @@ export interface ArgvReader {
 	 * globals: no other option, no `--`. Empty for any other argv.
 	 */
 	readonly plainWords: (argv: readonly string[]) => string[];
+	/**
+	 * A help flag before `--`, never as a valued option's value, or the
+	 * help command.
+	 */
 	readonly wantsHelp: (argv: readonly string[]) => boolean;
 }
 
@@ -119,6 +123,16 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 			else if (!isOption(token)) found.push(token);
 		}
 		return found;
+	};
+
+	const flagsHelp = (argv: readonly string[]): boolean => {
+		for (let i = 0; i < argv.length; i++) {
+			const token = argv[i] ?? '';
+			if (token === '--') return false;
+			if (valued.has(token)) i++;
+			else if (isHelp(token)) return true;
+		}
+		return false;
 	};
 
 	return {
@@ -136,10 +150,7 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 		// 1.3.6 a registered context annotates a group's undefined state
 		// into an object its `or` cannot render help from ("{} is not
 		// iterable").
-		wantsHelp: argv =>
-			beforeTerminator(argv).some(token =>
-				(HELP_FLAGS as readonly string[]).includes(token),
-			) || words(argv)[0] === HELP,
+		wantsHelp: argv => flagsHelp(argv) || words(argv)[0] === HELP,
 	};
 }
 

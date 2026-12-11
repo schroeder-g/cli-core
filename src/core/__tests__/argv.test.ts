@@ -124,6 +124,22 @@ describe('wantsHelp', () => {
 		).toBe(false);
 		expect(wantsHelp(['dev', 'start'])).toBe(false);
 	});
+
+	test("never reads a valued option's value as a help flag", () => {
+		expect(wantsHelp(['dev', 'start', '-s', '-h'])).toBe(false);
+		expect(wantsHelp(['doctor', '--env', '--help'])).toBe(false);
+		expect(wantsHelp(['--config', '-h', 'dev'])).toBe(false);
+		expect(wantsHelp(['dev', 'start', '-s', 'api', '-h'])).toBe(true);
+	});
+
+	test('a run whose option takes -h for its value loads the config', async () => {
+		const loader = recording();
+		const { code } = await run(['doctor', '--env', '-h'], {
+			load: loader.load,
+		});
+		expect(code).toBe(0);
+		expect(loader.asked).toStrictEqual([undefined]);
+	});
 });
 
 describe('isGlobal', () => {
