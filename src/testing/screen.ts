@@ -2,6 +2,7 @@ import type { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
 import type { InputStream } from '../core/streams.ts';
+import { keepingListeners } from './listeners.ts';
 import { screen, terminal } from './streams.ts';
 import type { Captured } from './streams.ts';
 
@@ -91,7 +92,11 @@ export const matching = (
 	act,
 });
 
-/** Opens a view through `start` on a fake terminal drawing to `out`. */
+/**
+ * Opens a view through `start` on a fake terminal drawing to `out`;
+ * once the view ends, the signal listeners Ink added are off the
+ * process.
+ */
 export const open = <T>(
 	start: (
 		input: InputStream & PassThrough,
@@ -100,7 +105,11 @@ export const open = <T>(
 ): Opened<T> => {
 	const input = terminal();
 	const out = screen();
-	return { input, out, pending: start(input, out) };
+	return {
+		input,
+		out,
+		pending: keepingListeners(() => start(input, out)),
+	};
 };
 
 /**
