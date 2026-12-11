@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { hermetic, terminal } from '../../testing/index.ts';
+import {
+	drive,
+	hermetic,
+	open,
+	shown,
+	terminal,
+} from '../../testing/index.ts';
 import {
 	configFromArgv,
 	isGlobal,
@@ -9,6 +15,10 @@ import {
 	valuedOptions,
 } from '../argv.ts';
 import { config, fixture, run } from './fixture.ts';
+
+const ENTER = '\r';
+
+const DOWN = '\u001b[B';
 
 const { words, optionTokens, bare, plainWords, wantsHelp } =
 	fixture.reader;
@@ -176,6 +186,43 @@ describe('isGlobal', () => {
 	test('a help flag still asks for help, never for the builder or a screen', () => {
 		expect(bare(['--help'])).toBe(false);
 		expect(plainWords(['dev', '-h'])).toEqual([]);
+	});
+});
+
+describe('bare', () => {
+	test("a valued global's value keeps the argv bare and plain, whatever it reads as", () => {
+		expect(bare(['--config', 'fx.toml', '-q'])).toBe(true);
+		expect(bare(['--config', '-h'])).toBe(true);
+		expect(bare(['-e', 'staging'])).toBe(false);
+		expect(plainWords(['--config', 'fx.toml', 'dev'])).toEqual(['dev']);
+		expect(plainWords(['--config', '-h', 'dev'])).toEqual(['dev']);
+	});
+
+	test('globals alone open the builder on a terminal, --config in either form', async () => {
+		for (const argv of [
+			['--config', 'fx.toml'],
+			['--config=fx.toml'],
+		]) {
+			const loader = recording();
+			const { result } = await drive(
+				open((stdin, stderr) =>
+					run(argv, { stdin, stderr, load: loader.load }),
+				),
+				[
+					shown('❯ infra', DOWN),
+					shown('❯ dev', DOWN),
+					shown('❯ doctor', ENTER),
+					shown('-e, --env ENV', ENTER),
+					shown('--dry-run', ENTER),
+					shown('--config FILE', ENTER),
+					shown('-q, --quiet', ENTER),
+					shown('-v, --verbose', ENTER),
+					shown('Run it?', 'y'),
+				],
+			);
+			expect(result.code).toBe(0);
+			expect(loader.asked).toEqual(['fx.toml']);
+		}
 	});
 });
 

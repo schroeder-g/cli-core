@@ -100,7 +100,10 @@ export interface ArgvReader {
 	readonly words: (argv: readonly string[]) => string[];
 	/** The option tokens, a valued option's value included. */
 	readonly optionTokens: (argv: readonly string[]) => string[];
-	/** An argv of globals alone, which opens the builder on a terminal. */
+	/**
+	 * An argv of globals alone, with the value a valued one takes, which
+	 * opens the builder on a terminal.
+	 */
 	readonly bare: (argv: readonly string[]) => boolean;
 	/**
 	 * The command words of an argv that carries nothing but them and the
@@ -135,15 +138,27 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 		return false;
 	};
 
+	// A valued option's value is its own, whatever it reads as: an
+	// option, a help flag or a word.
+	const isValue = (argv: readonly string[], at: number): boolean =>
+		valued.has(argv[at - 1] ?? '');
+
 	return {
 		words,
 		optionTokens: argv =>
 			argv.filter(
 				(token, i) => isOption(token) || valued.has(argv[i - 1] ?? ''),
 			),
-		bare: argv => words(argv).length === 0 && argv.every(runsAsGiven),
+		bare: argv =>
+			words(argv).length === 0
+			&& argv.every(
+				(token, at) => runsAsGiven(token) || isValue(argv, at),
+			),
 		plainWords: argv =>
-			argv.every(token => !isOption(token) || runsAsGiven(token))
+			argv.every(
+				(token, at) =>
+					!isOption(token) || runsAsGiven(token) || isValue(argv, at),
+			)
 				? words(argv)
 				: [],
 		// Help shows static defaults and reads no source; and under Optique
