@@ -89,14 +89,14 @@ const BUILDER = 'i';
 
 const JSON_OPTION = '--json';
 
+const YES_OPTION = '--yes';
+
 const DETAIL_INDENT = '  ';
 
 /** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
 const VISIBLE_SPACING = ['\n', '\t'];
 
 const ERROR_LABEL = /^Error: /;
-
-const YES_OPTION = '--yes';
 
 /** What a run that opens a screen or the builder was asked: nothing. */
 const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
@@ -480,28 +480,31 @@ const parseError = (lines: readonly string[]): string =>
 		.replace(ERROR_LABEL, '');
 
 /**
+ * `value` copied by its property descriptors: a spread drops what
+ * Optique keeps on its parsers and their doc fragments as
+ * non-enumerable properties.
+ */
+const copyOf = <V extends object>(value: V): V =>
+	Object.create(
+		Object.getPrototypeOf(value),
+		Object.getOwnPropertyDescriptors(value),
+	);
+
+/**
  * `program`, each command's help page closed by `closing` after that
  * command's own footer. Optique's footer option, which closes the root
  * page, would replace a command's footer rather than follow it.
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
-	closing: Message | undefined,
+	closing: Message,
 ): Program<C> {
-	if (closing === undefined) return program;
-	// A copy by descriptors: a spread drops what Optique keeps on its
-	// parsers as non-enumerable properties.
-	const closed: Program<C> = Object.create(
-		Object.getPrototypeOf(program),
-		Object.getOwnPropertyDescriptors(program),
-	);
-	return Object.defineProperty(closed, 'getDocFragments', {
+	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const fragments = program.getDocFragments(...args);
-			return {
-				...fragments,
+			return Object.assign(copyOf(fragments), {
 				footer: footerOf(fragments.footer, closing),
-			};
+			});
 		},
 	});
 }
