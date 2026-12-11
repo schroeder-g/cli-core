@@ -1,17 +1,17 @@
 import { relative, resolve } from 'node:path';
 
 import type { Action, Awaitable, Context } from './command.ts';
-import { hexEscape, isControl } from './text.ts';
+import { escapeHidden } from './text.ts';
 
 const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+const UTF8 = new TextEncoder();
 
 const ESCAPES: Readonly<Record<string, string>> = {
 	'\n': '\\n',
 	'\t': '\\t',
 	'\r': '\\r',
 	'\u001b': '\\e',
-	"'": "\\'",
-	'\\': '\\\\',
 };
 
 /**
@@ -81,18 +81,30 @@ export interface Plan<C extends Context = Context> {
 export const isSecret = (arg: Arg): arg is Secret =>
 	typeof arg !== 'string';
 
-const escaped = (char: string): string =>
-	ESCAPES[char] ?? (isControl(char) ? hexEscape(char) : char);
+/**
+ * `char` as a shell's `$'…'` reads it back: a named escape, or each
+ * byte of its UTF-8 as `\xNN`, which bash 3.2 reads as well as zsh.
+ */
+const dollarEscape = (char: string): string =>
+	ESCAPES[char]
+	?? Array.from(
+		UTF8.encode(char),
+		byte => `\\x${byte.toString(16).padStart(2, '0')}`,
+	).join('');
 
 /**
  * A word as a shell takes it: plain, single-quoted, or in bash's `$'…'`
- * form when it holds a control character, so one word always prints on
- * one line and an escape sequence shows as text.
+ * form when it holds a character `visibleText` would write out, so one
+ * word always prints on one line and an escape sequence, a bidi
+ * override or a zero-width character shows as text. A word that starts
+ * with `=` is quoted, since zsh expands it.
  */
 export const shellWord = (word: string): string => {
-	if (PLAIN_WORD.test(word)) return word;
-	return Array.from(word).some(isControl)
-		? `$'${Array.from(word, escaped).join('')}'`
+	const quoted = word.replaceAll(/[\\']/g, '\\$&');
+	const escaped = escapeHidden(quoted, dollarEscape);
+	if (escaped !== quoted) return `$'${escaped}'`;
+	return PLAIN_WORD.test(word) && !word.startsWith('=')
+		? word
 		: `'${word.replaceAll("'", "'\\''")}'`;
 };
 
