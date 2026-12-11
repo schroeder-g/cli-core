@@ -1,6 +1,31 @@
-/** The program declines to proceed, before or between steps: exit 2. */
+/** A usage error, or a refusal before any step. */
+export const REFUSED = 2;
+
+/** What a refusal carries beside its reason. */
+export interface RefusalOptions {
+	/** Lines shown under the reason. */
+	readonly detail?: readonly string[];
+	/** The code the run exits with, `REFUSED` by default. */
+	readonly code?: number;
+}
+
+/**
+ * The program declines to proceed, before or between steps: the run
+ * exits with its code, `REFUSED` unless it names another.
+ */
 export class Refusal extends Error {
 	override readonly name = 'Refusal';
+	readonly detail: readonly string[];
+	readonly exitCode: number;
+
+	constructor(
+		message: string,
+		{ detail = [], code = REFUSED }: RefusalOptions = {},
+	) {
+		super(message);
+		this.detail = detail;
+		this.exitCode = code;
+	}
 }
 
 /** A failure the program detected itself, such as a busy port: exit 1. */

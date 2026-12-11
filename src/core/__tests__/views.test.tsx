@@ -35,7 +35,7 @@ describe("a program's views", () => {
 		const { result, screen } = await drive(
 			open((stdin, stdout) =>
 				present({
-					io: { stdin, stdout, stderr: capture() },
+					io: { stdin, stdout, stderr: stdout },
 					refusal: 'needs a terminal',
 					view: 'probe',
 					props: (exit: Exit<string>) => ({
@@ -54,7 +54,7 @@ describe("a program's views", () => {
 		const { result, screen } = await drive(
 			open((stdin, stdout) =>
 				present({
-					io: { stdin, stdout, stderr: capture() },
+					io: { stdin, stdout, stderr: stdout },
 					refusal: 'needs a terminal',
 					view: 'checklistView',
 					props: (exit: Exit<ReadonlySet<string>>) => ({

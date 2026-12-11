@@ -10,10 +10,10 @@ import { builders } from '../../core/builders.ts';
 import type { Context } from '../../core/command.ts';
 import type { InputStream } from '../../core/streams.ts';
 import {
-	capture,
 	drive as driveScreen,
 	fixtureTree,
 	open,
+	screen as terminalOutput,
 	shown,
 	stdin,
 	terminal,
@@ -77,8 +77,8 @@ const built = async (values: Record<string, string>) => {
 
 const io = (input: InputStream) => ({
 	stdin: input,
-	stdout: capture(),
-	stderr: capture(),
+	stdout: terminalOutput(),
+	stderr: terminalOutput(),
 });
 
 const at = shown;
@@ -89,7 +89,7 @@ const at = shown;
  * still loading reaches no input. The builder draws on stderr.
  */
 const drive = async (steps: readonly Step[], path: string[] = []) => {
-	const stdout = capture();
+	const stdout = terminalOutput();
 	const { result, screen } = await driveScreen(
 		open((stdin, stderr) =>
 			openBuilder('fx', program, path, { stdin, stdout, stderr }),

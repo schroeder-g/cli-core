@@ -4,19 +4,34 @@ import type { Mode, Parser } from '@optique/core/parser';
 
 import type { Plan } from './plan.ts';
 import type { Streams } from './streams.ts';
+import type { Environment } from './xdg.ts';
 
 /** What cli-core awaits: the value, or a promise of it. */
 export type Awaitable<T> = T | Promise<T>;
 
 /**
- * What every planner and action gets: the run's root, its streams,
- * injected or the process's, and whether it is a dry run. A program
- * extends it with what its own commands read.
+ * What every planner and action gets: the run's root, its streams and
+ * its environment, injected or the process's, and whether it is a dry
+ * run. A program extends it with what its own commands read.
  */
 export interface Context extends Streams {
 	/** What a step's relative `cwd` resolves against. */
 	readonly root: string;
+	/** The directory the root was located from. */
+	readonly cwd: string;
+	/** The variables the run reads, its config's among them. */
+	readonly env: Environment;
 	readonly dryRun: boolean;
+	/**
+	 * Whether the run asked for its result alone, as JSON; false unless
+	 * the program declares `--json`.
+	 */
+	readonly json: boolean;
+	/**
+	 * Whether the run answers yes to every confirmation; false unless
+	 * the program declares `--yes`.
+	 */
+	readonly yes: boolean;
 	/**
 	 * Writes the question to stderr and reads one line from stdin;
 	 * rejects with a `Refusal` when the input ends before an answer.
@@ -26,12 +41,19 @@ export interface Context extends Streams {
 
 /**
  * A command that is no sequence of steps. `--dry-run` prints
- * `describe()` instead of running it, unless it is `readOnly`.
+ * `describe()` instead of running it, unless it is `readOnly`, which
+ * writes nothing, or answers its dry run itself.
  */
 export interface Action<C extends Context = Context> {
 	describe(root: string): string[];
 	run(ctx: C): Awaitable<number>;
 	readonly readOnly?: boolean;
+	/**
+	 * Who answers `--dry-run`: `'describe'`, the default, prints
+	 * `describe()`; `'self'` runs the action, which reads `ctx.dryRun`
+	 * and answers its own preview.
+	 */
+	readonly dryRun?: 'describe' | 'self';
 }
 
 export type Planner<T, C extends Context = Context> = (
@@ -61,6 +83,10 @@ export const isAction = <C extends Context>(
 export const doc = (description: string): Message =>
 	message`${text(description)}`;
 
+/** `text` as a message, or none for none. */
+export const prose = (text: string | undefined): Message | undefined =>
+	text === undefined ? undefined : doc(text);
+
 /** A command parser's name: the first term of its usage. */
 export const nameOf = (parser: CommandParser<never>): string => {
 	const [term] = parser.usage;
@@ -88,6 +114,8 @@ export interface LeafSpec<
 > {
 	readonly name: string;
 	readonly description: string;
+	/** Text closing this leaf's help page, above the program's footer. */
+	readonly footer?: string;
 	readonly args: Parser<M, T, unknown>;
 	readonly plan: Planner<T, C>;
 }
@@ -129,6 +157,8 @@ export type Screen<C extends Context = Context> = (
 export interface GroupSpec<C extends Context> {
 	readonly name: string;
 	readonly description: string;
+	/** Text closing this group's help page, above the program's footer. */
+	readonly footer?: string;
 	readonly commands: GroupMembers<C>;
 	readonly screen?: Screen<C>;
 }

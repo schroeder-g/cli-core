@@ -1,11 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { argument, object, string } from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
 import { commands } from '../../index.ts';
 import type { Context } from '../../index.ts';
-import { hermetic, runCaptured, stdin } from '../../testing/index.ts';
+import {
+	hermetic,
+	runCaptured,
+	screen,
+	terminal,
+} from '../../testing/index.ts';
+import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
+import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
@@ -151,11 +159,16 @@ type SessionConfig = ReturnType<
 const run = (argv: readonly string[], env = {}) =>
 	runCaptured(greeter.run, argv, { load: hermetic(config, env) });
 
-const onTerminal = (argv: readonly string[]) =>
-	runCaptured(greeter.run, argv, {
+const onTerminal = async (argv: readonly string[]) => {
+	const stdout = screen();
+	const code = await greeter.run(argv, {
 		load: hermetic(config),
-		stdin: stdin({ tty: true }),
+		stdin: terminal(),
+		stdout,
+		stderr: screen(),
 	});
+	return { code, stdout: stdout.text() };
+};
 
 describe('a program of leaves alone', () => {
 	const flat = program({
@@ -283,5 +296,224 @@ describe('a program built from its commands', () => {
 			code: 0,
 			stdout: 'o/\n',
 		});
+	});
+});
+
+describe("a run's environment", () => {
+	const shown = program({
+		name: 'en',
+		commands: [
+			leaf({
+				name: 'show',
+				description: 'Show the run.',
+				plan: () => ({
+					describe: () => [],
+					run: ctx => {
+						ctx.stdout.write(
+							`${ctx.greeting} ${ctx.env.GREET_WHO} ${ctx.cwd}\n`,
+						);
+						return 0;
+					},
+				}),
+			}),
+			wave,
+		],
+		session: run => ({
+			context: base => ({ ...base, greeting: run.config().greeting }),
+		}),
+	});
+
+	test("reads the config's variables from the env it was given, and hands it and the cwd to the context", async () => {
+		const ran = await runCaptured(shown.run, ['show'], {
+			env: {
+				HOME: join(tmpdir(), 'cli-env-no-home'),
+				GREET_GREETING: 'hi',
+				GREET_WHO: 'ada',
+			},
+			cwd: '/somewhere',
+		});
+		expect(ran).toMatchObject({
+			code: 0,
+			stdout: 'hi ada /somewhere\n',
+		});
+	});
+});
+
+describe('the globals a program declares', () => {
+	const asked = leaf({
+		name: 'asked',
+		description: 'Print what was asked.',
+		plan: () => ({
+			describe: () => [],
+			run: ctx => {
+				ctx.stdout.write(`json=${ctx.json} yes=${ctx.yes}\n`);
+				return 0;
+			},
+		}),
+	});
+
+	const session = () => ({
+		context: (base: Context) => ({ ...base, greeting: 'hello' }),
+	});
+
+	const declaring = program({
+		name: 'dc',
+		globals: { json: true, yes: true },
+		commands: [asked, wave],
+		session,
+	});
+
+	const plain = program({
+		name: 'pl',
+		commands: [asked, wave],
+		session,
+	});
+
+	const runOf = (defined: typeof plain) => (argv: readonly string[]) =>
+		runCaptured(defined.run, argv, { load: hermetic(config) });
+
+	test('reach the action through its context, at any position', async () => {
+		for (const argv of [
+			['--json', 'asked'],
+			['asked', '--json'],
+		])
+			expect(await runOf(declaring)(argv)).toMatchObject({
+				code: 0,
+				stdout: 'json=true yes=false\n',
+			});
+		expect(
+			await runOf(declaring)(['--yes', 'asked', '--json']),
+		).toMatchObject({ code: 0, stdout: 'json=true yes=true\n' });
+	});
+
+	test('are listed under Flags and offered by completion', async () => {
+		const { stdout } = await runOf(declaring)(['--help']);
+		const flags = stdout.split('\nFlags:\n')[1] ?? '';
+		expect(flags).toMatch(
+			/\n?\s+--json\s+Print the result alone, as JSON\./,
+		);
+		expect(flags).toMatch(
+			/\s+--yes\s+Answer yes to every confirmation\./,
+		);
+		const offered = await runOf(declaring)([
+			'completion',
+			'zsh',
+			'asked',
+			'-',
+		]);
+		expect(offered.stdout).toMatch(/^--json\b/m);
+		expect(offered.stdout).toMatch(/^--yes\b/m);
+	});
+
+	test('are false, and refused as flags, where the program declares none', async () => {
+		expect(await runOf(plain)(['asked'])).toMatchObject({
+			code: 0,
+			stdout: 'json=false yes=false\n',
+		});
+		expect((await runOf(plain)(['asked', '--json'])).code).toBe(2);
+		expect((await runOf(plain)(['--help'])).stdout).not.toContain(
+			'--json',
+		);
+	});
+});
+
+describe("a command's own footer", () => {
+	const closed = program({
+		name: 'ft',
+		footer: 'The program closes every page.',
+		commands: [
+			group({
+				name: 'say',
+				description: 'Say things.',
+				footer: 'The group closes its own page.',
+				commands: [
+					leaf({
+						name: 'hush',
+						description: 'Hush.',
+						footer: 'The leaf closes its own page.',
+						plan: () => ({ steps: [] }),
+					}),
+					wave,
+				],
+			}),
+			greet,
+		],
+		session: () => ({
+			context: base => ({ ...base, greeting: 'hello' }),
+		}),
+	});
+
+	const help = async (argv: readonly string[]) =>
+		(await runCaptured(closed.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("closes that command's help page, above the program's footer and the exit codes", async () => {
+		expect(await help(['say', 'hush', '--help'])).toMatch(
+			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
+		);
+		expect(await help(['help', 'say'])).toMatch(
+			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
+		);
+	});
+
+	test("is no other command's", async () => {
+		for (const argv of [
+			['--help'],
+			['say', 'wave', '--help'],
+			['greet', '--help'],
+		]) {
+			const page = await help(argv);
+			expect(page).toContain('The program closes every page.');
+			expect(page).not.toContain('closes its own page');
+		}
+	});
+});
+
+describe("a program's exit codes", () => {
+	const CORE =
+		'\n\nExit codes: 0 done; 1 failed; 2 refused or a usage error; 130 interrupted.\n';
+
+	const exiting = (exits?: readonly ExitMeaning[]) =>
+		program({
+			name: 'ex',
+			exits,
+			commands: [wave, greet],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+
+	const help = async (
+		defined: ReturnType<typeof exiting>,
+		argv: readonly string[],
+	) =>
+		(await runCaptured(defined.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("close every help page, cli-core's own by default", async () => {
+		for (const argv of [
+			['--help'],
+			['wave', '--help'],
+			['help', 'greet'],
+		])
+			expect(await help(exiting(), argv)).toEndWith(CORE);
+		expect(EXIT_CODES.map(({ code }) => code)).toEqual([
+			0,
+			FAILED,
+			REFUSED,
+			INTERRUPTED,
+		]);
+	});
+
+	test('are the ones a program declares, in their place', async () => {
+		const declared = exiting([
+			{ code: 0, means: 'done' },
+			{ code: 3, means: 'denied' },
+		]);
+		for (const argv of [['--help'], ['wave', '--help']]) {
+			const page = await help(declared, argv);
+			expect(page).toEndWith('\n\nExit codes: 0 done; 3 denied.\n');
+			expect(page).not.toContain('interrupted');
+		}
 	});
 });

@@ -1,4 +1,6 @@
 import type { LogLevel } from '@logtape/logtape';
+import { stripVTControlCharacters } from 'node:util';
+
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
 import type { Message } from '@optique/core/message';
@@ -13,6 +15,7 @@ import type { Mode, Parser } from '@optique/core/parser';
 import {
 	argument,
 	command,
+	constant,
 	flag,
 	option,
 } from '@optique/core/primitives';
@@ -51,8 +54,9 @@ import {
 } from './argv.ts';
 import type { ArgvReader } from './argv.ts';
 import { builders, isGroup, screenAt } from './builders.ts';
-import { doc, isAction, nameOf } from './command.ts';
+import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
+	Action,
 	Awaitable,
 	Command,
 	CommandBuilders,
@@ -62,19 +66,40 @@ import type {
 	Screen,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
-import { Failure } from './errors.ts';
-import { Exit, exitCode, REFUSED } from './exit.ts';
+import { Failure, Refusal } from './errors.ts';
+import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
+import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
+import { interactive } from './terminal.ts';
+import { visibleText } from './text.ts';
+import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
 const PARAGRAPH_BREAK = '\n\n';
 const USAGE_LABEL = 'Usage:';
 
+/** What the globals ask of a leaf's run, as its context carries it. */
+type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
+
 /** The leaf that opens the builder, unless the program names another. */
 const BUILDER = 'i';
+
+const JSON_OPTION = '--json';
+
+const YES_OPTION = '--yes';
+
+const DETAIL_INDENT = '  ';
+
+/** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
+const VISIBLE_SPACING = ['\n', '\t'];
+
+const ERROR_LABEL = /^Error: /;
+
+/** What a run that opens a screen or the builder was asked: nothing. */
+const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 
 /**
  * A group loaded only for an argv that opens on it: help and
@@ -83,6 +108,13 @@ const BUILDER = 'i';
 export interface LazyGroup<C extends Context> {
 	readonly manifest: GroupManifest;
 	readonly load: () => Awaitable<CommandParser<C>>;
+}
+
+/** A refusal as the program reports it: its reason, detail and code. */
+export interface RefusalReport {
+	readonly message: string;
+	readonly detail: readonly string[];
+	readonly code: number;
 }
 
 /** What one run sets up, once its config is known to the loader. */
@@ -107,6 +139,24 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly description?: string;
 	/** Text closing every help page, after its sections. */
 	readonly footer?: string;
+	/** The globals the program takes beside cli-core's own. */
+	readonly globals?: DeclaredGlobals;
+	/**
+	 * What each code the program exits with means, closing every help
+	 * page; cli-core's own, `EXIT_CODES`, by default.
+	 */
+	readonly exits?: readonly ExitMeaning[];
+	/**
+	 * Writes a refusal to stderr, in the program's own style, through
+	 * `write`, which writes one line as it is given. The default writes
+	 * `error: <message>` and each line of its detail indented, every
+	 * control character shown as text. The JSON a `--json` run answers
+	 * on stdout is cli-core's either way.
+	 */
+	readonly refusal?: (
+		report: RefusalReport,
+		write: (line: string) => void,
+	) => void;
 	/**
 	 * The top-level commands, in help's order; a lazy group stands in
 	 * place.
@@ -147,6 +197,11 @@ export interface RunProgramOptions<
 	readonly session?: SessionFactory<C, T>;
 	/** The directory the root is located from, the process's by default. */
 	readonly cwd?: string;
+	/**
+	 * The variables the run reads, the config's among them, the
+	 * process's by default.
+	 */
+	readonly env?: Environment;
 	/** The root, when the caller located it already, over the spec's. */
 	readonly root?: string;
 }
@@ -157,37 +212,66 @@ type BuilderRequest = {
 	readonly builder: readonly string[];
 };
 
+/**
+ * The globals a program opts into: `--json`, which asks for the result
+ * alone, as JSON, and `--yes`, which answers every confirmation. Each
+ * is on the context, false when the program declares none.
+ */
+export interface DeclaredGlobals {
+	readonly json?: boolean;
+	readonly yes?: boolean;
+}
+
 /** What the globals parse to, beside the leaf or the builder request. */
 type Globals = {
 	readonly dryRun: boolean;
+	readonly json: boolean;
+	readonly yes: boolean;
 	readonly config: string | undefined;
 	readonly level: LogLevel;
 };
 
-const globals = object({
-	dryRun: option(DRY_RUN_OPTION, {
-		description: doc('Print what would run and run nothing.'),
-	}),
-	config: optional(
-		option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
-			description: doc('The config file, over the default locations.'),
+/** The flag `name` where the program declares it, else always false. */
+const optIn = (
+	takes: boolean | undefined,
+	name: `--${string}`,
+	description: string,
+): Parser<'sync', boolean, unknown> =>
+	takes === true
+		? option(name, { description: doc(description) })
+		: constant(false);
+
+const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
+	object({
+		dryRun: option(DRY_RUN_OPTION, {
+			description: doc('Print what would run and run nothing.'),
 		}),
-	),
-	level: withDefault(
-		or(
-			map(
-				flag(...QUIET_FLAGS, { description: doc('Log errors only.') }),
-				(): LogLevel => 'error',
-			),
-			verbosity({
-				short: VERBOSE_SHORT,
-				long: VERBOSE_LONG,
-				baseLevel: BASE_LEVEL,
+		json: optIn(json, JSON_OPTION, 'Print the result alone, as JSON.'),
+		yes: optIn(yes, YES_OPTION, 'Answer yes to every confirmation.'),
+		config: optional(
+			option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
+				description: doc(
+					'The config file, over the default locations.',
+				),
 			}),
 		),
-		BASE_LEVEL,
-	),
-});
+		level: withDefault(
+			or(
+				map(
+					flag(...QUIET_FLAGS, {
+						description: doc('Log errors only.'),
+					}),
+					(): LogLevel => 'error',
+				),
+				verbosity({
+					short: VERBOSE_SHORT,
+					long: VERBOSE_LONG,
+					baseLevel: BASE_LEVEL,
+				}),
+			),
+			BASE_LEVEL,
+		),
+	});
 
 /**
  * The globals over a tree of leaves: the shape every program has. Help
@@ -198,11 +282,12 @@ const globals = object({
  */
 export function withGlobals<C extends Context>(
 	tree: Parser<Mode, Command<C> | BuilderRequest, unknown>,
+	declared?: DeclaredGlobals,
 ): Program<C> {
 	return offeringFlags(
 		merge(
 			section(COMMANDS_SECTION, tree),
-			section(FLAGS_SECTION, globals),
+			section(FLAGS_SECTION, globalsOf(declared)),
 		),
 	);
 }
@@ -217,9 +302,6 @@ export type Program<C extends Context> = FluentParser<
 const isLazy = <C extends Context>(
 	member: CommandParser<C> | LazyGroup<C>,
 ): member is LazyGroup<C> => 'manifest' in member;
-
-const prose = (text: string | undefined): Message | undefined =>
-	text === undefined ? undefined : doc(text);
 
 // The first pass hands the context what it parsed, or a partial value
 // when it stopped short; only `--config` is read from it.
@@ -255,12 +337,14 @@ export interface DefinedProgram<C extends Context, T> {
 	/**
 	 * Whether the run needs `group` loaded: the arguments open on it, a
 	 * completion request names it, or the builder is about to open, on
-	 * its leaf or on an argv of globals alone when stdin is a terminal.
+	 * its leaf or on an argv of globals alone, no dry run among them,
+	 * when the run is on a terminal, as `interactive` judges it for a
+	 * screen.
 	 */
 	readonly needs: (
 		argv: readonly string[],
 		group: string,
-		stdinIsTTY?: boolean,
+		onTerminal?: boolean,
 	) => boolean;
 	/** The argv as the placeholders read it, before any group loads. */
 	readonly reader: ArgvReader;
@@ -285,7 +369,7 @@ interface Compiled<C extends Context, T> {
 	/** The tree for `argv`, each lazy group it needs loaded. */
 	readonly load: (
 		argv: readonly string[],
-		ttyIn: boolean,
+		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
 }
 
@@ -306,6 +390,163 @@ const screenOf = <C extends Context>(
 		: undefined;
 
 /**
+ * Whether an argv of globals alone opens the builder: on a terminal,
+ * with no dry run asked, which lists the root instead, as it lists a
+ * group.
+ */
+const opensBuilder = (
+	read: ArgvReader,
+	argv: readonly string[],
+	onTerminal: boolean,
+): boolean =>
+	onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
+
+/** `own`, a command's footer, then `closing`, a paragraph apart. */
+const footerOf = (
+	own: Message | undefined,
+	closing: Message,
+): Message =>
+	own === undefined || own.length === 0
+		? closing
+		: [...own, ...doc(PARAGRAPH_BREAK), ...closing];
+
+/**
+ * What closes every help page of `spec`: its footer, then its exit
+ * codes.
+ */
+const closingOf = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+): Message => {
+	const exits = (spec.exits ?? EXIT_CODES)
+		.map(({ code, means }) => `${code} ${means}`)
+		.join('; ');
+	return footerOf(prose(spec.footer), doc(`Exit codes: ${exits}.`));
+};
+
+/** The default report of a refusal: its reason, then its detail. */
+const writeRefusal = (
+	{ message, detail }: RefusalReport,
+	write: (line: string) => void,
+): void => {
+	write(visibleText(`error: ${message}`, VISIBLE_SPACING));
+	for (const line of detail.flatMap(text => text.split('\n')))
+		write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
+};
+
+/**
+ * Whether `argv` asks for JSON of a program that declares `--json`,
+ * read lexically: the flag before any `--`.
+ */
+const asksJson = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	argv: readonly string[],
+): boolean => {
+	const end = argv.indexOf('--');
+	return (
+		spec.globals?.json === true
+		&& (end === -1 ? argv : argv.slice(0, end)).includes(JSON_OPTION)
+	);
+};
+
+/**
+ * Reports `refusal` to stderr as `spec` writes one, and as JSON to
+ * stdout when the run asked for it, and answers its exit code.
+ */
+const refused = <C extends Context, T>(
+	{ message, detail, exitCode: code }: Refusal,
+	spec: ProgramSpec<C, T>,
+	json: boolean,
+	write: {
+		readonly out: (line: string) => void;
+		readonly err: (line: string) => void;
+	},
+): number => {
+	(spec.refusal ?? writeRefusal)({ message, detail, code }, write.err);
+	if (json)
+		write.out(
+			JSON.stringify(
+				detail.length === 0
+					? { error: message }
+					: { error: message, detail },
+			),
+		);
+	return code;
+};
+
+/** Optique's parse error, as it wrote it, plain and unlabelled. */
+const parseError = (lines: readonly string[]): string =>
+	stripVTControlCharacters(lines.join('\n'))
+		.trim()
+		.replace(ERROR_LABEL, '');
+
+/**
+ * `value` copied by its property descriptors: a spread drops what
+ * Optique keeps on its parsers and their doc fragments as
+ * non-enumerable properties.
+ */
+const copyOf = <V extends object>(value: V): V =>
+	Object.create(
+		Object.getPrototypeOf(value),
+		Object.getOwnPropertyDescriptors(value),
+	);
+
+/**
+ * `program`, each command's help page closed by `closing` after that
+ * command's own footer. Optique's footer option, which closes the root
+ * page, would replace a command's footer rather than follow it.
+ */
+function closedBy<C extends Context>(
+	program: Program<C>,
+	closing: Message,
+): Program<C> {
+	return Object.defineProperty(copyOf(program), 'getDocFragments', {
+		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
+			const fragments = program.getDocFragments(...args);
+			return Object.assign(copyOf(fragments), {
+				footer: footerOf(fragments.footer, closing),
+			});
+		},
+	});
+}
+
+/** Whether `action` runs, rather than being described, under `dryRun`. */
+const runsUnder = (
+	dryRun: boolean,
+	{ readOnly, dryRun: answers }: Action<never>,
+): boolean => !dryRun || readOnly === true || answers === 'self';
+
+/** The streams `opts` injects, or the process's. */
+const streamsOf = (opts: Partial<Streams>): Streams => ({
+	stdin: opts.stdin ?? process.stdin,
+	stdout: opts.stdout ?? process.stdout,
+	stderr: opts.stderr ?? process.stderr,
+});
+
+/**
+ * What every parse of `spec`'s argv shares: the program's prose, its
+ * help and completion, and the way out of them.
+ */
+const sharedOptions = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+): RunOptions => ({
+	programName: spec.name,
+	brief: prose(spec.brief),
+	description: prose(spec.description),
+	footer: closingOf(spec),
+	help: {
+		command: { group: COMMANDS_SECTION },
+		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
+	},
+	usageLine: () => synopsisOver(globalsOf(spec.globals).usage),
+	showDefault: true,
+	completion: { command: { group: COMMANDS_SECTION } },
+	errorExitCode: REFUSED,
+	onExit: code => {
+		throw new Exit(code);
+	},
+});
+
+/**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
  */
@@ -320,20 +561,21 @@ async function runWith<C extends Context, T>(
 	},
 ): Promise<number> {
 	const { spec, config, reader, commands, load } = compiled;
-	const stdin = opts.stdin ?? process.stdin;
-	const stdout = opts.stdout ?? process.stdout;
-	const stderr = opts.stderr ?? process.stderr;
-	const ttyIn = stdin.isTTY === true;
+	const { stdin, stdout, stderr } = streamsOf(opts);
+	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const writeOut = lineWriter(stdout);
 	const writeErr = lineWriter(stderr);
 	const prompts = lineReader(stdin, stderr);
+	const env = opts.env ?? process.env;
+	const cwd = opts.cwd ?? process.cwd();
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
 
 	const loadConfig = (parsed: unknown): LoadedConfig<T> => {
-		const loaded = (opts.load ?? config.load)(configPath(parsed));
+		const path = configPath(parsed);
+		const loaded = opts.load?.(path) ?? config.load(path, env);
 		current = loaded.value;
 		return loaded;
 	};
@@ -347,33 +589,21 @@ async function runWith<C extends Context, T>(
 	const root =
 		reentered?.root
 		?? (() => {
-			located ??= (spec.root ?? (cwd => cwd))(
-				opts.cwd ?? process.cwd(),
-			);
+			located ??= (spec.root ?? (from => from))(cwd);
 			return located;
 		});
 
 	const options: RunOptions = {
+		...sharedOptions(spec),
 		args: argv,
-		programName: spec.name,
-		brief: prose(spec.brief),
-		description: prose(spec.description),
-		footer: prose(spec.footer),
-		help: {
-			command: { group: COMMANDS_SECTION },
-			option: { names: HELP_FLAGS, group: FLAGS_SECTION },
-		},
-		usageLine: () => synopsisOver(globals.usage),
-		showDefault: true,
-		completion: { command: { group: COMMANDS_SECTION } },
-		errorExitCode: REFUSED,
+		// Optique judges colour, NO_COLOR included, only for the process's
+		// own stdout.
 		colors:
-			opts.stdout === undefined ? undefined : stdout.isTTY === true,
+			opts.stdout === undefined
+				? undefined
+				: stdout.isTTY === true && !env.NO_COLOR,
 		stdout: writeOut,
 		stderr: writeErr,
-		onExit: code => {
-			throw new Exit(code);
-		},
 		contexts: reader.wantsHelp(argv)
 			? []
 			: [config.context, ...(session.contexts ?? [])],
@@ -381,10 +611,14 @@ async function runWith<C extends Context, T>(
 	};
 
 	/** The run's context, once the config is loaded. */
-	const contextOf = (dryRun: boolean): C =>
+	const contextOf = ({ dryRun, json, yes }: Asked = NOTHING_ASKED): C =>
 		session.context({
 			root: root(),
+			cwd,
+			env,
 			dryRun,
+			json,
+			yes,
 			stdin,
 			stdout,
 			stderr,
@@ -399,7 +633,7 @@ async function runWith<C extends Context, T>(
 		read: ArgvReader,
 		path: readonly string[],
 	) => {
-		contextOf(false);
+		contextOf();
 		const assembled = await openBuilder(
 			spec.name,
 			loaded.program,
@@ -483,8 +717,10 @@ async function runWith<C extends Context, T>(
 				stderr: line => held.push(line),
 			});
 		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED)
+			if (error instanceof Exit && error.code === REFUSED) {
 				await usageLine(program, opened);
+				if (json) writeOut(JSON.stringify({ error: parseError(held) }));
+			}
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
@@ -495,46 +731,49 @@ async function runWith<C extends Context, T>(
 	// parsed value differs from it only for an argv the parser would
 	// refuse.
 	const level = levelFromArgv(argv);
+	// Judged from the argv until the parse answers it.
+	let json = asksJson(spec, argv);
 	await configureLogging(level, writeErr);
 	try {
 		const loaded =
 			reentered?.loaded
 			?? (opts.program === undefined
-				? await load(argv, ttyIn)
+				? await load(argv, onTerminal)
 				: { program: opts.program, commands });
-		const { program } = loaded;
+		const program = closedBy(loaded.program, closingOf(spec));
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage));
 		if (read.bare(argv))
-			return ttyIn
+			return opensBuilder(read, argv, onTerminal)
 				? await reenter(loaded, read, [])
 				: await usage(program, []);
 		const placed = await place(program, read.words(argv));
 		const path = read.plainWords(argv);
-		const screen = ttyIn
+		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)
 			: undefined;
 		if (screen !== undefined) {
 			loadConfig({ config: configFromArgv(argv) });
-			return await screen(contextOf(false));
+			return await screen(contextOf());
 		}
 		if (namesGroup(placed, path)) return await usage(program, path);
 		const value = await parse(program, placed.path);
+		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
 		if ('builder' in value)
 			return await reenter(loaded, read, value.builder);
-		const ctx = contextOf(value.dryRun);
+		const ctx = contextOf(value);
 		const result = await value.plan(ctx);
 		if (isAction(result)) {
-			if (!value.dryRun || result.readOnly)
-				return await result.run(ctx);
+			if (runsUnder(value.dryRun, result)) return await result.run(ctx);
 			for (const line of result.describe(ctx.root)) writeOut(line);
 			return 0;
 		}
 		return await runPlan(result, ctx);
 	} catch (error) {
-		return exitCode(error);
+		if (!(error instanceof Refusal)) return exitCode(error);
+		return refused(error, spec, json, { out: writeOut, err: writeErr });
 	} finally {
 		prompts.close();
 	}
@@ -606,7 +845,7 @@ function defineProgram<C extends Context, T>(
 		const [first, ...rest] = resolveAll(loaded);
 		if (first === undefined)
 			throw new Error(`${spec.name} declares no command`);
-		return withGlobals<C>(or(first, ...rest, ...builder));
+		return withGlobals<C>(or(first, ...rest, ...builder), spec.globals);
 	};
 
 	const reader: ArgvReader = argvReader(valuedOptions(build().usage));
@@ -614,12 +853,13 @@ function defineProgram<C extends Context, T>(
 	const needs = (
 		argv: readonly string[],
 		group: string,
-		stdinIsTTY = false,
+		onTerminal = false,
 	): boolean => {
 		const [head, second] = reader.words(argv);
 		if (head === COMPLETION)
 			return needs(argv.slice(argv.indexOf(COMPLETION) + 2), group);
-		if (head === undefined) return stdinIsTTY;
+		if (head === undefined)
+			return opensBuilder(reader, argv, onTerminal);
 		return (
 			head === group
 			|| head === builderLeaf
@@ -627,10 +867,10 @@ function defineProgram<C extends Context, T>(
 		);
 	};
 
-	const load = async (argv: readonly string[], ttyIn: boolean) => {
+	const load = async (argv: readonly string[], onTerminal: boolean) => {
 		const wanted = spec.commands
 			.filter(isLazy)
-			.filter(group => needs(argv, group.manifest.name, ttyIn));
+			.filter(group => needs(argv, group.manifest.name, onTerminal));
 		const loaded = new Map(
 			await Promise.all(
 				wanted.map(async group => {

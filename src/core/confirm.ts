@@ -1,21 +1,23 @@
 import type { Context } from './command.ts';
 import { Refusal } from './errors.ts';
+import { interactive } from './terminal.ts';
 
 /**
- * Asks before something that cannot be undone: off a terminal the
- * caller's `--yes` is the only answer, and on one the developer types
+ * Asks before something that cannot be undone: off a terminal, as
+ * `interactive` judges it, `yes` is the only answer, the run's `--yes`
+ * unless the caller passes its own, and on one the developer types
  * `word`; anything else is a Refusal saying `untouched`. A dry run
  * undoes nothing, so it asks nothing.
  */
 export async function confirmed(
 	ctx: Context,
 	{
-		yes,
+		yes = ctx.yes,
 		what,
 		word,
 		untouched,
 	}: {
-		readonly yes: boolean;
+		readonly yes?: boolean;
 		/** What would happen, as the question names it. */
 		readonly what: string;
 		readonly word: string;
@@ -24,10 +26,8 @@ export async function confirmed(
 	},
 ): Promise<void> {
 	if (yes || ctx.dryRun) return;
-	if (ctx.stdin.isTTY !== true)
-		throw new Refusal(
-			`${what} needs --yes when stdin is not a terminal`,
-		);
+	if (!interactive(ctx))
+		throw new Refusal(`${what} needs --yes off a terminal`);
 	const answer = await ctx.prompt(`Type ${word} to ${what}: `);
 	if (answer !== word)
 		throw new Refusal(
