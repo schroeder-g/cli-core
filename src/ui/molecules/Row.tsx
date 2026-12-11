@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 
+import { padColumns } from '../../core/text.ts';
 import { POINTER } from '../glyphs.ts';
 
 /** The pointer or its blank, and the space after it. */
@@ -61,11 +62,13 @@ export function Row({
 				>
 					{on ? POINTER : ' '} {prefix}
 					{prefix === undefined ? '' : ' '}
-					{name.padEnd(nameWidth)}
+					{padColumns(name, nameWidth)}
 					{kind === undefined ? (
 						''
 					) : (
-						<Text dimColor={!on}>{`  ${kind.padEnd(kindWidth)}`}</Text>
+						<Text
+							dimColor={!on}
+						>{`  ${padColumns(kind, kindWidth)}`}</Text>
 					)}
 					{'  '}
 				</Text>

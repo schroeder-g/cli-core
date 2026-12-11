@@ -12,6 +12,21 @@ const SECRET_NAME = /password|passphrase|secret|token/i;
 
 const PASSTHROUGH_KEY = '--';
 
+const UTF8 = new TextEncoder();
+
+const FROM_UTF8 = new TextDecoder();
+
+const DOLLAR_HEX = /^\\x([0-9a-fA-F]{2})/;
+
+const DOLLAR_ESCAPES: Readonly<Record<string, number>> = {
+	n: 0x0a,
+	t: 0x09,
+	r: 0x0d,
+	e: 0x1b,
+	'\\': 0x5c,
+	"'": 0x27,
+};
+
 export type AnyParser = Parser<Mode, unknown, unknown>;
 
 type FieldKind =
@@ -294,10 +309,42 @@ export const form = async (
 	fieldsOf(program, path, await getDocPage(program, path));
 
 /**
+ * The `$'…'` word that opens at `from`, the index past its `$'`, as
+ * `shellWord` writes it: `\n`, `\t`, `\r`, `\e`, `\\`, `\'` and `\xNN`
+ * bytes, read as UTF-8; and the index of its closing quote, or the end
+ * when it is left open.
+ */
+function dollarQuoted(
+	text: string,
+	from: number,
+): { readonly word: string; readonly end: number } {
+	const bytes: number[] = [];
+	let i = from;
+	while (i < text.length && text[i] !== "'") {
+		const hex = DOLLAR_HEX.exec(text.slice(i, i + 4));
+		const named =
+			text[i] === '\\' ? DOLLAR_ESCAPES[text[i + 1] ?? ''] : undefined;
+		if (hex) {
+			bytes.push(Number.parseInt(hex[1] ?? '', 16));
+			i += 4;
+		} else if (named !== undefined) {
+			bytes.push(named);
+			i += 2;
+		} else {
+			const char = String.fromCodePoint(text.codePointAt(i) ?? 0);
+			bytes.push(...UTF8.encode(char));
+			i += char.length;
+		}
+	}
+	return { word: FROM_UTF8.decode(new Uint8Array(bytes)), end: i };
+}
+
+/**
  * The words of a free-text value, split as a POSIX shell splits them:
  * blanks separate, single quotes keep everything, double quotes keep
  * everything but a backslash escape, a backslash keeps the next
- * character. A quote left open runs to the end.
+ * character, and `$'…'` reads the escapes `shellWord` writes. A quote
+ * left open runs to the end.
  */
 export function splitWords(text: string): string[] {
 	const found: string[] = [];
@@ -306,7 +353,12 @@ export function splitWords(text: string): string[] {
 	let quote: string | undefined;
 	for (let i = 0; i < text.length; i++) {
 		const char = text[i] ?? '';
-		if (quote !== undefined) {
+		if (quote === undefined && char === '$' && text[i + 1] === "'") {
+			const quoted = dollarQuoted(text, i + 2);
+			word += quoted.word;
+			open = true;
+			i = quoted.end;
+		} else if (quote !== undefined) {
 			if (char === quote) quote = undefined;
 			else if (char === '\\' && quote === '"' && i + 1 < text.length)
 				word += text[++i];
