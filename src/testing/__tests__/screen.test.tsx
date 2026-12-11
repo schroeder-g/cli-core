@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { EventEmitter } from 'node:events';
 
-import { Text, useInput } from 'ink';
+import { Box, Text, useInput } from 'ink';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 
 import type { InputStream } from '../../core/streams.ts';
 import { presentView } from '../../ui/screen.ts';
@@ -13,11 +14,18 @@ import {
 	keepingListeners,
 	open,
 	screen,
+	seeking,
 	shown,
 } from '../index.ts';
 import type { TerminalOutput, TerminalSize } from '../index.ts';
 
 const LABEL = 'one two three four five';
+
+const DOWN = '\u001b[B';
+
+const ENTER = '\r';
+
+const ROWS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
 
 interface ProbeProps {
 	readonly label: string;
@@ -28,6 +36,30 @@ function Probe({ label, onKey }: ProbeProps): ReactNode {
 	useInput(input => onKey(input));
 	return <Text>{label}</Text>;
 }
+
+interface ListProps {
+	readonly onPick: (row: string) => void;
+}
+
+/** A list under a title, its pointer moved down a row a key. */
+function List({ onPick }: ListProps): ReactNode {
+	const [at, setAt] = useState(0);
+	useInput((_input, key) => {
+		if (key.downArrow) setAt(row => Math.min(row + 1, ROWS.length - 1));
+		if (key.return) onPick(ROWS[at] ?? '');
+	});
+	return (
+		<Box flexDirection='column'>
+			<Text>list</Text>
+			{ROWS.map((row, i) => (
+				<Text key={row}>{`${i === at ? '>' : ' '} ${row}`}</Text>
+			))}
+		</Box>
+	);
+}
+
+const lastFrame = (now: string): string =>
+	now.slice(now.lastIndexOf('list'));
 
 const signalListeners = (): Record<string, number> =>
 	Object.fromEntries(
@@ -99,6 +131,29 @@ describe('the fake terminal', () => {
 });
 
 describe('drive', () => {
+	test('a seeking step presses its key once a new frame until one matches', async () => {
+		const pressed: string[] = [];
+		const { result } = await drive(
+			open((stdin, stdout) => {
+				stdin.on('data', (key: Buffer) => pressed.push(key.toString()));
+				return presentView({
+					io: { stdin, stdout, stderr: capture() },
+					refusal: 'needs a terminal',
+					view: () => Promise.resolve(List),
+					props: (exit: Exit<string>) => ({
+						onPick: row => exit.done(row),
+					}),
+				});
+			}),
+			[
+				shown('> alpha', DOWN),
+				seeking(/> delta/, DOWN, ENTER, lastFrame),
+			],
+		);
+		expect(result).toBe('delta');
+		expect(pressed).toEqual([DOWN, DOWN, DOWN, ENTER]);
+	});
+
 	test('leaves the signal listeners on the process as they were', async () => {
 		const before = signalListeners();
 		await drive(
