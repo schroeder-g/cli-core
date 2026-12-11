@@ -12,6 +12,8 @@ import {
 	screen,
 	terminal,
 } from '../../testing/index.ts';
+import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
+import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
@@ -445,12 +447,12 @@ describe("a command's own footer", () => {
 		(await runCaptured(closed.run, argv, { load: hermetic(config) }))
 			.stdout;
 
-	test("closes that command's help page, above the program's footer", async () => {
+	test("closes that command's help page, above the program's footer and the exit codes", async () => {
 		expect(await help(['say', 'hush', '--help'])).toMatch(
-			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n/,
+			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 		expect(await help(['help', 'say'])).toMatch(
-			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n/,
+			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 	});
 
@@ -463,6 +465,55 @@ describe("a command's own footer", () => {
 			const page = await help(argv);
 			expect(page).toContain('The program closes every page.');
 			expect(page).not.toContain('closes its own page');
+		}
+	});
+});
+
+describe("a program's exit codes", () => {
+	const CORE =
+		'\n\nExit codes: 0 done; 1 failed; 2 refused or a usage error; 130 interrupted.\n';
+
+	const exiting = (exits?: readonly ExitMeaning[]) =>
+		program({
+			name: 'ex',
+			exits,
+			commands: [wave, greet],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+
+	const help = async (
+		defined: ReturnType<typeof exiting>,
+		argv: readonly string[],
+	) =>
+		(await runCaptured(defined.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("close every help page, cli-core's own by default", async () => {
+		for (const argv of [
+			['--help'],
+			['wave', '--help'],
+			['help', 'greet'],
+		])
+			expect(await help(exiting(), argv)).toEndWith(CORE);
+		expect(EXIT_CODES.map(({ code }) => code)).toEqual([
+			0,
+			FAILED,
+			REFUSED,
+			INTERRUPTED,
+		]);
+	});
+
+	test('are the ones a program declares, in their place', async () => {
+		const declared = exiting([
+			{ code: 0, means: 'done' },
+			{ code: 3, means: 'denied' },
+		]);
+		for (const argv of [['--help'], ['wave', '--help']]) {
+			const page = await help(declared, argv);
+			expect(page).toEndWith('\n\nExit codes: 0 done; 3 denied.\n');
+			expect(page).not.toContain('interrupted');
 		}
 	});
 });

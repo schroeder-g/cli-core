@@ -147,7 +147,7 @@ describe('the program run', () => {
 		}
 	});
 
-	test('the brief opens the root help, the description follows its usage, the footer closes every page', async () => {
+	test('the brief opens the root help, the description follows its usage, the footer and the exit codes close every page', async () => {
 		const root = await run(['--help']);
 		const [brief, usage, blank, description] = root.stdout.split('\n');
 		expect(brief).toBe('Fixes things.');
@@ -157,14 +157,14 @@ describe('the program run', () => {
 			'A fixture over every kind of command the core offers.',
 		);
 		expect(root.stdout).toMatch(
-			/\n\nEach command explains itself under fx help COMMAND\.\n$/,
+			/\n\nEach command explains itself under fx help COMMAND\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 		const dev = await run(['dev', '--help']);
 		expect(dev.stdout).toMatch(/^Usage: fx dev /);
 		expect(dev.stdout).not.toContain('Fixes things.');
 		expect(dev.stdout).not.toContain('every kind of command');
 		expect(dev.stdout).toMatch(
-			/\n\nEach command explains itself under fx help COMMAND\.\n$/,
+			/\n\nEach command explains itself under fx help COMMAND\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 	});
 

@@ -1,4 +1,6 @@
 import type { LogLevel } from '@logtape/logtape';
+import { stripVTControlCharacters } from 'node:util';
+
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
 import type { Message } from '@optique/core/message';
@@ -63,13 +65,15 @@ import type {
 	Screen,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
-import { Failure } from './errors.ts';
-import { Exit, exitCode, REFUSED } from './exit.ts';
+import { Failure, Refusal } from './errors.ts';
+import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
+import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
 import { interactive } from './terminal.ts';
+import { visibleText } from './text.ts';
 import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
@@ -84,6 +88,13 @@ const BUILDER = 'i';
 
 const JSON_OPTION = '--json';
 
+const DETAIL_INDENT = '  ';
+
+/** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
+const VISIBLE_SPACING = ['\n', '\t'];
+
+const ERROR_LABEL = /^Error: /;
+
 const YES_OPTION = '--yes';
 
 /** What a run that opens a screen or the builder was asked: nothing. */
@@ -96,6 +107,13 @@ const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 export interface LazyGroup<C extends Context> {
 	readonly manifest: GroupManifest;
 	readonly load: () => Awaitable<CommandParser<C>>;
+}
+
+/** A refusal as the program reports it: its reason, detail and code. */
+export interface RefusalReport {
+	readonly message: string;
+	readonly detail: readonly string[];
+	readonly code: number;
 }
 
 /** What one run sets up, once its config is known to the loader. */
@@ -122,6 +140,22 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly footer?: string;
 	/** The globals the program takes beside cli-core's own. */
 	readonly globals?: DeclaredGlobals;
+	/**
+	 * What each code the program exits with means, closing every help
+	 * page; cli-core's own, `EXIT_CODES`, by default.
+	 */
+	readonly exits?: readonly ExitMeaning[];
+	/**
+	 * Writes a refusal to stderr, in the program's own style, through
+	 * `write`, which writes one line as it is given. The default writes
+	 * `error: <message>` and each line of its detail indented, every
+	 * control character shown as text. The JSON a `--json` run answers
+	 * on stdout is cli-core's either way.
+	 */
+	readonly refusal?: (
+		report: RefusalReport,
+		write: (line: string) => void,
+	) => void;
 	/**
 	 * The top-level commands, in help's order; a lazy group stands in
 	 * place.
@@ -363,6 +397,75 @@ const footerOf = (
 		: [...own, ...doc(PARAGRAPH_BREAK), ...closing];
 
 /**
+ * What closes every help page of `spec`: its footer, then its exit
+ * codes.
+ */
+const closingOf = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+): Message => {
+	const exits = (spec.exits ?? EXIT_CODES)
+		.map(({ code, means }) => `${code} ${means}`)
+		.join('; ');
+	return footerOf(prose(spec.footer), doc(`Exit codes: ${exits}.`));
+};
+
+/** The default report of a refusal: its reason, then its detail. */
+const writeRefusal = (
+	{ message, detail }: RefusalReport,
+	write: (line: string) => void,
+): void => {
+	write(visibleText(`error: ${message}`, VISIBLE_SPACING));
+	for (const line of detail.flatMap(text => text.split('\n')))
+		write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
+};
+
+/**
+ * Whether `argv` asks for JSON of a program that declares `--json`,
+ * read lexically: the flag before any `--`.
+ */
+const asksJson = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	argv: readonly string[],
+): boolean => {
+	const end = argv.indexOf('--');
+	return (
+		spec.globals?.json === true
+		&& (end === -1 ? argv : argv.slice(0, end)).includes(JSON_OPTION)
+	);
+};
+
+/**
+ * Reports `refusal` to stderr as `spec` writes one, and as JSON to
+ * stdout when the run asked for it, and answers its exit code.
+ */
+const refused = <C extends Context, T>(
+	{ message, detail, exitCode: code }: Refusal,
+	spec: ProgramSpec<C, T>,
+	json: boolean,
+	write: {
+		readonly out: (line: string) => void;
+		readonly err: (line: string) => void;
+	},
+): number => {
+	(spec.refusal ?? writeRefusal)({ message, detail, code }, write.err);
+	if (json)
+		write.out(
+			JSON.stringify(
+				detail.length === 0
+					? { error: message }
+					: { error: message, detail },
+			),
+		);
+	return code;
+};
+
+/** Optique's parse error, as it wrote it, plain and unlabelled. */
+const parseError = (lines: readonly string[]): string =>
+	stripVTControlCharacters(lines.join('\n'))
+		.trim()
+		.replace(ERROR_LABEL, '');
+
+/**
  * `program`, each command's help page closed by `closing` after that
  * command's own footer. Optique's footer option, which closes the root
  * page, would replace a command's footer rather than follow it.
@@ -389,6 +492,13 @@ function closedBy<C extends Context>(
 	});
 }
 
+/** The streams `opts` injects, or the process's. */
+const streamsOf = (opts: Partial<Streams>): Streams => ({
+	stdin: opts.stdin ?? process.stdin,
+	stdout: opts.stdout ?? process.stdout,
+	stderr: opts.stderr ?? process.stderr,
+});
+
 /**
  * What every parse of `spec`'s argv shares: the program's prose, its
  * help and completion, and the way out of them.
@@ -399,7 +509,7 @@ const sharedOptions = <C extends Context, T>(
 	programName: spec.name,
 	brief: prose(spec.brief),
 	description: prose(spec.description),
-	footer: prose(spec.footer),
+	footer: closingOf(spec),
 	help: {
 		command: { group: COMMANDS_SECTION },
 		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
@@ -428,9 +538,7 @@ async function runWith<C extends Context, T>(
 	},
 ): Promise<number> {
 	const { spec, config, reader, commands, load } = compiled;
-	const stdin = opts.stdin ?? process.stdin;
-	const stdout = opts.stdout ?? process.stdout;
-	const stderr = opts.stderr ?? process.stderr;
+	const { stdin, stdout, stderr } = streamsOf(opts);
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const writeOut = lineWriter(stdout);
 	const writeErr = lineWriter(stderr);
@@ -586,8 +694,10 @@ async function runWith<C extends Context, T>(
 				stderr: line => held.push(line),
 			});
 		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED)
+			if (error instanceof Exit && error.code === REFUSED) {
 				await usageLine(program, opened);
+				if (json) writeOut(JSON.stringify({ error: parseError(held) }));
+			}
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
@@ -598,6 +708,8 @@ async function runWith<C extends Context, T>(
 	// parsed value differs from it only for an argv the parser would
 	// refuse.
 	const level = levelFromArgv(argv);
+	// Judged from the argv until the parse answers it.
+	let json = asksJson(spec, argv);
 	await configureLogging(level, writeErr);
 	try {
 		const loaded =
@@ -605,7 +717,7 @@ async function runWith<C extends Context, T>(
 			?? (opts.program === undefined
 				? await load(argv, onTerminal)
 				: { program: opts.program, commands });
-		const program = closedBy(loaded.program, prose(spec.footer));
+		const program = closedBy(loaded.program, closingOf(spec));
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage));
 		if (read.bare(argv))
@@ -623,6 +735,7 @@ async function runWith<C extends Context, T>(
 		}
 		if (namesGroup(placed, path)) return await usage(program, path);
 		const value = await parse(program, placed.path);
+		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
 		if ('builder' in value)
@@ -637,7 +750,8 @@ async function runWith<C extends Context, T>(
 		}
 		return await runPlan(result, ctx);
 	} catch (error) {
-		return exitCode(error);
+		if (!(error instanceof Refusal)) return exitCode(error);
+		return refused(error, spec, json, { out: writeOut, err: writeErr });
 	} finally {
 		prompts.close();
 	}
