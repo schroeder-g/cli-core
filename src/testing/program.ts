@@ -10,6 +10,7 @@ import type {
 	Environment,
 	LoadedConfig,
 } from '../core/config.ts';
+import { REFUSED } from '../core/exit.ts';
 import { withGlobals } from '../core/program.ts';
 import type { Program } from '../core/program.ts';
 import { capture, screen, stdin, terminal } from './streams.ts';
@@ -101,6 +102,34 @@ export const runCaptured = <O extends object>(
 	opts: NoInfer<O>,
 	capturing?: CapturedRunOptions,
 ): Promise<Run> => startCaptured(run, argv, opts, capturing).done;
+
+/**
+ * The run a usage error under `words` prints, given the program's
+ * `run` and its options: nothing on stdout, and on stderr the usage
+ * that opens the words' own help page, then `Error: ` and `message`;
+ * exit 2.
+ */
+export async function usageError<O extends object>(
+	run: (argv: readonly string[], opts?: O) => Promise<number>,
+	words: readonly string[],
+	message: string,
+	opts: NoInfer<O>,
+): Promise<Run> {
+	const help = await runCaptured(run, [...words, '--help'], opts);
+	const lines = help.stdout.split('\n');
+	const from = lines.findIndex(line => line.startsWith('Usage: '));
+	if (help.code !== 0 || from < 0)
+		throw new Error(
+			`${[...words, '--help'].join(' ')} printed no usage: ${help.stderr}`,
+		);
+	const to = lines.indexOf('', from);
+	const usage = lines.slice(from, to < 0 ? undefined : to).join('\n');
+	return {
+		code: REFUSED,
+		stdout: '',
+		stderr: `${usage}\nError: ${message}\n`,
+	};
+}
 
 /**
  * The lines a plan print gives one step, from its `$ command` line to

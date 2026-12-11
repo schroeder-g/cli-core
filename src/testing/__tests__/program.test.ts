@@ -3,12 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { builders } from '../../core/builders.ts';
 import type { Context } from '../../core/command.ts';
 import { until } from '../../process/ports.ts';
-import { config, fixture } from '../../core/__tests__/fixture.ts';
+import { config, fixture, run } from '../../core/__tests__/fixture.ts';
 import {
 	fixtureTree,
 	hermetic,
 	runCaptured,
 	startCaptured,
+	usageError,
 } from '../index.ts';
 
 const { leaf } = builders<Context>();
@@ -79,5 +80,29 @@ describe('startCaptured', () => {
 			stdout: 'ready\ndone\n',
 			stderr: 'waiting\n',
 		});
+	});
+});
+
+describe('usageError', () => {
+	const load = { load: hermetic(config) };
+
+	test("is the run a mistake prints: the usage of the words' own help, then the error, exit 2", async () => {
+		const unknown = 'Unexpected option or argument: "--nope".';
+		expect(await run(['dev', 'start', '--nope'])).toEqual(
+			await usageError(fixture.run, ['dev', 'start'], unknown, load),
+		);
+	});
+
+	test('takes the root usage from below the brief its help opens with', async () => {
+		const unknown = 'Unexpected option or argument: "nope".';
+		expect(await run(['nope'])).toEqual(
+			await usageError(fixture.run, [], unknown, load),
+		);
+	});
+
+	test('fails for words whose help prints no usage', async () => {
+		await expect(
+			usageError(fixture.run, ['nope'], 'unused', load),
+		).rejects.toThrow('nope --help printed no usage');
 	});
 });
