@@ -16,11 +16,9 @@ import { Refusal } from '../errors.ts';
 import { commands } from '../program.ts';
 import { config } from './fixture.ts';
 
-interface Ported extends Context {
-	readonly port: number | undefined;
-}
-
-const { leaf, program } = commands(config).over<Ported>();
+const { leaf, program } = commands(config).over<
+	Context & { readonly port: number | undefined }
+>();
 
 /** A leaf that writes what its run went on with, and past. */
 const reporting = (name: string, tolerant?: true) =>

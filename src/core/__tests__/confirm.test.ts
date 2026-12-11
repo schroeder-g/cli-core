@@ -15,7 +15,7 @@ const QUESTION = {
 	what: 'drop the table',
 	word: 'drop',
 	untouched: 'the table is untouched',
-} as const;
+};
 
 describe('confirmed', () => {
 	test("takes the run's --yes when the caller passes none", async () => {

@@ -32,10 +32,7 @@ export interface Context extends Streams {
 	 * the program declares `--yes`.
 	 */
 	readonly yes: boolean;
-	/**
-	 * What the run of a tolerant leaf went on past; none for any other
-	 * run.
-	 */
+	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**
 	 * Writes the question to stderr and reads one line from stdin;
@@ -174,8 +171,8 @@ export type GroupMembers<C extends Context> = readonly [
  */
 export interface RunningProgram {
 	/**
-	 * Runs `argv` in this run's session, under the globals the run was
-	 * given, and answers its exit code.
+	 * Runs `argv` in this run's session and globals; answers its exit
+	 * code.
 	 */
 	run(argv: readonly string[]): Promise<number>;
 	/**
@@ -200,10 +197,9 @@ export interface RunningProgram {
 }
 
 /**
- * What a group that is a place, not a list, opens when it is named
- * alone on a terminal, with no dry run and no help asked, and what the
- * root opens for globals alone: a screen over the run's context and
- * the program it runs in, answering the run's exit code.
+ * What a group that is a place, not a list, opens when named alone on a
+ * terminal with no dry run or help, as the root does for globals alone:
+ * a screen over the run's context and program, answering its exit code.
  */
 export type Screen<C extends Context = Context> = (
 	ctx: C,

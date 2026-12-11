@@ -3,11 +3,9 @@ import { Refusal } from './errors.ts';
 import { interactive } from './terminal.ts';
 
 /**
- * Asks before something that cannot be undone: off a terminal, as
- * `interactive` judges it, `yes` is the only answer, the run's `--yes`
- * unless the caller passes its own, and on one the developer types
- * `word`; anything else is a Refusal saying `untouched`. A dry run
- * undoes nothing, so it asks nothing.
+ * Asks before something that cannot be undone: off a terminal only
+ * `yes` (the run's `--yes` by default) answers, on one typing `word`
+ * does. Anything else refuses with `untouched`; a dry run never asks.
  */
 export async function confirmed(
 	ctx: Context,

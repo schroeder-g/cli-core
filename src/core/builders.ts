@@ -32,8 +32,8 @@ import {
 
 const NO_ARGS = object({});
 
-// Optique closes a command's page on the footer of the deepest command
-// that has one, so a leaf with none would close on its group's.
+// Optique closes a page on the deepest footer, so a leaf with none would
+// show its group's.
 const NO_FOOTER: Message = [];
 
 /** What group() knows of a group it built: its commands and its screen. */
@@ -53,14 +53,13 @@ const UNBUILT = new WeakSet<object>();
 const TOLERANT = new WeakSet<object>();
 
 /** One planner for every program's unbuilt leaves, so each is known. */
-const notBuilt = (): never => {
+const notBuilt = () => {
 	throw new Refusal('not built yet');
 };
 
 /**
- * `value` copied by its property descriptors: a spread drops what
- * Optique keeps on its parsers and their doc fragments as
- * non-enumerable properties.
+ * `value` copied by its property descriptors: a spread drops the
+ * non-enumerable properties Optique keeps on parsers and doc fragments.
  */
 export const copyOf = <V extends object>(value: V): V =>
 	Object.create(
@@ -69,7 +68,7 @@ export const copyOf = <V extends object>(value: V): V =>
 	);
 
 /** Every word that names `parser`: its name, then its aliases. */
-const namesOf = (parser: CommandParser<never>): readonly string[] => {
+const namesOf = (parser: CommandParser<never>) => {
 	const [term] = parser.usage;
 	return term?.type === 'command'
 		? [term.name, ...(term.aliases ?? [])]
@@ -86,8 +85,7 @@ export const isGroup = (parser: object): boolean => GROUPS.has(parser);
 export const membersOf = <C extends Context>(
 	parser: CommandParser<C>,
 ): readonly CommandParser<C>[] | undefined =>
-	// The table holds every program's groups; this one was built over
-	// the context of the program whose commands led to it.
+	// Built over the context of the program whose commands led to it.
 	GROUPS.get(parser)?.commands as
 		| readonly CommandParser<C>[]
 		| undefined;
@@ -142,10 +140,9 @@ export function screenAt<C extends Context>(
 }
 
 /**
- * `parser`, its `aliases` never suggested. Optique suggests a command's
- * aliases beside its name, and keeps the key that would hide them
- * private. A command's state is an array once its name is read, so
- * only the words that name it are held back.
+ * `parser`, its `aliases` never suggested, which Optique offers beside
+ * the name with no public key to hide them. Once the name is read the
+ * state is an array, so only the words naming it are held back.
  */
 function unoffering<C extends Context>(
 	parser: CommandParser<C>,
@@ -154,7 +151,7 @@ function unoffering<C extends Context>(
 	const offered = (
 		context: ParserContext<unknown>,
 		suggestion: Suggestion,
-	): boolean =>
+	) =>
 		Array.isArray(context.state)
 		|| suggestion.kind !== 'literal'
 		|| !aliases.includes(suggestion.text);

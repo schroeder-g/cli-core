@@ -243,7 +243,7 @@ describe('the running program a screen gets', () => {
 			[['dev'], ['help', 'dev']],
 			[['infra'], ['help', 'infra']],
 			[[], ['--help']],
-		] as const) {
+		]) {
 			const page = await helpOf(helpArgv);
 			const helped = await onTerminal(
 				acting(async running => {
