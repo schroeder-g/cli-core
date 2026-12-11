@@ -312,6 +312,30 @@ const screenOf = <C extends Context>(
 		: undefined;
 
 /**
+ * What every parse of `spec`'s argv shares: the program's prose, its
+ * help and completion, and the way out of them.
+ */
+const sharedOptions = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+): RunOptions => ({
+	programName: spec.name,
+	brief: prose(spec.brief),
+	description: prose(spec.description),
+	footer: prose(spec.footer),
+	help: {
+		command: { group: COMMANDS_SECTION },
+		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
+	},
+	usageLine: () => synopsisOver(globals.usage),
+	showDefault: true,
+	completion: { command: { group: COMMANDS_SECTION } },
+	errorExitCode: REFUSED,
+	onExit: code => {
+		throw new Exit(code);
+	},
+});
+
+/**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
  */
@@ -361,26 +385,16 @@ async function runWith<C extends Context, T>(
 		});
 
 	const options: RunOptions = {
+		...sharedOptions(spec),
 		args: argv,
-		programName: spec.name,
-		brief: prose(spec.brief),
-		description: prose(spec.description),
-		footer: prose(spec.footer),
-		help: {
-			command: { group: COMMANDS_SECTION },
-			option: { names: HELP_FLAGS, group: FLAGS_SECTION },
-		},
-		usageLine: () => synopsisOver(globals.usage),
-		showDefault: true,
-		completion: { command: { group: COMMANDS_SECTION } },
-		errorExitCode: REFUSED,
+		// Optique judges colour, NO_COLOR included, only for the process's
+		// own stdout.
 		colors:
-			opts.stdout === undefined ? undefined : stdout.isTTY === true,
+			opts.stdout === undefined
+				? undefined
+				: stdout.isTTY === true && !env.NO_COLOR,
 		stdout: writeOut,
 		stderr: writeErr,
-		onExit: code => {
-			throw new Exit(code);
-		},
 		contexts: reader.wantsHelp(argv)
 			? []
 			: [config.context, ...(session.contexts ?? [])],

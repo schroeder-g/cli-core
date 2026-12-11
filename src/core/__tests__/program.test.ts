@@ -1,7 +1,12 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { fixtureTree, stdin, terminal } from '../../testing/index.ts';
+import {
+	fixtureTree,
+	screen,
+	stdin,
+	terminal,
+} from '../../testing/index.ts';
 import { builders } from '../builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
@@ -161,6 +166,22 @@ describe('the program run', () => {
 		expect(dev.stdout).toMatch(
 			/\n\nEach command explains itself under fx help COMMAND\.\n$/,
 		);
+	});
+
+	test('colours help on a terminal, unless the env names NO_COLOR', async () => {
+		const ESC = '\u001b[';
+
+		const help = async (env?: Record<string, string>) => {
+			const stdout = screen();
+			const { code } = await run(['--help'], { stdout, env });
+			expect(code).toBe(0);
+			return stdout.text();
+		};
+
+		expect(await help()).toContain(ESC);
+		const plain = await help({ NO_COLOR: '1' });
+		expect(plain).toContain('Usage: fx');
+		expect(plain).not.toContain(ESC);
 	});
 
 	test("a leaf's help lists its flags under Flags, the globals after them", async () => {
