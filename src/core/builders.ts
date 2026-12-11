@@ -42,8 +42,58 @@ interface Built {
 // Optique's parsers, which carry neither.
 const GROUPS = new WeakMap<object, Built>();
 
+// The leaves notBuilt plans, which Optique's parsers do not show.
+const UNBUILT = new WeakSet<object>();
+
+/** One planner for every program's unbuilt leaves, so each is known. */
+const notBuilt = (): never => {
+	throw new Refusal('not built yet');
+};
+
 /** Whether `parser` is a group, which the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);
+
+/**
+ * The commands of the group `parser` is, in help's order; none for a
+ * leaf, or a parser no group() built.
+ */
+export const membersOf = <C extends Context>(
+	parser: CommandParser<C>,
+): readonly CommandParser<C>[] | undefined =>
+	// The table holds every program's groups; this one was built over
+	// the context of the program whose commands led to it.
+	GROUPS.get(parser)?.commands as
+		| readonly CommandParser<C>[]
+		| undefined;
+
+/**
+ * The command `path` names among `commands`, at any depth; none when
+ * the path is empty, a word names nothing, or it runs on past a leaf.
+ */
+export function commandAt<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	path: readonly string[],
+): CommandParser<C> | undefined {
+	let members: readonly CommandParser<C>[] | undefined = commands;
+	let found: CommandParser<C> | undefined;
+	for (const name of path) {
+		found = members?.find(parser => nameOf(parser) === name);
+		if (found === undefined) return undefined;
+		members = membersOf(found);
+	}
+	return found;
+}
+
+/**
+ * Whether `parser` is built: a leaf whose planner is not `notBuilt`,
+ * or a group any command under which is.
+ */
+export const isBuilt = (parser: CommandParser<never>): boolean => {
+	const members = membersOf(parser);
+	return members === undefined
+		? !UNBUILT.has(parser)
+		: members.some(isBuilt);
+};
 
 /**
  * The screen of the group `path` names among `commands`, at any depth;
@@ -54,17 +104,10 @@ export function screenAt<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	path: readonly string[],
 ): Screen<C> | undefined {
-	let members: readonly CommandParser<never>[] = commands;
-	let built: Built | undefined;
-	for (const name of path) {
-		const member = members.find(parser => nameOf(parser) === name);
-		built = member === undefined ? undefined : GROUPS.get(member);
-		if (built === undefined) return undefined;
-		members = built.commands;
-	}
-	// The table holds every program's groups; this one was built over
-	// the context of the program whose commands led to it.
-	return built?.screen as Screen<C> | undefined;
+	const found = commandAt(commands, path);
+	return found === undefined
+		? undefined
+		: (GROUPS.get(found)?.screen as Screen<C> | undefined);
 }
 
 /**
@@ -72,10 +115,6 @@ export function screenAt<C extends Context>(
  * commands name the context nowhere else.
  */
 export function builders<C extends Context>(): CommandBuilders<C> {
-	const notBuilt: Planner<unknown, C> = () => {
-		throw new Refusal('not built yet');
-	};
-
 	function leaf<M extends Mode, T>(
 		spec: LeafSpec<M, T, C>,
 	): Parser<M, Command<C>, unknown>;
@@ -90,7 +129,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
-		return command(
+		const built = command(
 			spec.name,
 			map(section(FLAGS_SECTION, args), (value): Command<C> => ({
 				plan: ctx => plan(value, ctx),
@@ -100,6 +139,8 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 				footer: prose(spec.footer) ?? NO_FOOTER,
 			},
 		);
+		if (plan === notBuilt) UNBUILT.add(built);
+		return built;
 	}
 
 	const group = ({
