@@ -74,6 +74,11 @@ export interface CaptureOptions {
 	readonly unset?: readonly string[];
 	/** Text the program reads on stdin; nothing by default. */
 	readonly input?: string;
+	/**
+	 * How long the program may run before it is ended: SIGTERM, then
+	 * SIGKILL a second later; no bound by default.
+	 */
+	readonly timeoutMs?: number;
 }
 
 /**
