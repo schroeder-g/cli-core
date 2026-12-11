@@ -21,11 +21,9 @@ const listening = (
 	);
 
 /**
- * Runs `run`, then takes off the process every listener it added for
- * an event `which` holds, a signal by default. Ink arms signal-exit for
- * the rest of the process, and signal-exit raises again a SIGINT no
- * other listener takes, so a later suite that emits one ends the whole
- * run with 130.
+ * Runs `run`, then takes off the process each listener it added for an
+ * event `which` holds, a signal by default, such as Ink's signal-exit,
+ * which re-raises a later SIGINT and ends the test run with 130.
  */
 export async function keepingListeners<T>(
 	run: () => Awaitable<T>,

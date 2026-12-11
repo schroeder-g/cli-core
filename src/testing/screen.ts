@@ -26,10 +26,7 @@ export interface Step {
 	readonly key: string;
 	/** Done once the screen satisfies the step, before the key. */
 	readonly act?: () => void;
-	/**
-	 * A key to type while the screen does not satisfy the step yet,
-	 * when it answers one, as the screen reads now.
-	 */
+	/** A key to type, if any, while the step is unsatisfied. */
 	readonly press?: (now: string, before: string) => string | undefined;
 }
 
@@ -98,14 +95,9 @@ export const matching = (
 });
 
 /**
- * Once the screen, as `frame` cuts it, matches `pattern`; until then
- * `press` is typed once each new frame, so a list is walked to a row
- * by its name rather than its place. What makes a frame new is its
- * `place`, the frame itself unless given; a frame `place` answers null
- * for takes no press, as a form's between an answer and its next
- * field, where the press would reach the field after. The frame on
- * screen as the step begins takes none, since the previous step's key
- * is still in flight, so the step before draws a frame.
+ * Once `frame(screen)` matches `pattern`, typing `press` until then on
+ * each new `place`, the frame by default; a null place, as between a
+ * form's fields, and the step's first frame take none.
  */
 export function seeking(
 	pattern: RegExp,

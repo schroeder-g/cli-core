@@ -14,6 +14,7 @@ import type { ValueParserResult } from '@optique/core/valueparser';
 import { Refusal } from '../core/errors.ts';
 import { stdinText } from '../core/stdin.ts';
 import type { InputStream, Streams } from '../core/streams.ts';
+import type { Environment } from '../core/xdg.ts';
 
 const FROM_STDIN = '-';
 
@@ -30,7 +31,7 @@ export interface TextSource extends Pick<Streams, 'stdin' | 'stdout'> {
 	 * The variables `$VISUAL` and `$EDITOR` are read from and the editor
 	 * runs with; the process's by default.
 	 */
-	readonly env?: Readonly<Record<string, string | undefined>>;
+	readonly env?: Environment;
 }
 
 /**
@@ -55,8 +56,7 @@ export interface TextOptions {
 	readonly suffix?: string;
 }
 
-// Each stream a run reads, so a second text asking for the same stdin
-// is refused rather than read as empty.
+// The stdins a text has read, so a second is refused, not read empty.
 const drained = new WeakSet<InputStream>();
 
 const offTerminal = (flag: OptionName): string =>
@@ -77,22 +77,20 @@ async function fromStdin(
 async function edited(
 	flag: OptionName,
 	suffix: string,
-	env: Readonly<Record<string, string | undefined>>,
+	env: Environment,
 ): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), 'text-'));
 	const file = join(dir, `${flag.replace(/^-+/, '')}${suffix}`);
 
-	// Ctrl-C reaches the editor, which owns the terminal, and the run
-	// outlives it to remove the file.
-	const held = () => {};
+	// Ctrl-C is the editor's; the run outlives it to remove the file.
+	const ignoreInterrupt = () => {};
 
-	process.on('SIGINT', held);
+	process.on('SIGINT', ignoreInterrupt);
 	try {
 		await writeFile(file, '');
 		// An empty VISUAL defers to EDITOR, as an unset one does.
 		const editor = env.VISUAL || env.EDITOR || FALLBACK_EDITOR;
-		// The editor may carry its own arguments (`code --wait`), which
-		// only a shell splits as they were written.
+		// Only a shell splits an editor's own arguments (`code --wait`).
 		const code = await Bun.spawn(
 			['sh', '-c', `${editor} "$1"`, 'sh', file],
 			{ env: { ...env }, stdio: ['inherit', 'inherit', 'inherit'] },
@@ -106,7 +104,7 @@ async function edited(
 			throw new Refusal(`${flag} is empty: ${editor} saved no text`);
 		return written;
 	} finally {
-		process.off('SIGINT', held);
+		process.off('SIGINT', ignoreInterrupt);
 		await rm(dir, { recursive: true, force: true });
 	}
 }
@@ -137,12 +135,9 @@ const given = (
 ) => optional(option(flag, string({ metavar }), { description }));
 
 /**
- * A text option: inline (`--note TEXT`), from stdin (`--note -`), or,
- * absent on a terminal, written in `$VISUAL`, then `$EDITOR`, then
- * `vi`, opened on a temporary file; absent off one, a `Refusal` naming
- * both forms. Its value reads the text when awaited with the run's
- * context. One text alone reads a run's stdin, and an empty text is
- * refused.
+ * A text option: inline, `-` for stdin, or absent on a terminal written
+ * in `$VISUAL`, `$EDITOR` or `vi`; absent off one, refused. Only one
+ * text reads a run's stdin, and an empty text is refused.
  */
 export const textOption = (
 	flag: OptionName,

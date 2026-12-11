@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Refusal } from '../../core/errors.ts';
-import type { InputStream } from '../../core/streams.ts';
+import type { Environment } from '../../core/xdg.ts';
 import {
 	capture,
 	screen,
@@ -43,7 +43,7 @@ afterAll(() => {
 const parsed = async <T>(
 	parser: Parser<'sync', T, unknown>,
 	argv: readonly string[],
-): Promise<T> => {
+) => {
 	const result = await parse(parser, argv);
 	if (!result.success)
 		throw new Error(formatMessage(result.error, { colors: false }));
@@ -56,15 +56,13 @@ const piped = (...lines: string[]): TextSource => ({
 });
 
 /** A terminal whose editor `env` names. */
-const typing = (
-	env: Readonly<Record<string, string | undefined>>,
-): TextSource => ({
+const typing = (env: Environment): TextSource => ({
 	stdin: terminal(),
 	stdout: screen(),
 	env: { PATH: process.env.PATH, ...env },
 });
 
-const refusedBy = async (read: Promise<unknown>): Promise<string> => {
+const refusedBy = async (read: Promise<unknown>) => {
 	try {
 		await read;
 	} catch (error) {
@@ -186,7 +184,7 @@ describe('textOption', () => {
 		expect(await refusedBy(body(source))).toBe(
 			'only one text may read stdin: --body - is the second',
 		);
-		const other: InputStream = stdin({ tty: false, lines: ['again'] });
+		const other = stdin({ tty: false, lines: ['again'] });
 		expect(await body({ ...source, stdin: other })).toBe('again');
 	});
 });

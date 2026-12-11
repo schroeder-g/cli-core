@@ -40,7 +40,7 @@ const lazy = (manifest: GroupManifest): LazyGroup<Context> => ({
 	},
 });
 
-const failure = async (pending: Promise<void>): Promise<string> =>
+const failure = async (pending: Promise<void>) =>
 	pending.then(
 		() => 'passed',
 		(error: unknown) => (error instanceof Error ? error.message : ''),

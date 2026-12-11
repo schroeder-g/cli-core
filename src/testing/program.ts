@@ -49,10 +49,7 @@ export function fixtureTree<C extends Context>(
 
 /** How a captured run's streams present themselves. */
 export interface CapturedRunOptions {
-	/**
-	 * Whether stdin, stdout and stderr all claim a terminal, as none does
-	 * unless set.
-	 */
+	/** Whether stdin, stdout and stderr claim a terminal; none by default. */
 	readonly tty?: boolean;
 }
 
@@ -104,10 +101,9 @@ export const runCaptured = <O extends object>(
 ): Promise<Run> => startCaptured(run, argv, opts, capturing).done;
 
 /**
- * The run a usage error under `words` prints, given the program's
- * `run` and its options: nothing on stdout, and on stderr the usage
- * that opens the words' own help page, then `Error: ` and `message`;
- * exit 2.
+ * The run a usage error under `words` prints: nothing on stdout, and on
+ * stderr the usage atop the words' help page, then `Error: ` and
+ * `message`; exit 2.
  */
 export async function usageError<O extends object>(
 	run: (argv: readonly string[], opts?: O) => Promise<number>,

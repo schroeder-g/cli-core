@@ -43,14 +43,9 @@ export interface Stubs {
 }
 
 /**
- * Stubs for the suite, written once and overwritten in place per
- * test, since macOS pays a first-exec cost per new executable: each
- * body runs under sh after its call is logged, with `$STUB_DIR` naming
- * the directory, and `real "$@"` in it passes the call through to the
- * machine's tool of the stub's name, as PATH found it before the
- * stubs. PATH gets the directory first for every test and is restored
- * after; a stub a test adds is gone before the next, and one it takes
- * away is back.
+ * Stubs for the suite, each body run by sh with `$STUB_DIR` set and
+ * `real "$@"` the machine's tool; PATH leads with them per test, and
+ * what a test adds, takes away or puts on PATH is undone after.
  */
 export function stubTools(
 	suite: Readonly<Record<string, string>>,
@@ -70,6 +65,7 @@ export function stubTools(
 			: `real() { exec ${shellWord(found)} "$@"; }`;
 	};
 
+	// Overwritten in place, since macOS pays a first exec per new file.
 	const write = (name: string, body: string) => {
 		const fresh = !existsSync(file(name));
 		writeFileSync(

@@ -57,8 +57,7 @@ function List({ onPick }: ListProps): ReactNode {
 	);
 }
 
-const lastFrame = (now: string): string =>
-	now.slice(now.lastIndexOf('list'));
+const lastFrame = (now: string) => now.slice(now.lastIndexOf('list'));
 
 const signalListeners = (): Record<string, number> =>
 	Object.fromEntries(

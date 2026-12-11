@@ -1,4 +1,3 @@
-import type { Subprocess } from 'bun';
 import { closeSync } from 'node:fs';
 
 import { signalExit } from '../core/exit.ts';
@@ -18,16 +17,15 @@ const HELD = 3;
 
 const UNSUPPORTED_STDIO = 'ERR_INVALID_ARG_TYPE';
 
-interface Holding {
-	readonly proc: Subprocess<Blob, 'pipe', 'pipe'>;
-	/** Whether the held descriptor is the run's to close. */
-	readonly owned: boolean;
-}
+const isUnsupportedStdio = (error: unknown): boolean =>
+	error instanceof Error
+	&& 'code' in error
+	&& error.code === UNSUPPORTED_STDIO;
 
 function spawnHolding(
 	argv: readonly string[],
 	{ cwd, env, stdin = '' }: SpawnedRunOptions,
-): Holding {
+) {
 	const spawnWith = (held: 'socket-fd' | 'pipe') =>
 		Bun.spawn([...argv], {
 			cwd,
@@ -40,19 +38,15 @@ function spawnHolding(
 	} catch (error) {
 		// Bun 1.3 knows no socket-fd, and itself closes a pipe it opened
 		// past stderr once it collects the process.
-		if ((error as { code?: unknown }).code !== UNSUPPORTED_STDIO)
-			throw error;
+		if (!isUnsupportedStdio(error)) throw error;
 		return { proc: spawnWith('pipe'), owned: false };
 	}
 }
 
 /**
- * One run of `argv` as a process of its own, its streams captured,
- * answered once every process it started has ended, one left running
- * apart from its streams included: each inherits the run's fourth
- * descriptor, and the last to end closes it. A process started by a
- * program that closes its descriptors past stderr as it spawns, as
- * Bun's spawn does, is waited out only while it holds stdout or stderr.
+ * One run of `argv` as its own process, streams captured, answered once
+ * every process it started has ended, each holding the run's fd 3; one
+ * a Bun program spawns lacks it, so is waited out by its pipes alone.
  */
 export async function runSpawned(
 	argv: readonly string[],

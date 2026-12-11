@@ -26,7 +26,7 @@ const walk = <T>(
 ): Record<string, T> => {
 	const files: Record<string, T> = {};
 
-	const under = (dir: string): void => {
+	const under = (dir: string) => {
 		for (const name of readdirSync(dir).sort()) {
 			const path = join(dir, name);
 			if (statSync(path).isDirectory()) under(path);

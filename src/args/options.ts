@@ -35,8 +35,7 @@ const MOST_OFFERED = 200;
 
 const LONGEST_OFFERED = 200;
 
-// One word of characters a terminal draws: no space, control, format,
-// surrogate or default-ignorable code point.
+// One word a terminal draws, every character visible.
 const OFFERABLE =
 	/^[^\s\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 
@@ -55,10 +54,7 @@ const UNIT_MS: Readonly<Record<string, number>> = {
 /** The names a list completes against and judges, read when asked. */
 export type KnownNames = () => readonly string[];
 
-/**
- * The names a list completes against and judges, answered when asked,
- * perhaps later; `signal` aborts once the list's deadline passes.
- */
+/** `KnownNames` answered later; `signal` aborts at the deadline. */
 export type AsyncKnownNames = (
 	signal: AbortSignal,
 ) => Awaitable<readonly string[]>;
@@ -80,17 +76,10 @@ export interface NameListOptions extends Partial<Noun> {
 	readonly strict?: boolean;
 }
 
-/** What a list parses and refuses by, its defaults filled in. */
-interface NameListParts extends Noun {
-	readonly separator?: string;
-	readonly strict?: boolean;
-}
+type NameListParts = Required<Omit<NameListOptions, 'metavar'>>;
 
 export interface AsyncNameListOptions extends NameListOptions {
-	/**
-	 * How long, in milliseconds, the names are waited for; past it they
-	 * are none. Unbounded by default.
-	 */
+	/** Milliseconds the names are waited for, unbounded by default. */
 	readonly deadline?: number;
 }
 
@@ -166,7 +155,7 @@ const once = (known: KnownNames): KnownNames => {
 function namesIn(
 	input: string,
 	known: () => readonly string[],
-	{ noun, plural, separator, strict }: Required<NameListParts>,
+	{ noun, plural, separator, strict }: NameListParts,
 ): ValueParserResult<readonly string[]> {
 	const value = input.split(separator).map(name => name.trim());
 	if (value.includes(''))
@@ -174,7 +163,7 @@ function namesIn(
 			success: false,
 			error: message`Expected ${text(listOf(noun, separator))}, but got ${input}.`,
 		};
-	const what: Noun = { noun, plural };
+	const what = { noun, plural };
 	const unknown = strict
 		? unique(value.filter(name => !known().includes(name)))
 		: [];
@@ -205,10 +194,7 @@ function* completionsOf(
 const offerable = (name: string): boolean =>
 	OFFERABLE.test(name) && Array.from(name).length <= LONGEST_OFFERED;
 
-/**
- * The answer `known` gives within `deadline`; none past it or on a
- * failure.
- */
+/** What `known` answers within `deadline`; none past it or on a throw. */
 async function answered(
 	known: AsyncKnownNames,
 	deadline: number | undefined,
@@ -239,7 +225,7 @@ const partsOf = ({
 	plural,
 	separator = DEFAULT_SEPARATOR,
 	strict = false,
-}: NameListOptions): Required<NameListParts> => ({
+}: NameListOptions): NameListParts => ({
 	noun,
 	plural: plural ?? `${noun}s`,
 	separator,
@@ -274,10 +260,9 @@ export function nameList(
 }
 
 /**
- * `nameList` over names answered asynchronously, read once and waited
- * for no longer than `deadline`: a source that fails or passes it knows
- * nothing. It offers at most 200 names, each one printable word of at
- * most 200 code points.
+ * `nameList` over names read once, asynchronously, within `deadline`; a
+ * source that fails or misses it knows none. It offers at most 200
+ * names, each one printable word of at most 200 code points.
  */
 export function nameListAsync(
 	known: AsyncKnownNames,
