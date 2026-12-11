@@ -26,10 +26,13 @@ const SCAN_BYTES = 1024 * 1024;
  */
 const TAIL_WINDOW_BYTES = 64 * 1024;
 
+/** What a run marker opens with by default. */
+const RUN_GLYPH = '▶';
+
 /**
  * The line a program writes into a log before each run's output,
- * `▶ <program> started <name> at <ISO time>`, so a reader finds where
- * each run began.
+ * `▶ <program> started <name> at <ISO time>` by default, so a reader
+ * finds where each run began.
  */
 export interface RunMarker {
 	/** What every marker line begins with. */
@@ -41,8 +44,16 @@ export interface RunMarker {
 	readonly timeOf: (line: string) => Date | undefined;
 }
 
-/** Matches any program's run marker line, whole. */
+/** Matches any program's run marker line in the default form, whole. */
 export const RUN_MARKER_LINE = /^▶ \S+ started \S+ at \S+$/;
+
+export interface RunMarkerOptions {
+	/**
+	 * What the line opens with, before the program's name; `▶` by
+	 * default, and nothing when empty.
+	 */
+	readonly glyph?: string;
+}
 
 export interface BeginRunOptions {
 	readonly now?: Date;
@@ -50,9 +61,16 @@ export interface BeginRunOptions {
 	readonly cap?: number;
 }
 
-/** The run marker `program` writes. */
-export function runMarker(program: string): RunMarker {
-	const prefix = `▶ ${program} started `;
+/**
+ * The run marker `program` writes: `<glyph> <program> started <name>
+ * at <ISO time>`, or, without a glyph, `<program> started …`. Every
+ * reader of the runs takes the same marker.
+ */
+export function runMarker(
+	program: string,
+	{ glyph = RUN_GLYPH }: RunMarkerOptions = {},
+): RunMarker {
+	const prefix = `${glyph === '' ? '' : `${glyph} `}${program} started `;
 	const pattern = new RegExp(
 		`^${RegExp.escape(prefix)}(\\S+) at (\\S+)$`,
 	);

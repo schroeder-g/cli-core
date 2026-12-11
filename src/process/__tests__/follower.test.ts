@@ -239,6 +239,26 @@ describe('LogFollower', () => {
 			'api: up',
 		]);
 	});
+
+	test('follow starts a run at a marker without a glyph, given that marker, past a default one in its output', () => {
+		const plain = runMarker('nt', { glyph: '' });
+		const api = join(dir, 'api.log');
+		const child = MARKER.line('worker', new Date(0));
+		writeFileSync(
+			api,
+			`old\n${plain.line('api', new Date(0))}\n${child}\nup\n`,
+		);
+		const logs = new LogFollower(() => [{ name: 'api', file: api }], {
+			marker: plain,
+		});
+		logs.follow(() => true);
+		logs.close();
+		expect(texts(logs)).toEqual([
+			`api: ${plain.line('api', new Date(0))}`,
+			`api: ${child}`,
+			'api: up',
+		]);
+	});
 });
 
 describe('compilePattern', () => {

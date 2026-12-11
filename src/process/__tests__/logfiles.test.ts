@@ -65,6 +65,33 @@ describe('runMarker', () => {
 	});
 });
 
+describe('runMarker without a glyph', () => {
+	const PLAIN = runMarker('nt', { glyph: '' });
+
+	test('opens its line with the program, and reads it back', () => {
+		const line = PLAIN.line('api', AT(5));
+		expect(line).toBe('nt started api at 2026-10-24T10:05:00.000Z');
+		expect(PLAIN.timeOf(line)).toEqual(AT(5));
+		expect(PLAIN.timeOf(MARKER.line('api', AT(5)))).toBeUndefined();
+		expect(MARKER.timeOf(line)).toBeUndefined();
+	});
+
+	test('is the marker every reader finds the last run by', () => {
+		const file = join(dir, 'api.log');
+		beginRun(file, 'api', PLAIN, { now: AT(0) });
+		appendFileSync(file, 'first\n');
+		const before = readFileSync(file, 'utf8');
+		beginRun(file, 'api', PLAIN, { now: AT(3) });
+		appendFileSync(file, 'second\n');
+		expect(lastRunOffset(file, PLAIN)).toBe(Buffer.byteLength(before));
+		expect(lastRunOffset(file, MARKER)).toBeUndefined();
+		expect(linesSince(file, AT(1), PLAIN)).toEqual([
+			PLAIN.line('api', AT(3)),
+			'second',
+		]);
+	});
+});
+
 describe('beginRun', () => {
 	test('opens each run with a marker, appended after the runs before it, the file private', () => {
 		const file = join(dir, 'logs', 'api.log');
