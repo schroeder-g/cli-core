@@ -5,7 +5,12 @@ import {
 	expect,
 	test,
 } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +19,13 @@ import { z } from 'zod';
 import { defineConfig, verbatim } from '../../core/config.ts';
 import type { Environment } from '../../core/config.ts';
 import { Failure, Refusal } from '../../core/errors.ts';
-import { hermetic, refused, writeUnder } from '../index.ts';
+import {
+	hermetic,
+	leavesUnchanged,
+	refused,
+	snapshot,
+	writeUnder,
+} from '../index.ts';
 
 const config = defineConfig({
 	name: 'helpers-fixture',
@@ -87,6 +98,40 @@ describe('writeUnder', () => {
 		expect(readFileSync(join(dir, 'notes/2026/two.txt'), 'utf8')).toBe(
 			'OTHER=\n',
 		);
+	});
+});
+
+describe('snapshot', () => {
+	test('holds every file under the directory, by its path there', () => {
+		writeUnder(dir, 'b.txt', 'two\n');
+		writeUnder(dir, 'a/deep/c.txt', 'three\n');
+		expect(snapshot(dir)).toEqual({
+			'a/deep/c.txt': 'three\n',
+			'b.txt': 'two\n',
+		});
+	});
+});
+
+describe('leavesUnchanged', () => {
+	test('answers what the action answers when no file changed', async () => {
+		writeUnder(dir, 'kept.txt', 'kept\n');
+		expect(await leavesUnchanged(dir, () => 7)).toBe(7);
+	});
+
+	test('fails, naming each file written, made or removed', async () => {
+		writeUnder(dir, 'kept.txt', 'kept\n');
+		writeUnder(dir, 'gone.txt', 'gone\n');
+		// Bytes no text decodes, so only a byte compare sees the edit.
+		writeFileSync(join(dir, 'edited.bin'), Buffer.from([0xff]));
+		expect(
+			await rejection(
+				leavesUnchanged(dir, () => {
+					writeFileSync(join(dir, 'edited.bin'), Buffer.from([0xfe]));
+					rmSync(join(dir, 'gone.txt'));
+					writeUnder(dir, 'made/new.txt', 'new\n');
+				}),
+			),
+		).toBe(`edited.bin, gone.txt, made/new.txt changed under ${dir}`);
 	});
 });
 
