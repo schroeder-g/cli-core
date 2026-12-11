@@ -46,13 +46,15 @@ import {
 	DRY_RUN_OPTION,
 	HELP,
 	HELP_FLAGS,
+	JSON_OPTION,
 	levelFromArgv,
 	QUIET_FLAGS,
 	valuedOptions,
 	VERBOSE_LONG,
 	VERBOSE_SHORT,
+	YES_OPTION,
 } from './argv.ts';
-import type { ArgvReader } from './argv.ts';
+import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import { builders, copyOf, isGroup, screenAt } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
@@ -86,10 +88,6 @@ type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
 
 /** The leaf that opens the builder, unless the program names another. */
 export const BUILDER = 'i';
-
-const JSON_OPTION = '--json';
-
-const YES_OPTION = '--yes';
 
 const DETAIL_INDENT = '  ';
 
@@ -219,16 +217,6 @@ export interface RunProgramOptions<
 type BuilderRequest = {
 	readonly builder: readonly string[];
 };
-
-/**
- * The globals a program opts into: `--json`, which asks for the result
- * alone, as JSON, and `--yes`, which answers every confirmation. Each
- * is on the context, false when the program declares none.
- */
-export interface DeclaredGlobals {
-	readonly json?: boolean;
-	readonly yes?: boolean;
-}
 
 /** What the globals parse to, beside the leaf or the builder request. */
 type Globals = {
@@ -739,7 +727,7 @@ async function runWith<C extends Context, T>(
 				: { program: opts.program, commands });
 		const program = closedBy(loaded.program, closingOf(spec));
 		// The tree this run parses, its loaded groups' options included.
-		const read = argvReader(valuedOptions(program.usage));
+		const read = argvReader(valuedOptions(program.usage), spec.globals);
 		if (read.bare(argv))
 			return opensBuilder(read, argv, onTerminal)
 				? await reenter(loaded, read, [])
@@ -845,7 +833,10 @@ function defineProgram<C extends Context, T>(
 		return withGlobals<C>(or(first, ...rest, ...builder), spec.globals);
 	};
 
-	const reader: ArgvReader = argvReader(valuedOptions(build().usage));
+	const reader: ArgvReader = argvReader(
+		valuedOptions(build().usage),
+		spec.globals,
+	);
 
 	const needs = (
 		argv: readonly string[],

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { drive, hermetic, open, shown } from '../../testing/index.ts';
 import {
+	argvReader,
 	configFromArgv,
 	isGlobal,
 	levelFromArgv,
@@ -175,6 +176,26 @@ describe('isGlobal', () => {
 	test('the globals alone, or with the command words, past --config=FILE', () => {
 		expect(bare(['--config=fx.toml', '-q'])).toBe(true);
 		expect(plainWords(['--config=fx.toml', 'dev'])).toEqual(['dev']);
+	});
+
+	test("a program's declared globals, and no other program's", () => {
+		const declared = { json: true, yes: true };
+		for (const token of ['--json', '--yes'])
+			expect([isGlobal(token), isGlobal(token, declared)]).toEqual([
+				false,
+				true,
+			]);
+		expect(isGlobal('--yes', { json: true })).toBe(false);
+		const reader = argvReader(
+			valuedOptions(fixture.build().usage),
+			declared,
+		);
+		expect(reader.bare(['--json'])).toBe(true);
+		expect(reader.bare(['--yes', '-q'])).toBe(true);
+		expect(reader.plainWords(['--yes', 'dev'])).toEqual(['dev']);
+		expect(reader.plainWords(['dev', '--json'])).toEqual(['dev']);
+		expect(bare(['--json'])).toBe(false);
+		expect(plainWords(['--yes', 'dev'])).toEqual([]);
 	});
 
 	test('a help flag still asks for help, never for the builder or a screen', () => {

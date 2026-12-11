@@ -13,14 +13,19 @@ import { defineConfig, verbatim, z } from '../config.ts';
 import { commandAt, commands } from '../../index.ts';
 import type { Context } from '../../index.ts';
 import {
+	drive,
 	hermetic,
+	open as opened,
 	runCaptured,
 	screen,
+	shown,
 	terminal,
 } from '../../testing/index.ts';
 import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
 import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
+
+const ESCAPE = '\u001b';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
 type Equal<A, B> =
@@ -375,6 +380,24 @@ describe('the globals a program declares', () => {
 		session,
 	});
 
+	const placed = program({
+		name: 'gp',
+		globals: { json: true, yes: true },
+		commands: [
+			group({
+				name: 'dev',
+				description: 'Run it here.',
+				commands: [asked, wave],
+				screen: ctx => {
+					ctx.stdout.write('the dev screen\n');
+					return 0;
+				},
+			}),
+			greet,
+		],
+		session,
+	});
+
 	const runOf = (defined: typeof plain) => (argv: readonly string[]) =>
 		runCaptured(defined.run, argv, { load: hermetic(config) });
 
@@ -409,6 +432,45 @@ describe('the globals a program declares', () => {
 		]);
 		expect(offered.stdout).toMatch(/^--json\b/m);
 		expect(offered.stdout).toMatch(/^--yes\b/m);
+	});
+
+	test('open a screen and list the root as the other globals do', async () => {
+		for (const argv of [
+			['--yes', 'dev'],
+			['dev', '--json'],
+		]) {
+			const stdout = screen();
+			const code = await placed.run(argv, {
+				load: hermetic(config),
+				stdin: terminal(),
+				stdout,
+				stderr: screen(),
+			});
+			expect({ code, stdout: stdout.text() }).toEqual({
+				code: 0,
+				stdout: 'the dev screen\n',
+			});
+		}
+		const { result } = await drive(
+			opened((stdin, stderr) =>
+				placed.run(['--json'], {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[shown('❯ dev', ESCAPE)],
+		);
+		expect(result).toBe(0);
+		for (const argv of [['--json'], ['--yes', '-q']]) {
+			const listed = await runCaptured(placed.run, argv, {
+				load: hermetic(config),
+			});
+			expect(listed.code).toBe(2);
+			expect(listed.stderr).toStartWith('Usage: gp ');
+			expect(listed.stderr).not.toContain('Error');
+		}
 	});
 
 	test('are false, and refused as flags, where the program declares none', async () => {

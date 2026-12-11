@@ -5,6 +5,10 @@ export const DRY_RUN_OPTION = '--dry-run';
 
 export const CONFIG_OPTION = '--config';
 
+export const JSON_OPTION = '--json';
+
+export const YES_OPTION = '--yes';
+
 export const QUIET_FLAGS = ['-q', '--quiet'] as const;
 
 export const VERBOSE_SHORT = '-v';
@@ -47,20 +51,37 @@ const isConfig = (token: string): boolean =>
 	token === CONFIG_OPTION || token.startsWith(`${CONFIG_OPTION}=`);
 
 /**
- * Whether `token` is an option the root takes under every command: a
- * global, `--config` in either form, or a help flag.
+ * The globals a program opts into: `--json`, which asks for the result
+ * alone, as JSON, and `--yes`, which answers every confirmation. Each
+ * is on the context, false when the program declares none.
  */
-export const isGlobal = (token: string): boolean =>
+export interface DeclaredGlobals {
+	readonly json?: boolean;
+	readonly yes?: boolean;
+}
+
+const isDeclared = (
+	token: string,
+	{ json, yes }: DeclaredGlobals,
+): boolean =>
+	(json === true && token === JSON_OPTION)
+	|| (yes === true && token === YES_OPTION);
+
+/**
+ * Whether `token` is an option the root takes under every command: a
+ * global, one of the `declared` globals, `--config` in either form, or
+ * a help flag.
+ */
+export const isGlobal = (
+	token: string,
+	declared: DeclaredGlobals = {},
+): boolean =>
 	token === DRY_RUN_OPTION
+	|| isDeclared(token, declared)
 	|| isConfig(token)
 	|| isQuiet(token)
 	|| isVerbose(token)
 	|| isHelp(token);
-
-// A help flag asks for the help page, so an argv carrying one is never
-// bare nor plain.
-const runsAsGiven = (token: string): boolean =>
-	isGlobal(token) && !isHelp(token);
 
 /** The tokens before `--`, the only ones the reader reads. */
 const beforeTerminator = (
@@ -117,7 +138,20 @@ export interface ArgvReader {
 	readonly wantsHelp: (argv: readonly string[]) => boolean;
 }
 
-export function argvReader(valued: ReadonlySet<string>): ArgvReader {
+/**
+ * The reader of a program's argv: `valued` names the options whose next
+ * token is their value, and `declared` the globals the program opts
+ * into, read as the root's own.
+ */
+export function argvReader(
+	valued: ReadonlySet<string>,
+	declared: DeclaredGlobals = {},
+): ArgvReader {
+	// A help flag asks for the help page, so an argv carrying one is
+	// never bare nor plain.
+	const runsAsGiven = (token: string): boolean =>
+		isGlobal(token, declared) && !isHelp(token);
+
 	const words = (argv: readonly string[]): string[] => {
 		const found: string[] = [];
 		for (let i = 0; i < argv.length; i++) {
