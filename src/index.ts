@@ -11,6 +11,7 @@ export * from './core/program.ts';
 export * from './core/prompt.ts';
 export * from './core/store.ts';
 export * from './core/streams.ts';
+export { interactive } from './core/terminal.ts';
 export * from './core/text.ts';
 export * from './core/main.ts';
 export * from './core/named-files.ts';

@@ -4,9 +4,21 @@ import { join } from 'node:path';
 import { Text, useInput } from 'ink';
 import type { ReactNode } from 'react';
 
-import { capture, drive, open, shown } from '../../testing/index.ts';
+import {
+	capture,
+	drive,
+	open,
+	screen,
+	shown,
+	stdin,
+	terminal,
+} from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
-import { checklistView, presentView } from '../screen.ts';
+import {
+	assertTerminal,
+	checklistView,
+	presentView,
+} from '../screen.ts';
 import type { Exit } from '../screen.ts';
 
 const CTRL_C = '\u0003';
@@ -32,7 +44,7 @@ const probed = <T,>(
 	drive(
 		open((stdin, stdout) =>
 			presentView({
-				io: { stdin, stdout, stderr: capture() },
+				io: { stdin, stdout, stderr: stdout },
 				refusal: 'needs a terminal',
 				view: probe,
 				props: (exit: Exit<T>) => ({
@@ -49,7 +61,7 @@ describe('presentView', () => {
 		const { result, screen } = await drive(
 			open((stdin, stdout): Promise<ReadonlySet<string> | undefined> =>
 				presentView({
-					io: { stdin, stdout, stderr: capture() },
+					io: { stdin, stdout, stderr: stdout },
 					refusal: 'needs a terminal',
 					view: checklistView,
 					props: exit => ({
@@ -128,6 +140,32 @@ describe('presentView', () => {
 		];
 
 		expect(mismatched).toBeFunction();
+	});
+
+	test('refuses unless stdin, stdout and stderr are terminals, stdin taking raw mode', async () => {
+		const on = {
+			stdin: terminal(),
+			stdout: screen(),
+			stderr: screen(),
+		};
+		expect(() => assertTerminal(on, 'needs a terminal')).not.toThrow();
+		for (const off of [
+			{ ...on, stdout: capture() },
+			{ ...on, stderr: capture() },
+			{ ...on, stdin: stdin({ tty: true }) },
+		]) {
+			expect(() => assertTerminal(off, 'needs a terminal')).toThrow(
+				'needs a terminal',
+			);
+			await expect(
+				presentView({
+					io: off,
+					refusal: 'needs a terminal',
+					view: probe,
+					props: () => ({ label: 'probing', onKey: () => undefined }),
+				}),
+			).rejects.toThrow('needs a terminal');
+		}
 	});
 
 	test('loads no Ink, React or view of its own until a view opens', () => {

@@ -32,8 +32,8 @@ async function assertGroup(
  * Opens the interactive builder over `program` at the group `path` and
  * returns the argv it assembled, or `undefined` on cancel. The form
  * renders on the run's stderr, so stdout stays the plan's. A path
- * naming no group throws a `Refusal`, and so does a stdin that is no
- * terminal.
+ * naming no group throws a `Refusal`, and so does a run off a terminal,
+ * as `assertTerminal` judges it.
  */
 export async function openBuilder(
 	name: string,

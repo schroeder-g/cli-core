@@ -6,7 +6,12 @@ import { argument, object, string } from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
 import { commands } from '../../index.ts';
 import type { Context } from '../../index.ts';
-import { hermetic, runCaptured, stdin } from '../../testing/index.ts';
+import {
+	hermetic,
+	runCaptured,
+	screen,
+	terminal,
+} from '../../testing/index.ts';
 import type { Secret } from '../plan.ts';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
@@ -152,11 +157,16 @@ type SessionConfig = ReturnType<
 const run = (argv: readonly string[], env = {}) =>
 	runCaptured(greeter.run, argv, { load: hermetic(config, env) });
 
-const onTerminal = (argv: readonly string[]) =>
-	runCaptured(greeter.run, argv, {
+const onTerminal = async (argv: readonly string[]) => {
+	const stdout = screen();
+	const code = await greeter.run(argv, {
 		load: hermetic(config),
-		stdin: stdin({ tty: true }),
+		stdin: terminal(),
+		stdout,
+		stderr: screen(),
 	});
+	return { code, stdout: stdout.text() };
+};
 
 describe('a program of leaves alone', () => {
 	const flat = program({

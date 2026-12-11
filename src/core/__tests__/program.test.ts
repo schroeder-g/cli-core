@@ -332,14 +332,38 @@ describe('the program run', () => {
 	});
 
 	test('opens a screen for its group alone on a terminal', async () => {
-		const tty = () => terminal();
+		const onTerminal = async (argv: readonly string[]) => {
+			const stdout = screen();
+			const ran = await run(argv, {
+				stdin: terminal(),
+				stdout,
+				stderr: screen(),
+			});
+			return { code: ran.code, stdout: stdout.text() };
+		};
 
-		const opened = await run(['dev'], { stdin: tty() });
-		expect(opened.code).toBe(0);
-		expect(opened.stdout).toBe('the dev screen\n');
-		const listed = await run(['--dry-run', 'dev'], { stdin: tty() });
-		expect(listed.code).toBe(2);
-		expect(listed.stdout).toBe('');
+		expect(await onTerminal(['dev'])).toEqual({
+			code: 0,
+			stdout: 'the dev screen\n',
+		});
+		expect(await onTerminal(['--dry-run', 'dev'])).toEqual({
+			code: 2,
+			stdout: '',
+		});
+	});
+
+	test('opens no screen and no builder unless stdin, stdout and stderr are all terminals', async () => {
+		for (const argv of [['dev'], []]) {
+			const input = terminal();
+			const ending = setTimeout(() => input.end(), 200);
+			const { code, stdout, stderr } = await run(argv, {
+				stdin: input,
+			});
+			clearTimeout(ending);
+			expect(code).toBe(2);
+			expect(stdout).toBe('');
+			expect(stderr).toContain('Usage:');
+		}
 	});
 
 	test('refuses a builder path naming no group, or no terminal', async () => {

@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
-import { refused, testContext } from '../../testing/index.ts';
+import {
+	capture,
+	refused,
+	screen,
+	stdin,
+	terminal,
+	testContext,
+} from '../../testing/index.ts';
+import type { Context } from '../command.ts';
 import { confirmed } from '../confirm.ts';
 
 const QUESTION = {
@@ -27,5 +35,31 @@ describe('confirmed', () => {
 				yes: true,
 			}),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe('confirmed off a terminal', () => {
+	const asking = (streams: Partial<Context>) =>
+		testContext('/', {
+			stdin: terminal(),
+			stdout: screen(),
+			stderr: screen(),
+			prompt: () => Promise.resolve('drop'),
+			...streams,
+		});
+
+	test('asks only when stdin, stdout and stderr are all terminals', async () => {
+		await expect(
+			confirmed(asking({}), QUESTION),
+		).resolves.toBeUndefined();
+		for (const off of [
+			{ stdout: capture() },
+			{ stderr: capture() },
+			{ stdin: stdin({ tty: false }) },
+		])
+			await refused(
+				confirmed(asking(off), QUESTION),
+				'drop the table needs --yes off a terminal',
+			);
 	});
 });

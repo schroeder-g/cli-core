@@ -69,6 +69,7 @@ import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
+import { interactive } from './terminal.ts';
 import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
@@ -304,12 +305,13 @@ export interface DefinedProgram<C extends Context, T> {
 	/**
 	 * Whether the run needs `group` loaded: the arguments open on it, a
 	 * completion request names it, or the builder is about to open, on
-	 * its leaf or on an argv of globals alone when stdin is a terminal.
+	 * its leaf or on an argv of globals alone when the run is on a
+	 * terminal, as `interactive` judges it for a screen.
 	 */
 	readonly needs: (
 		argv: readonly string[],
 		group: string,
-		stdinIsTTY?: boolean,
+		onTerminal?: boolean,
 	) => boolean;
 	/** The argv as the placeholders read it, before any group loads. */
 	readonly reader: ArgvReader;
@@ -334,7 +336,7 @@ interface Compiled<C extends Context, T> {
 	/** The tree for `argv`, each lazy group it needs loaded. */
 	readonly load: (
 		argv: readonly string[],
-		ttyIn: boolean,
+		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
 }
 
@@ -396,7 +398,7 @@ async function runWith<C extends Context, T>(
 	const stdin = opts.stdin ?? process.stdin;
 	const stdout = opts.stdout ?? process.stdout;
 	const stderr = opts.stderr ?? process.stderr;
-	const ttyIn = stdin.isTTY === true;
+	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const writeOut = lineWriter(stdout);
 	const writeErr = lineWriter(stderr);
 	const prompts = lineReader(stdin, stderr);
@@ -568,18 +570,18 @@ async function runWith<C extends Context, T>(
 		const loaded =
 			reentered?.loaded
 			?? (opts.program === undefined
-				? await load(argv, ttyIn)
+				? await load(argv, onTerminal)
 				: { program: opts.program, commands });
 		const { program } = loaded;
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage));
 		if (read.bare(argv))
-			return ttyIn
+			return onTerminal
 				? await reenter(loaded, read, [])
 				: await usage(program, []);
 		const placed = await place(program, read.words(argv));
 		const path = read.plainWords(argv);
-		const screen = ttyIn
+		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)
 			: undefined;
 		if (screen !== undefined) {
@@ -682,12 +684,12 @@ function defineProgram<C extends Context, T>(
 	const needs = (
 		argv: readonly string[],
 		group: string,
-		stdinIsTTY = false,
+		onTerminal = false,
 	): boolean => {
 		const [head, second] = reader.words(argv);
 		if (head === COMPLETION)
 			return needs(argv.slice(argv.indexOf(COMPLETION) + 2), group);
-		if (head === undefined) return stdinIsTTY;
+		if (head === undefined) return onTerminal;
 		return (
 			head === group
 			|| head === builderLeaf
@@ -695,10 +697,10 @@ function defineProgram<C extends Context, T>(
 		);
 	};
 
-	const load = async (argv: readonly string[], ttyIn: boolean) => {
+	const load = async (argv: readonly string[], onTerminal: boolean) => {
 		const wanted = spec.commands
 			.filter(isLazy)
-			.filter(group => needs(argv, group.manifest.name, ttyIn));
+			.filter(group => needs(argv, group.manifest.name, onTerminal));
 		const loaded = new Map(
 			await Promise.all(
 				wanted.map(async group => {

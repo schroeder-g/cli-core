@@ -7,13 +7,7 @@ import {
 	pullingDependents,
 	pullingNeeds,
 } from '../../core/graph.ts';
-import {
-	again,
-	capture,
-	drive,
-	open,
-	shown,
-} from '../../testing/index.ts';
+import { again, drive, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
 import type {
 	ChecklistItem,
@@ -63,7 +57,7 @@ const run = async (
 	const { result, screen } = await drive(
 		open((stdin, stdout): Promise<ReadonlySet<string> | undefined> =>
 			presentView({
-				io: { stdin, stdout, stderr: capture() },
+				io: { stdin, stdout, stderr: stdout },
 				refusal: 'needs a terminal',
 				view: checklistView<Item>,
 				props: (exit: Exit<ReadonlySet<string> | undefined>) => ({
