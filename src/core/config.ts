@@ -13,6 +13,9 @@ import type { Environment } from './xdg.ts';
 
 const CONFIG_FILE = 'config.toml';
 
+/** The variable, past the prefix, that names the config file. */
+const CONFIG_VARIABLE = 'CONFIG';
+
 export type { ConfigContext, ConfigMeta } from '@optique/config';
 
 export { z } from 'zod';
@@ -124,7 +127,7 @@ const describeIssue = (
 };
 
 /**
- * A program's config: a TOML file, `--config` or
+ * A program's config: a TOML file, `--config`, `<envPrefix>CONFIG` or
  * `<config home>/<name>/config.toml`, the `<envPrefix>*` variables
  * laid over it, validated by `schema`.
  */
@@ -141,16 +144,21 @@ export function defineConfig<
 	const defaults: T = schema.parse({});
 	const context = createConfigContext({ schema });
 
+	// An empty variable names no file, as an empty overlay variable sets
+	// no key.
 	const locate = (
 		path: string | undefined,
 		env: Environment,
-	): Location =>
-		path === undefined
+	): Location => {
+		const named =
+			path ?? (env[`${envPrefix}${CONFIG_VARIABLE}`] || undefined);
+		return named === undefined
 			? {
 					file: join(xdgHome('config', env), name, CONFIG_FILE),
 					explicit: false,
 				}
-			: { file: resolve(path), explicit: true };
+			: { file: resolve(named), explicit: true };
+	};
 
 	/**
 	 * The variables laid over a copy of the table, by the path each
@@ -179,23 +187,18 @@ export function defineConfig<
 	};
 
 	/**
-	 * Reads the file, `path` or the first of the XDG and `~/.config`
-	 * locations, lays the variables of `env` over it, and validates the
-	 * result; a file or a variable the schema refuses is a `Refusal`
-	 * naming the file and each failing key. An absent default file gives
-	 * the defaults.
+	 * The variables of `env` laid over the table `read` from its file,
+	 * validated; a table the schema refuses is a `Refusal` naming that
+	 * file, or the environment when none was read, and each failing key.
 	 */
-	function load(
-		path?: string,
-		env: Environment = process.env,
-	): LoadedConfig<T> {
-		const location = locate(path, env);
-		const read = readTable(location);
-		const { table, written } = overlay(read, env);
+	const validated = (
+		read: { readonly table: Table; readonly file: string } | undefined,
+		env: Environment,
+	): LoadedConfig<T> => {
+		const { table, written } = overlay(read?.table, env);
 		const result = schema.safeParse(table);
 		if (!result.success) {
-			const source =
-				read === undefined ? 'the environment' : location.file;
+			const source = read?.file ?? 'the environment';
 			const issues = result.error.issues.map(issue =>
 				describeIssue(issue, written),
 			);
@@ -208,13 +211,39 @@ export function defineConfig<
 			meta:
 				read === undefined
 					? undefined
-					: {
-							configDir: dirname(location.file),
-							configPath: location.file,
-						},
+					: { configDir: dirname(read.file), configPath: read.file },
 			value: result.data,
 		};
+	};
+
+	/**
+	 * Reads the file, `path`, else the one `<envPrefix>CONFIG` names,
+	 * else the first of the XDG and `~/.config` locations, lays the
+	 * variables of `env` over it, and validates the result; a file or a
+	 * variable the schema refuses is a `Refusal` naming the file and each
+	 * failing key. A named file that is absent is refused; an absent
+	 * default file gives the defaults.
+	 */
+	function load(
+		path?: string,
+		env: Environment = process.env,
+	): LoadedConfig<T> {
+		const location = locate(path, env);
+		const table = readTable(location);
+		return validated(
+			table === undefined ? undefined : { table, file: location.file },
+			env,
+		);
 	}
+
+	const loadVariables = (
+		env: Environment = process.env,
+	): LoadedConfig<T> => validated(undefined, env);
+
+	const fileOf = (
+		path?: string,
+		env: Environment = process.env,
+	): string => locate(path, env).file;
 
 	const sourceOf = (key: keyof V & string): Source => {
 		const variable: Variable<I> = variables[key];
@@ -235,7 +264,15 @@ export function defineConfig<
 		});
 	}
 
-	return { defaults, context, load, sourceOf, configured };
+	return {
+		defaults,
+		context,
+		load,
+		loadVariables,
+		fileOf,
+		sourceOf,
+		configured,
+	};
 }
 
 /** What a program's config gives its runner. */
@@ -243,6 +280,11 @@ export interface Config<T> {
 	readonly defaults: T;
 	readonly context: ConfigContext<T>;
 	readonly load: (path?: string, env?: Environment) => LoadedConfig<T>;
+	/**
+	 * The variables of `env` laid over the defaults, validated, with no
+	 * file read.
+	 */
+	readonly loadVariables: (env?: Environment) => LoadedConfig<T>;
 }
 
 /**
@@ -250,6 +292,12 @@ export interface Config<T> {
  * variable lands, and the flags that also live in the config.
  */
 export interface DefinedConfig<T, V> extends Config<T> {
+	/**
+	 * The file a load of `path` under `env` reads, whether or not it
+	 * exists: `path`, else the one `<envPrefix>CONFIG` names, else the
+	 * default location.
+	 */
+	readonly fileOf: (path?: string, env?: Environment) => string;
 	/** The file's key the variable `key` writes, and its full name. */
 	readonly sourceOf: (key: keyof V & string) => Source;
 	/**

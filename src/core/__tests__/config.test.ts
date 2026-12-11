@@ -149,6 +149,64 @@ describe('config location', () => {
 	});
 });
 
+describe('the config variable and the file a load reads', () => {
+	test('FIXTURE_CONFIG names the file, under --config and over the default locations', async () => {
+		const home = join(dir, 'home');
+		configAt(join(home, '.config'), 'greeting = "home"\n');
+		const named = join(dir, 'named.toml');
+		writeFileSync(named, 'greeting = "named"\n');
+		const flagged = join(dir, 'flagged.toml');
+		writeFileSync(flagged, 'greeting = "flagged"\n');
+		const env = { HOME: home, FIXTURE_CONFIG: named };
+		await fx(['fx'], env);
+		expect(seen?.greeting).toBe('named');
+		await fx(['--config', flagged, 'fx'], env);
+		expect(seen?.greeting).toBe('flagged');
+		await fx(['fx'], { HOME: home, FIXTURE_CONFIG: '' });
+		expect(seen?.greeting).toBe('home');
+		const missing = await fx(['fx'], {
+			HOME: home,
+			FIXTURE_CONFIG: join(dir, 'none.toml'),
+		});
+		expect(missing.code).toBe(2);
+		expect(missing.stderr).toContain('config file not found');
+	});
+
+	test('fileOf answers the file a load reads, whether or not it exists', () => {
+		const home = join(dir, 'home');
+		const named = join(dir, 'named.toml');
+		expect(config.fileOf(undefined, { HOME: home })).toBe(
+			join(home, '.config', 'fixture', 'config.toml'),
+		);
+		expect(
+			config.fileOf(undefined, { HOME: home, FIXTURE_CONFIG: named }),
+		).toBe(named);
+		expect(
+			config.fileOf('own.toml', { HOME: home, FIXTURE_CONFIG: named }),
+		).toBe(join(process.cwd(), 'own.toml'));
+	});
+
+	test('loadVariables lays the variables over the defaults and reads no file', () => {
+		const home = join(dir, 'home');
+		configAt(join(home, '.config'), 'greeting = 3\n');
+		const env = {
+			HOME: home,
+			FIXTURE_CONFIG: join(dir, 'none.toml'),
+			FIXTURE_PORT: '4700',
+		};
+		expect(config.loadVariables(env)).toEqual({
+			config: { port: 4700 },
+			meta: undefined,
+			value: { greeting: 'hello', port: 4700 },
+		});
+		expect(() =>
+			config.loadVariables({ FIXTURE_PORT: 'next' }),
+		).toThrow(
+			/invalid config in the environment:\n {2}port \(FIXTURE_PORT\)/,
+		);
+	});
+});
+
 describe('refuses a bad config', () => {
 	test('names the file and each failing key, without a stack', async () => {
 		const file = join(dir, 'bad.toml');
