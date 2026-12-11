@@ -36,7 +36,7 @@ export function useChecklist(
 		onHeld,
 	}: ChecklistRules = {},
 ): Checklist {
-	const [, current, setChecked] = useLive<ReadonlySet<string>>(initial);
+	const [, current, setChecked] = useLive(initial);
 	return {
 		get checked() {
 			return current();

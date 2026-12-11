@@ -6,10 +6,9 @@ export interface Help {
 	/** Whether the list of every key shows in place of the hints. */
 	readonly open: boolean;
 	/**
-	 * Takes a key the help answers: ? opens or closes it, and q or Escape
-	 * close it before they reach the screen. True when it took the key.
-	 * It reads what the key before it left, so `?` and `q` of one write,
-	 * as `pressesOf` splits it, open the list and close it again.
+	 * Takes a key the help answers: ? toggles it, q or Escape close it.
+	 * True when it took the key. It reads the newest state, so `?q` in
+	 * one write opens the list and closes it.
 	 */
 	readonly answer: (input: string, key: Key) => boolean;
 }

@@ -47,10 +47,7 @@ export const LOG_RULES: readonly Rule[] = [
 	{ pattern: /✗/g, style: { color: 'red' } },
 ];
 
-/**
- * `LOG_RULES` for a log whose runs open with `marker`: its lines stand
- * out in place of the default form's.
- */
+/** `LOG_RULES` with `marker`'s lines bold in place of the default's. */
 export const logRules = (marker: RunMarker): readonly Rule[] => [
 	{ pattern: marker.pattern, style: { bold: true } },
 	...LOG_RULES.slice(1),

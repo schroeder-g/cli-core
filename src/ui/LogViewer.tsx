@@ -225,13 +225,13 @@ export function LogViewer({
 		hasMeasured ? measured : rows || DEFAULT_ROWS,
 	);
 
-	const fewestOf = (lines: readonly LogLine[]): number =>
+	const fewestOf = (lines: readonly LogLine[]) =>
 		Math.min(height, lines.length);
 
 	const endOf = (
 		lines: readonly LogLine[],
 		newest: number | undefined,
-	): number =>
+	) =>
 		newest === undefined
 			? lines.length
 			: Math.max(
@@ -251,7 +251,7 @@ export function LogViewer({
 		scrollTo(endOf(logs.snapshot().visible, currentAnchor()) - by);
 
 	/** Acts on one key; true once it went back. */
-	const press = (input: string, key: Key): boolean => {
+	const press = (input: string, key: Key) => {
 		const typing = currentPrompt();
 		if (typing !== undefined) {
 			const next = typed(typing, input, key);

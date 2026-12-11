@@ -22,14 +22,6 @@ import {
 } from './mouse.ts';
 
 /**
- * The terminal a screen draws on: the run's streams, and of them the
- * output it paints.
- */
-interface Terminal extends Streams {
-	readonly screen: OutputStream;
-}
-
-/**
  * How a screen takes the terminal: on the alternate screen, drawn from
  * the top with nothing left behind when it ends, and with the mouse
  * reported, its reports reaching the views through `useMouse`.
@@ -115,26 +107,20 @@ let endCurrent: (() => void) | undefined;
 export const endShown = (): void => endCurrent?.();
 
 /**
- * Refuses with `refusal` unless `io` is a terminal a screen can draw
- * on, as `interactive` judges it: stdin, stdout and stderr terminals,
- * stdin entering raw mode. For a caller that must know before it
- * starts what the screen shows.
+ * Refuses with `refusal` unless `interactive` judges `io` a terminal a
+ * screen can draw on, for a caller that must know before it starts.
  */
 export function assertTerminal(io: Streams, refusal: string): void {
 	if (!interactive(io, 'screen')) throw new Refusal(refusal);
 }
 
 /**
- * Draws the Ink element `open` builds on `io.screen` until it ends, and
- * answers the value it ended with, or `undefined` when it was
- * interrupted or the input ended first. The run must be on a terminal,
- * as `assertTerminal` judges it, else `refusal` is thrown as a Refusal.
- * Ink and React load here and nowhere else, so a run that opens no
- * screen never pays for them. Ctrl-C hands the terminal back and
- * re-raises the interrupt, so the shell sees it as one.
+ * Draws `open`'s element on `io.screen` until it ends: `undefined` once
+ * interrupted or the input ends, `refusal` off a terminal. Ink and
+ * React load only here. Ctrl-C hands the terminal back and re-raises.
  */
 async function draw<T>(
-	io: Terminal,
+	io: Streams & { readonly screen: OutputStream },
 	refusal: string,
 	open: (exit: Exit<T>) => Promise<ReactElement>,
 	{ alternate = false, mouse = false }: Presentation = {},
@@ -277,12 +263,7 @@ export async function presentView<T, P extends object>({
 	onStderr = false,
 }: ViewSpec<T, P>): Promise<T | undefined> {
 	return draw<T>(
-		{
-			stdin: io.stdin,
-			stdout: io.stdout,
-			stderr: io.stderr,
-			screen: onStderr ? io.stderr : io.stdout,
-		},
+		{ ...io, screen: onStderr ? io.stderr : io.stdout },
 		refusal,
 		async exit => {
 			const [{ createElement }, { ScreenFrame }, component] =

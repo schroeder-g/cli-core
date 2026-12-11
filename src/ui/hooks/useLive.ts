@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react';
 
 /**
- * A state as rendered, a reader of its newest value and its setter.
- * The reader answers what the last `set` left before React renders it,
- * so each key of a run acts on what the key before it left.
+ * `useState` plus a reader of the last value set, ahead of a render, so
+ * each key Ink hands a handler in one event acts on the one before it.
  */
 export function useLive<T>(
 	initial: T | (() => T),

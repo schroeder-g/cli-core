@@ -27,10 +27,8 @@ export interface Screen {
 
 /**
  * What every list screen does with the keyboard: q or Escape quits, ↑↓
- * or j k move a cursor over `length` rows, and the rest reaches
- * `onKey`. The cursor stays within the rows as they come and go,
- * starting at `initial`. Each key of a run sent in one write acts in
- * turn, as if pressed alone.
+ * or j k move a cursor over `length` rows from `initial`, held within
+ * them as they come and go, and the rest reaches `onKey`, key by key.
  */
 export function useScreen(
 	length: number,
@@ -39,7 +37,7 @@ export function useScreen(
 ): Screen {
 	const [index, current, setIndex] = useLive(initial);
 
-	const within = (at: number): number =>
+	const within = (at: number) =>
 		Math.min(Math.max(0, at), Math.max(0, length - 1));
 
 	useInput((input, key) => {

@@ -12,7 +12,7 @@ const MARK = '|';
 
 const NAMES = ['日本語', 'ab', 'cd'];
 
-const linesOf = (text: string): string[] =>
+const linesOf = (text: string) =>
 	stripVTControlCharacters(text).split('\n');
 
 describe('wide text', () => {

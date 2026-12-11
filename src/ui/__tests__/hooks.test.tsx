@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { Text } from 'ink';
-import type { ReactNode } from 'react';
 
 import { again, drive, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
@@ -10,16 +9,11 @@ import { useScreen } from '../hooks/useScreen.ts';
 import { presentView } from '../screen.ts';
 import type { Exit } from '../screen.ts';
 
-interface RowsProps {
-	readonly onEnd: (how: string) => void;
-}
-
 /**
- * Three rows under `useScreen` with its ? list: the row the cursor is
- * on and whether the list is open, q ending it as `quit` and x as the
- * row x was pressed on.
+ * Three rows under `useScreen` and its ? list: q ends as `quit`, x as
+ * its row.
  */
-function Rows({ onEnd }: RowsProps): ReactNode {
+function Rows({ onEnd }: { readonly onEnd: (how: string) => void }) {
 	const help = useHelp();
 	const { index } = useScreen(3, {
 		onQuit: () => onEnd('quit'),
