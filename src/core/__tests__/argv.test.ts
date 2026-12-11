@@ -1,13 +1,39 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+	drive,
+	hermetic,
+	open,
+	shown,
+	terminal,
+} from '../../testing/index.ts';
+import {
 	configFromArgv,
+	isGlobal,
 	levelFromArgv,
+	RESERVED_WORDS,
 	valuedOptions,
 } from '../argv.ts';
-import { fixture } from './fixture.ts';
+import { config, fixture, run } from './fixture.ts';
 
-const { words, optionTokens, plainWords, wantsHelp } = fixture.reader;
+const ENTER = '\r';
+
+const DOWN = '\u001b[B';
+
+const { words, optionTokens, bare, plainWords, wantsHelp } =
+	fixture.reader;
+
+/** A loader that records each path it is asked for and reads none. */
+const recording = () => {
+	const asked: (string | undefined)[] = [];
+	return {
+		asked,
+		load: (path: string | undefined) => {
+			asked.push(path);
+			return hermetic(config)(undefined);
+		},
+	};
+};
 
 const needsLazy = (argv: readonly string[], tty?: boolean) =>
 	fixture.needs(argv, 'infra', tty);
@@ -108,6 +134,105 @@ describe('wantsHelp', () => {
 		).toBe(false);
 		expect(wantsHelp(['dev', 'start'])).toBe(false);
 	});
+
+	test("never reads a valued option's value as a help flag", () => {
+		expect(wantsHelp(['dev', 'start', '-s', '-h'])).toBe(false);
+		expect(wantsHelp(['doctor', '--env', '--help'])).toBe(false);
+		expect(wantsHelp(['--config', '-h', 'dev'])).toBe(false);
+		expect(wantsHelp(['dev', 'start', '-s', 'api', '-h'])).toBe(true);
+	});
+
+	test('a run whose option takes -h for its value loads the config', async () => {
+		const loader = recording();
+		const { code } = await run(['doctor', '--env', '-h'], {
+			load: loader.load,
+		});
+		expect(code).toBe(0);
+		expect(loader.asked).toStrictEqual([undefined]);
+	});
+});
+
+describe('isGlobal', () => {
+	test('every option the root takes, in either form, help among them', () => {
+		for (const token of [
+			'--dry-run',
+			'--config',
+			'--config=fx.toml',
+			'-q',
+			'--quiet',
+			'-v',
+			'-vvv',
+			'--verbose',
+			'-h',
+			'--help',
+		])
+			expect(isGlobal(token)).toBe(true);
+		for (const token of [
+			'--fresh',
+			'-s',
+			'--configs',
+			'dev',
+			'--',
+			'-',
+		])
+			expect(isGlobal(token)).toBe(false);
+	});
+
+	test('the globals alone, or with the command words, past --config=FILE', () => {
+		expect(bare(['--config=fx.toml', '-q'])).toBe(true);
+		expect(plainWords(['--config=fx.toml', 'dev'])).toEqual(['dev']);
+	});
+
+	test('a help flag still asks for help, never for the builder or a screen', () => {
+		expect(bare(['--help'])).toBe(false);
+		expect(plainWords(['dev', '-h'])).toEqual([]);
+	});
+});
+
+describe('bare', () => {
+	test("a valued global's value keeps the argv bare and plain, whatever it reads as", () => {
+		expect(bare(['--config', 'fx.toml', '-q'])).toBe(true);
+		expect(bare(['--config', '-h'])).toBe(true);
+		expect(bare(['-e', 'staging'])).toBe(false);
+		expect(plainWords(['--config', 'fx.toml', 'dev'])).toEqual(['dev']);
+		expect(plainWords(['--config', '-h', 'dev'])).toEqual(['dev']);
+	});
+
+	test('globals alone open the builder on a terminal, --config in either form', async () => {
+		for (const argv of [
+			['--config', 'fx.toml'],
+			['--config=fx.toml'],
+		]) {
+			const loader = recording();
+			const { result } = await drive(
+				open((stdin, stderr) =>
+					run(argv, { stdin, stderr, load: loader.load }),
+				),
+				[
+					shown('❯ infra', DOWN),
+					shown('❯ dev', DOWN),
+					shown('❯ doctor', ENTER),
+					shown('-e, --env ENV', ENTER),
+					shown('--dry-run', ENTER),
+					shown('--config FILE', ENTER),
+					shown('-q, --quiet', ENTER),
+					shown('-v, --verbose', ENTER),
+					shown('Run it?', 'y'),
+				],
+			);
+			expect(result.code).toBe(0);
+			expect(loader.asked).toEqual(['fx.toml']);
+		}
+	});
+});
+
+describe('RESERVED_WORDS', () => {
+	test("each is a command the root lists beside the program's", async () => {
+		const { stdout } = await run(['--help']);
+		const listed = stdout.split('\nCommands:\n')[1]?.split('\n\n')[0];
+		for (const word of RESERVED_WORDS)
+			expect(listed).toMatch(new RegExp(`^  ${word} `, 'm'));
+	});
 });
 
 describe('levelFromArgv', () => {
@@ -132,5 +257,23 @@ describe('configFromArgv', () => {
 		expect(
 			configFromArgv(['dev', '--', '--config', 'x']),
 		).toBeUndefined();
+	});
+
+	test('reads --config=FILE too, the first one written winning', () => {
+		expect(configFromArgv(['--config=fx.toml', 'dev'])).toBe('fx.toml');
+		expect(configFromArgv(['--config=a', '--config', 'b'])).toBe('a');
+		expect(configFromArgv(['--config', 'a', '--config=b'])).toBe('a');
+		expect(configFromArgv(['--config='])).toBe('');
+		expect(configFromArgv(['dev', '--', '--config=x'])).toBeUndefined();
+	});
+
+	test("a group's screen loads the file --config=FILE names", async () => {
+		const loader = recording();
+		const opened = await run(['--config=fx.toml', 'dev'], {
+			stdin: terminal(),
+			load: loader.load,
+		});
+		expect(opened.stdout).toBe('the dev screen\n');
+		expect(loader.asked).toEqual(['fx.toml']);
 	});
 });
