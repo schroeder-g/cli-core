@@ -12,7 +12,12 @@ export async function runMain(
 ): Promise<void> {
 	for (const stream of [process.stdout, process.stderr])
 		stream.on('error', (error: NodeJS.ErrnoException) => {
-			if (error.code === 'EPIPE') process.exit(0);
+			// On macOS a write to a socket whose reader has closed, the
+			// stdout Bun's and Node's spawn hand a child, can fail with
+			// ENOTCONN rather than EPIPE. Bun 1.3 reports it as ENOTCONN;
+			// later Bun reports EPIPE.
+			if (error.code === 'EPIPE' || error.code === 'ENOTCONN')
+				process.exit(0);
 			throw error;
 		});
 	// exitCode, not exit(): Bun exits once the queued writes have drained.
