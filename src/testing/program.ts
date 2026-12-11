@@ -131,6 +131,25 @@ export async function usageError<O extends object>(
 	};
 }
 
+/** One word a completion offers, and what it says of it. */
+export interface Candidate {
+	readonly name: string;
+	readonly description: string;
+}
+
+/**
+ * The candidates a program's `completion zsh` output offers, in order:
+ * each line's name and description, as zsh's script reads them.
+ */
+export const candidates = (stdout: string): Candidate[] =>
+	stdout
+		.split('\n')
+		.filter(line => line !== '')
+		.map(line => {
+			const [name = '', description = ''] = line.split('\0');
+			return { name, description };
+		});
+
 /**
  * The lines a plan print gives one step, from its `$ command` line to
  * the next step's heading.

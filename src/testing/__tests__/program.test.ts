@@ -5,6 +5,7 @@ import type { Context } from '../../core/command.ts';
 import { until } from '../../process/ports.ts';
 import { config, fixture, run } from '../../core/__tests__/fixture.ts';
 import {
+	candidates,
 	fixtureTree,
 	hermetic,
 	runCaptured,
@@ -104,5 +105,17 @@ describe('usageError', () => {
 		await expect(
 			usageError(fixture.run, ['nope'], 'unused', load),
 		).rejects.toThrow('nope --help printed no usage');
+	});
+});
+
+describe('candidates', () => {
+	test("reads a completion's output as each candidate's name and description", async () => {
+		const { stdout } = await run(['completion', 'zsh', 'dev', '']);
+		expect(candidates(stdout)).toEqual([
+			{ name: 'start', description: 'Start it.' },
+			{ name: 'stop', description: 'Stop it.' },
+			{ name: '-h', description: '' },
+			{ name: '--help', description: '' },
+		]);
 	});
 });
