@@ -12,14 +12,14 @@ const plain = (text: Message | undefined): string =>
 		: formatMessage(text, { colors: false, quotes: false });
 
 /**
- * Fails unless `lazy`'s manifest is the group it loads as that group's
- * help page shows it: its name, its description, and each command's
- * name and description in order.
+ * Fails unless `lazy`'s manifest is the group it loads for its own
+ * path as that group's help page shows it: its name, its description,
+ * and each command's name and description in order.
  */
 export async function assertManifest<C extends Context>(
 	lazy: LazyGroup<C>,
 ): Promise<void> {
-	const loaded = await lazy.load();
+	const loaded = await lazy.load([lazy.manifest.name]);
 	const name = nameOf(loaded);
 	const page = await getDocPage(loaded, [name]);
 	const shown: GroupManifest = {

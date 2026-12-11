@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 
 import {
 	fixtureTree,
+	hermetic,
+	runCaptured,
 	screen,
 	stdin,
 	terminal,
@@ -11,8 +13,9 @@ import { builders } from '../builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
+import { commands } from '../program.ts';
 import type { Session } from '../program.ts';
-import { fixture, run } from './fixture.ts';
+import { config, fixture, LAZY, run } from './fixture.ts';
 
 const SECRET_VALUE = 'hunter2';
 
@@ -328,6 +331,56 @@ describe('the program run', () => {
 					.stderr,
 			),
 		).toBe(1);
+	});
+
+	test("a lazy group loads for the run's command words, which it may read to load less", async () => {
+		const asked: (readonly string[])[] = [];
+		const { leaf: own, group, program } = commands(config).over();
+
+		const nothing = () => ({ steps: [] });
+
+		const recorded = program({
+			name: 'rc',
+			commands: [
+				{
+					manifest: LAZY,
+					load: words => {
+						asked.push(words);
+						return group({
+							name: LAZY.name,
+							description: LAZY.description,
+							commands: [
+								own({
+									name: 'up',
+									description: LAZY.leaves.up,
+									plan: nothing,
+								}),
+								own({
+									name: 'down',
+									description: LAZY.leaves.down,
+									plan: nothing,
+								}),
+							],
+						});
+					},
+				},
+				own({ name: 'other', description: 'Other.', plan: nothing }),
+			],
+			session: () => ({ context: base => base }),
+		});
+		for (const argv of [
+			['-q', 'infra', 'up'],
+			['help', 'infra'],
+			['completion', 'zsh', 'infra', 'u'],
+			['--dry-run', '--config', 'fx.toml', 'infra', 'down'],
+		])
+			await runCaptured(recorded.run, argv, { load: hermetic(config) });
+		expect(asked).toEqual([
+			['infra', 'up'],
+			['help', 'infra'],
+			['completion', 'zsh', 'infra', 'u'],
+			['infra', 'down'],
+		]);
 	});
 
 	test('builds the context only for a leaf about to plan', async () => {

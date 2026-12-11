@@ -15,10 +15,13 @@ const { leaf, group } = builders<Context>();
 
 const nothing = () => ({ steps: [] });
 
+const asked: (readonly string[])[] = [];
+
 const lazy = (manifest: GroupManifest): LazyGroup<Context> => ({
 	manifest,
-	load: () =>
-		group({
+	load: words => {
+		asked.push(words);
+		return group({
 			name: 'infra',
 			description: 'A group loaded on demand.',
 			commands: [
@@ -33,7 +36,8 @@ const lazy = (manifest: GroupManifest): LazyGroup<Context> => ({
 					plan: nothing,
 				}),
 			],
-		}),
+		});
+	},
 });
 
 const failure = async (pending: Promise<void>): Promise<string> =>
@@ -53,6 +57,12 @@ describe('assertManifest', () => {
 				assertManifest(lazy({ leaves, description, name })),
 			),
 		).toBe('passed');
+	});
+
+	test('loads the group for its own path', async () => {
+		asked.length = 0;
+		await assertManifest(lazy(MANIFEST));
+		expect(asked).toEqual([['infra']]);
 	});
 
 	test('fails a manifest whose name, description, leaves or their order differ, showing both', async () => {

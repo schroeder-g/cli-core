@@ -107,7 +107,15 @@ const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
  */
 export interface LazyGroup<C extends Context> {
 	readonly manifest: GroupManifest;
-	readonly load: () => Awaitable<CommandParser<C>>;
+	/**
+	 * The group, for a run of `words`, its command words as the
+	 * program's `reader` reads them, `help` or `completion SHELL` ahead
+	 * of the group's name included: a program may load less of a wide
+	 * group for words that name less of it, or ignore them.
+	 */
+	readonly load: (
+		words: readonly string[],
+	) => Awaitable<CommandParser<C>>;
 }
 
 /** A refusal as the program reports it: its reason, detail and code. */
@@ -864,7 +872,7 @@ function defineProgram<C extends Context, T>(
 			await Promise.all(
 				wanted.map(async group => {
 					log.debug('loading {group}', { group: group.manifest.name });
-					return [group, await group.load()] as const;
+					return [group, await group.load(reader.words(argv))] as const;
 				}),
 			),
 		);
