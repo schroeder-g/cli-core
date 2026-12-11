@@ -4,7 +4,10 @@ import { stripVTControlCharacters } from 'node:util';
 import { Box, renderToString, Text } from 'ink';
 import type { ReactNode } from 'react';
 
+import { Hints } from '../atoms/Hints.tsx';
 import { Link } from '../atoms/Link.tsx';
+import { hintLine, hintWidth } from '../hints.ts';
+import type { Hint } from '../hints.ts';
 import { hyperlink } from '../hyperlink.ts';
 import { Columns } from '../molecules/Columns.tsx';
 import { Labeled } from '../molecules/Labeled.tsx';
@@ -22,6 +25,25 @@ const linesOf = (text: string): string[] =>
 describe('hyperlink', () => {
 	test('wraps the label in an OSC 8 link to the url', () => {
 		expect(hyperlink('docs', URL)).toBe(`${OPEN}docs${CLOSE}`);
+	});
+});
+
+describe('hintLine', () => {
+	const hints: readonly Hint[] = [
+		['↑↓ j k', 'move'],
+		['enter', 'runs'],
+		['q', 'quits'],
+	];
+
+	test('is the text Hints draws, and hintWidth the columns it takes', () => {
+		const line = '↑↓ j k move · enter runs · q quits';
+		expect(hintLine(hints)).toBe(line);
+		expect(
+			stripVTControlCharacters(
+				renderToString(<Hints hints={hints} />, { columns: 80 }),
+			),
+		).toBe(line);
+		expect(hintWidth(hints)).toBe(line.length);
 	});
 });
 

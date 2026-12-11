@@ -1,6 +1,6 @@
 import { Box, Text, useBoxMetrics, useInput, useWindowSize } from 'ink';
 import type { DOMElement, Key } from 'ink';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { widthOf } from '../core/text.ts';
@@ -12,6 +12,7 @@ import { SEPARATOR } from './glyphs.ts';
 import type { Hint } from './hints.ts';
 import { useHelp } from './hooks/useHelp.ts';
 import { useLeave } from './hooks/useLeave.ts';
+import { useLive } from './hooks/useLive.ts';
 import { useMouse } from './hooks/useMouse.ts';
 import { useStore } from './hooks/useStore.ts';
 import { LOG_RULES } from './log-rules.ts';
@@ -21,6 +22,7 @@ import { Painted } from './molecules/Painted.tsx';
 import { isInterrupt } from './ScreenFrame.tsx';
 import { highlight, paint } from './paint.ts';
 import type { Rule } from './paint.ts';
+import { pressesOf } from './presses.ts';
 
 /** The rows assumed when the terminal does not say. */
 const DEFAULT_ROWS = 24;
@@ -206,8 +208,12 @@ export function LogViewer({
 	const { names, hidden, pattern, regex, problem, visible } = snapshot;
 	const { rows } = useWindowSize();
 	/** The newest line shown while scrolled back; none while following. */
-	const [anchor, setAnchor] = useState<number | undefined>(undefined);
-	const [prompt, setPrompt] = useState<string | undefined>(undefined);
+	const [anchor, currentAnchor, setAnchor] = useLive<
+		number | undefined
+	>(undefined);
+	const [prompt, currentPrompt, setPrompt] = useLive<
+		string | undefined
+	>(undefined);
 	const help = useHelp();
 	const stream = useRef<DOMElement>(null);
 	const { height: measured, hasMeasured } = useBoxMetrics(stream);
@@ -218,45 +224,66 @@ export function LogViewer({
 		1,
 		hasMeasured ? measured : rows || DEFAULT_ROWS,
 	);
-	const fewest = Math.min(height, visible.length);
-	const end =
-		anchor === undefined
-			? visible.length
+
+	const fewestOf = (lines: readonly LogLine[]): number =>
+		Math.min(height, lines.length);
+
+	const endOf = (
+		lines: readonly LogLine[],
+		newest: number | undefined,
+	): number =>
+		newest === undefined
+			? lines.length
 			: Math.max(
-					fewest,
-					visible.findLastIndex(line => line.seq <= anchor) + 1,
+					fewestOf(lines),
+					lines.findLastIndex(line => line.seq <= newest) + 1,
 				);
 
+	const end = endOf(visible, anchor);
+
 	const scrollTo = (next: number): void => {
-		const at = Math.min(visible.length, Math.max(fewest, next));
-		setAnchor(at === visible.length ? undefined : visible[at - 1]?.seq);
+		const lines = logs.snapshot().visible;
+		const at = Math.min(lines.length, Math.max(fewestOf(lines), next));
+		setAnchor(at === lines.length ? undefined : lines[at - 1]?.seq);
 	};
 
-	const scroll = (by: number): void => scrollTo(end - by);
+	const scroll = (by: number): void =>
+		scrollTo(endOf(logs.snapshot().visible, currentAnchor()) - by);
 
-	useInput((input, key) => {
-		if (isInterrupt(input, key)) return;
-		if (prompt !== undefined) {
-			const next = typed(prompt, input, key);
-			if (next === APPLY) logs.setPattern(prompt);
+	/** Acts on one key; true once it went back. */
+	const press = (input: string, key: Key): boolean => {
+		const typing = currentPrompt();
+		if (typing !== undefined) {
+			const next = typed(typing, input, key);
+			if (next === APPLY) logs.setPattern(typing);
 			setPrompt(typeof next === 'string' ? next : undefined);
-			return;
+			return false;
 		}
-		if (help.answer(input, key)) return;
-		if (key.escape || input === 'q' || input === backKey) onBack();
-		else if (key.upArrow || input === 'k') scroll(1);
+		if (help.answer(input, key)) return false;
+		if (key.escape || input === 'q' || input === backKey) {
+			onBack();
+			return true;
+		}
+		if (key.upArrow || input === 'k') scroll(1);
 		else if (key.downArrow || input === 'j') scroll(-1);
 		else if (key.pageUp) scroll(height);
 		else if (key.pageDown) scroll(-height);
 		else if (input === 'G') setAnchor(undefined);
-		else if (input === 'g') scrollTo(fewest);
+		else if (input === 'g') scrollTo(0);
 		else if (input === 'a') logs.showAll();
 		else if (input === 'c') logs.setPattern('');
-		else if (input === '/') setPrompt(pattern);
+		else if (input === '/') setPrompt(logs.snapshot().pattern);
 		else if (/^[1-9]$/.test(input)) {
-			const name = names[Number(input) - 1];
+			const name = logs.snapshot().names[Number(input) - 1];
 			if (name !== undefined) logs.toggle(name);
 		}
+		return false;
+	};
+
+	useInput((input, key) => {
+		if (isInterrupt(input, key)) return;
+		for (const [one, alone] of pressesOf(input, key))
+			if (press(one, alone)) return;
 	});
 	useMouse({
 		onClick: ({ x, y }) => {
