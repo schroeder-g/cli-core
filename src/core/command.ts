@@ -161,6 +161,11 @@ export interface GroupSpec<C extends Context> {
 	readonly footer?: string;
 	readonly commands: GroupMembers<C>;
 	readonly screen?: Screen<C>;
+	/**
+	 * Other words that name the group: each parses and runs as its name
+	 * does, and neither completion nor help shows it.
+	 */
+	readonly aliases?: readonly string[];
 }
 
 /** The command builders over one program's context. */

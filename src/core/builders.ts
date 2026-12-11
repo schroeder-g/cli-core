@@ -1,10 +1,15 @@
 import { object, or } from '@optique/core/constructs';
 import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
-import type { Mode, Parser } from '@optique/core/parser';
+import type {
+	Mode,
+	Parser,
+	ParserContext,
+	Suggestion,
+} from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
 
-import { doc, nameOf, prose } from './command.ts';
+import { doc, prose } from './command.ts';
 import type {
 	BareLeafSpec,
 	Command,
@@ -50,6 +55,25 @@ const notBuilt = (): never => {
 	throw new Refusal('not built yet');
 };
 
+/**
+ * `value` copied by its property descriptors: a spread drops what
+ * Optique keeps on its parsers and their doc fragments as
+ * non-enumerable properties.
+ */
+export const copyOf = <V extends object>(value: V): V =>
+	Object.create(
+		Object.getPrototypeOf(value),
+		Object.getOwnPropertyDescriptors(value),
+	);
+
+/** Every word that names `parser`: its name, then its aliases. */
+const namesOf = (parser: CommandParser<never>): readonly string[] => {
+	const [term] = parser.usage;
+	return term?.type === 'command'
+		? [term.name, ...(term.aliases ?? [])]
+		: [];
+};
+
 /** Whether `parser` is a group, which the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);
 
@@ -67,8 +91,9 @@ export const membersOf = <C extends Context>(
 		| undefined;
 
 /**
- * The command `path` names among `commands`, at any depth; none when
- * the path is empty, a word names nothing, or it runs on past a leaf.
+ * The command `path` names among `commands`, at any depth, by a name
+ * or an alias; none when the path is empty, a word names nothing, or
+ * it runs on past a leaf.
  */
 export function commandAt<C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -77,7 +102,7 @@ export function commandAt<C extends Context>(
 	let members: readonly CommandParser<C>[] | undefined = commands;
 	let found: CommandParser<C> | undefined;
 	for (const name of path) {
-		found = members?.find(parser => nameOf(parser) === name);
+		found = members?.find(parser => namesOf(parser).includes(name));
 		if (found === undefined) return undefined;
 		members = membersOf(found);
 	}
@@ -108,6 +133,49 @@ export function screenAt<C extends Context>(
 	return found === undefined
 		? undefined
 		: (GROUPS.get(found)?.screen as Screen<C> | undefined);
+}
+
+/**
+ * `parser`, its `aliases` never suggested. Optique suggests a command's
+ * aliases beside its name, and keeps the key that would hide them
+ * private. A command's state is an array once its name is read, so
+ * only the words that name it are held back.
+ */
+function unoffering<C extends Context>(
+	parser: CommandParser<C>,
+	aliases: readonly string[],
+): CommandParser<C> {
+	const offered = (
+		context: ParserContext<unknown>,
+		suggestion: Suggestion,
+	): boolean =>
+		Array.isArray(context.state)
+		|| suggestion.kind !== 'literal'
+		|| !aliases.includes(suggestion.text);
+
+	const inner = parser.suggest.bind(parser) as (
+		context: ParserContext<unknown>,
+		prefix: string,
+	) => Iterable<Suggestion> | AsyncIterable<Suggestion>;
+	const suggest =
+		parser.mode === 'async'
+			? async function* (
+					context: ParserContext<unknown>,
+					prefix: string,
+				) {
+					for await (const suggestion of inner(context, prefix))
+						if (offered(context, suggestion)) yield suggestion;
+				}
+			: function* (context: ParserContext<unknown>, prefix: string) {
+					for (const suggestion of inner(
+						context,
+						prefix,
+					) as Iterable<Suggestion>)
+						if (offered(context, suggestion)) yield suggestion;
+				};
+	return Object.defineProperty(copyOf(parser), 'suggest', {
+		value: suggest,
+	});
 }
 
 /**
@@ -149,17 +217,22 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		footer,
 		commands,
 		screen,
+		aliases = [],
 	}: GroupSpec<C>): CommandParser<C> => {
 		const [first, second, ...rest] = commands;
-		const built = command(
+		const [alias, ...more] = aliases;
+		const parsed = command(
 			name,
 			section(COMMANDS_SECTION, or(first, second, ...rest)),
 			{
 				description: doc(description),
 				footer: prose(footer) ?? NO_FOOTER,
 				usageLine: synopsis,
+				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},
 		);
+		const built =
+			alias === undefined ? parsed : unoffering(parsed, aliases);
 		GROUPS.set(built, { commands, screen });
 		return built;
 	};

@@ -53,7 +53,7 @@ import {
 	VERBOSE_SHORT,
 } from './argv.ts';
 import type { ArgvReader } from './argv.ts';
-import { builders, isGroup, screenAt } from './builders.ts';
+import { builders, copyOf, isGroup, screenAt } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
 	Action,
@@ -478,17 +478,6 @@ const parseError = (lines: readonly string[]): string =>
 	stripVTControlCharacters(lines.join('\n'))
 		.trim()
 		.replace(ERROR_LABEL, '');
-
-/**
- * `value` copied by its property descriptors: a spread drops what
- * Optique keeps on its parsers and their doc fragments as
- * non-enumerable properties.
- */
-const copyOf = <V extends object>(value: V): V =>
-	Object.create(
-		Object.getPrototypeOf(value),
-		Object.getOwnPropertyDescriptors(value),
-	);
 
 /**
  * `program`, each command's help page closed by `closing` after that

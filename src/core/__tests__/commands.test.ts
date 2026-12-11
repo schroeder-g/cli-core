@@ -2,9 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { argument, object, string } from '../../args/index.ts';
+import {
+	argument,
+	nameListAsync,
+	object,
+	option,
+	string,
+} from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
-import { commands } from '../../index.ts';
+import { commandAt, commands } from '../../index.ts';
 import type { Context } from '../../index.ts';
 import {
 	hermetic,
@@ -515,5 +521,117 @@ describe("a program's exit codes", () => {
 			expect(page).toEndWith('\n\nExit codes: 0 done; 3 denied.\n');
 			expect(page).not.toContain('interrupted');
 		}
+	});
+});
+
+describe("a group's aliases", () => {
+	const said = group({
+		name: 'say',
+		description: 'Say things.',
+		aliases: ['s', 'speak'],
+		commands: [wave, greet],
+		screen: ctx => {
+			ctx.stdout.write('the say screen\n');
+			return 0;
+		},
+	});
+
+	const aliased = program({
+		name: 'al',
+		commands: [said, open],
+		session: () => ({
+			context: base => ({ ...base, root: tmpdir(), greeting: 'hello' }),
+		}),
+	});
+
+	const runAliased = (argv: readonly string[]) =>
+		runCaptured(aliased.run, argv, { load: hermetic(config) });
+
+	test('each parses and runs as the group does', async () => {
+		for (const alias of ['s', 'speak'])
+			expect(await runAliased([alias, 'wave'])).toMatchObject({
+				code: 0,
+				stdout: 'o/\n',
+			});
+		expect(commandAt([said, open], ['speak', 'wave'])).toBe(wave);
+	});
+
+	test('each opens the group alone as the group does: its screen on a terminal, its help off one', async () => {
+		const stdout = screen();
+		const code = await aliased.run(['s'], {
+			load: hermetic(config),
+			stdin: terminal(),
+			stdout,
+			stderr: screen(),
+		});
+		expect({ code, stdout: stdout.text() }).toEqual({
+			code: 0,
+			stdout: 'the say screen\n',
+		});
+		const listed = await runAliased(['s']);
+		expect(listed.code).toBe(2);
+		expect(listed.stderr).toBe(
+			(await runAliased(['help', 'say'])).stdout,
+		);
+	});
+
+	test('none is offered by completion, at any prefix', async () => {
+		for (const word of ['', 's', 'sp']) {
+			const { stdout } = await runAliased(['completion', 'zsh', word]);
+			expect(stdout).not.toMatch(/^(s|speak)\b(?!ay)/m);
+		}
+		const root = await runAliased(['completion', 'zsh', '']);
+		expect(root.stdout).toMatch(/^say\b/m);
+		const leaves = await runAliased(['completion', 'zsh', 's', '']);
+		expect(leaves.stdout).toMatch(/^wave\b/m);
+	});
+
+	test('none is offered by completion where the group parses asynchronously', async () => {
+		const named = group({
+			name: 'named',
+			description: 'Names.',
+			aliases: ['n'],
+			commands: [
+				leaf({
+					name: 'pick',
+					description: 'Pick names.',
+					args: object({
+						names: option(
+							'--names',
+							nameListAsync(() => ['ada']),
+						),
+					}),
+					plan: () => ({ steps: [] }),
+				}),
+				wave,
+			],
+		});
+		expect(named.mode).toBe('async');
+		const asynchronous = program({
+			name: 'as',
+			commands: [named, open],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+
+		const complete = (words: readonly string[]) =>
+			runCaptured(asynchronous.run, ['completion', 'zsh', ...words], {
+				load: hermetic(config),
+			});
+
+		const root = await complete(['']);
+		expect(root.stdout).toMatch(/^named\b/m);
+		expect(root.stdout).not.toMatch(/^n\b/m);
+		expect((await complete(['n', ''])).stdout).toMatch(/^pick\b/m);
+		expect(
+			(await complete(['n', 'pick', '--names', ''])).stdout,
+		).toMatch(/^ada\b/m);
+	});
+
+	test('none is listed by help as a command of its own', async () => {
+		const { stdout } = await runAliased(['--help']);
+		expect(stdout).toMatch(/\n  say\s+Say things\./);
+		expect(stdout).not.toMatch(/\n  (s|speak)\s/);
 	});
 });
