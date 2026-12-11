@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Failure } from '../../core/errors.ts';
@@ -116,11 +124,25 @@ describe('capture under a timeout', () => {
 		expect(result).toMatchObject({ code: 137, timedOut: true });
 	});
 
+	let dir = '';
+
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'cli-core-capture-'));
+	});
+
+	afterEach(() => {
+		try {
+			process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')));
+		} catch {}
+		rmSync(dir, { recursive: true, force: true });
+	});
+
 	test('answers once the program has gone, though what it started still holds its output', async () => {
 		const started = performance.now();
-		const result = await capture(['sh', '-c', 'sleep 5; true'], {
-			timeoutMs: 200,
-		});
+		const result = await capture(
+			['sh', '-c', 'sleep 5 & echo $! > "$0"; wait', join(dir, 'pid')],
+			{ timeoutMs: 200 },
+		);
 		expect(result.timedOut).toBe(true);
 		expect(performance.now() - started).toBeLessThan(TIMEOUT_BOUND_MS);
 	});
