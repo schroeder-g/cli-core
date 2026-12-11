@@ -4,18 +4,23 @@ import type { Mode, Parser } from '@optique/core/parser';
 
 import type { Plan } from './plan.ts';
 import type { Streams } from './streams.ts';
+import type { Environment } from './xdg.ts';
 
 /** What cli-core awaits: the value, or a promise of it. */
 export type Awaitable<T> = T | Promise<T>;
 
 /**
- * What every planner and action gets: the run's root, its streams,
- * injected or the process's, and whether it is a dry run. A program
- * extends it with what its own commands read.
+ * What every planner and action gets: the run's root, its streams and
+ * its environment, injected or the process's, and whether it is a dry
+ * run. A program extends it with what its own commands read.
  */
 export interface Context extends Streams {
 	/** What a step's relative `cwd` resolves against. */
 	readonly root: string;
+	/** The directory the root was located from. */
+	readonly cwd: string;
+	/** The variables the run reads, its config's among them. */
+	readonly env: Environment;
 	readonly dryRun: boolean;
 	/**
 	 * Writes the question to stderr and reads one line from stdin;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { argument, object, string } from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
@@ -282,6 +283,46 @@ describe('a program built from its commands', () => {
 		expect(await onTerminal(['say', 'wave'])).toMatchObject({
 			code: 0,
 			stdout: 'o/\n',
+		});
+	});
+});
+
+describe("a run's environment", () => {
+	const shown = program({
+		name: 'en',
+		commands: [
+			leaf({
+				name: 'show',
+				description: 'Show the run.',
+				plan: () => ({
+					describe: () => [],
+					run: ctx => {
+						ctx.stdout.write(
+							`${ctx.greeting} ${ctx.env.GREET_WHO} ${ctx.cwd}\n`,
+						);
+						return 0;
+					},
+				}),
+			}),
+			wave,
+		],
+		session: run => ({
+			context: base => ({ ...base, greeting: run.config().greeting }),
+		}),
+	});
+
+	test("reads the config's variables from the env it was given, and hands it and the cwd to the context", async () => {
+		const ran = await runCaptured(shown.run, ['show'], {
+			env: {
+				HOME: join(tmpdir(), 'cli-env-no-home'),
+				GREET_GREETING: 'hi',
+				GREET_WHO: 'ada',
+			},
+			cwd: '/somewhere',
+		});
+		expect(ran).toMatchObject({
+			code: 0,
+			stdout: 'hi ada /somewhere\n',
 		});
 	});
 });

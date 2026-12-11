@@ -68,6 +68,7 @@ import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
+import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
 const PARAGRAPH_BREAK = '\n\n';
@@ -147,6 +148,11 @@ export interface RunProgramOptions<
 	readonly session?: SessionFactory<C, T>;
 	/** The directory the root is located from, the process's by default. */
 	readonly cwd?: string;
+	/**
+	 * The variables the run reads, the config's among them, the
+	 * process's by default.
+	 */
+	readonly env?: Environment;
 	/** The root, when the caller located it already, over the spec's. */
 	readonly root?: string;
 }
@@ -327,13 +333,16 @@ async function runWith<C extends Context, T>(
 	const writeOut = lineWriter(stdout);
 	const writeErr = lineWriter(stderr);
 	const prompts = lineReader(stdin, stderr);
+	const env = opts.env ?? process.env;
+	const cwd = opts.cwd ?? process.cwd();
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
 
 	const loadConfig = (parsed: unknown): LoadedConfig<T> => {
-		const loaded = (opts.load ?? config.load)(configPath(parsed));
+		const path = configPath(parsed);
+		const loaded = opts.load?.(path) ?? config.load(path, env);
 		current = loaded.value;
 		return loaded;
 	};
@@ -347,9 +356,7 @@ async function runWith<C extends Context, T>(
 	const root =
 		reentered?.root
 		?? (() => {
-			located ??= (spec.root ?? (cwd => cwd))(
-				opts.cwd ?? process.cwd(),
-			);
+			located ??= (spec.root ?? (from => from))(cwd);
 			return located;
 		});
 
@@ -384,6 +391,8 @@ async function runWith<C extends Context, T>(
 	const contextOf = (dryRun: boolean): C =>
 		session.context({
 			root: root(),
+			cwd,
+			env,
 			dryRun,
 			stdin,
 			stdout,
