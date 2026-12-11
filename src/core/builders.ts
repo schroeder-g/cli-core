@@ -1,9 +1,10 @@
 import { object, or } from '@optique/core/constructs';
+import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
 import type { Mode, Parser } from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
 
-import { doc, nameOf } from './command.ts';
+import { doc, nameOf, prose } from './command.ts';
 import type {
 	BareLeafSpec,
 	Command,
@@ -25,6 +26,10 @@ import {
 } from './synopsis.ts';
 
 const NO_ARGS = object({});
+
+// Optique closes a command's page on the footer of the deepest command
+// that has one, so a leaf with none would close on its group's.
+const NO_FOOTER: Message = [];
 
 /** What group() knows of a group it built: its commands and its screen. */
 interface Built {
@@ -90,13 +95,17 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			map(section(FLAGS_SECTION, args), (value): Command<C> => ({
 				plan: ctx => plan(value, ctx),
 			})),
-			{ description: doc(spec.description) },
+			{
+				description: doc(spec.description),
+				footer: prose(spec.footer) ?? NO_FOOTER,
+			},
 		);
 	}
 
 	const group = ({
 		name,
 		description,
+		footer,
 		commands,
 		screen,
 	}: GroupSpec<C>): CommandParser<C> => {
@@ -106,6 +115,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			section(COMMANDS_SECTION, or(first, second, ...rest)),
 			{
 				description: doc(description),
+				footer: prose(footer) ?? NO_FOOTER,
 				usageLine: synopsis,
 			},
 		);

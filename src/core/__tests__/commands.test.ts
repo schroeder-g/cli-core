@@ -414,3 +414,55 @@ describe('the globals a program declares', () => {
 		);
 	});
 });
+
+describe("a command's own footer", () => {
+	const closed = program({
+		name: 'ft',
+		footer: 'The program closes every page.',
+		commands: [
+			group({
+				name: 'say',
+				description: 'Say things.',
+				footer: 'The group closes its own page.',
+				commands: [
+					leaf({
+						name: 'hush',
+						description: 'Hush.',
+						footer: 'The leaf closes its own page.',
+						plan: () => ({ steps: [] }),
+					}),
+					wave,
+				],
+			}),
+			greet,
+		],
+		session: () => ({
+			context: base => ({ ...base, greeting: 'hello' }),
+		}),
+	});
+
+	const help = async (argv: readonly string[]) =>
+		(await runCaptured(closed.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("closes that command's help page, above the program's footer", async () => {
+		expect(await help(['say', 'hush', '--help'])).toMatch(
+			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n/,
+		);
+		expect(await help(['help', 'say'])).toMatch(
+			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n/,
+		);
+	});
+
+	test("is no other command's", async () => {
+		for (const argv of [
+			['--help'],
+			['say', 'wave', '--help'],
+			['greet', '--help'],
+		]) {
+			const page = await help(argv);
+			expect(page).toContain('The program closes every page.');
+			expect(page).not.toContain('closes its own page');
+		}
+	});
+});

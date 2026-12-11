@@ -52,7 +52,7 @@ import {
 } from './argv.ts';
 import type { ArgvReader } from './argv.ts';
 import { builders, isGroup, screenAt } from './builders.ts';
-import { doc, isAction, nameOf } from './command.ts';
+import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
 	Awaitable,
 	Command,
@@ -268,9 +268,6 @@ const isLazy = <C extends Context>(
 	member: CommandParser<C> | LazyGroup<C>,
 ): member is LazyGroup<C> => 'manifest' in member;
 
-const prose = (text: string | undefined): Message | undefined =>
-	text === undefined ? undefined : doc(text);
-
 // The first pass hands the context what it parsed, or a partial value
 // when it stopped short; only `--config` is read from it.
 const configPath = (parsed: unknown): string | undefined => {
@@ -355,6 +352,42 @@ const screenOf = <C extends Context>(
 	&& !read.wantsHelp(argv)
 		? screenAt(commands, path)
 		: undefined;
+
+/** `own`, a command's footer, then `closing`, a paragraph apart. */
+const footerOf = (
+	own: Message | undefined,
+	closing: Message,
+): Message =>
+	own === undefined || own.length === 0
+		? closing
+		: [...own, ...doc(PARAGRAPH_BREAK), ...closing];
+
+/**
+ * `program`, each command's help page closed by `closing` after that
+ * command's own footer. Optique's footer option, which closes the root
+ * page, would replace a command's footer rather than follow it.
+ */
+function closedBy<C extends Context>(
+	program: Program<C>,
+	closing: Message | undefined,
+): Program<C> {
+	if (closing === undefined) return program;
+	// A copy by descriptors: a spread drops what Optique keeps on its
+	// parsers as non-enumerable properties.
+	const closed: Program<C> = Object.create(
+		Object.getPrototypeOf(program),
+		Object.getOwnPropertyDescriptors(program),
+	);
+	return Object.defineProperty(closed, 'getDocFragments', {
+		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
+			const fragments = program.getDocFragments(...args);
+			return {
+				...fragments,
+				footer: footerOf(fragments.footer, closing),
+			};
+		},
+	});
+}
 
 /**
  * What every parse of `spec`'s argv shares: the program's prose, its
@@ -572,7 +605,7 @@ async function runWith<C extends Context, T>(
 			?? (opts.program === undefined
 				? await load(argv, onTerminal)
 				: { program: opts.program, commands });
-		const { program } = loaded;
+		const program = closedBy(loaded.program, prose(spec.footer));
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage));
 		if (read.bare(argv))
