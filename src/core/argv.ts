@@ -20,6 +20,12 @@ export const COMPLETION = 'completion';
 
 export const HELP = 'help';
 
+/**
+ * The words cli-core takes at the root for commands of its own, which
+ * no command of a program's may take.
+ */
+export const RESERVED_WORDS = [HELP, COMPLETION] as const;
+
 const VERBOSE_LEVELS: readonly LogLevel[] = [
 	BASE_LEVEL,
 	'debug',
@@ -34,11 +40,27 @@ const isQuiet = (token: string): boolean =>
 const isVerbose = (token: string): boolean =>
 	token === VERBOSE_LONG || /^-v+$/.test(token);
 
-const isGlobal = (token: string): boolean =>
+const isHelp = (token: string): boolean =>
+	(HELP_FLAGS as readonly string[]).includes(token);
+
+const isConfig = (token: string): boolean =>
+	token === CONFIG_OPTION || token.startsWith(`${CONFIG_OPTION}=`);
+
+/**
+ * Whether `token` is an option the root takes under every command: a
+ * global, `--config` in either form, or a help flag.
+ */
+export const isGlobal = (token: string): boolean =>
 	token === DRY_RUN_OPTION
-	|| token === CONFIG_OPTION
+	|| isConfig(token)
 	|| isQuiet(token)
-	|| isVerbose(token);
+	|| isVerbose(token)
+	|| isHelp(token);
+
+// A help flag asks for the help page, so an argv carrying one is never
+// bare nor plain.
+const runsAsGiven = (token: string): boolean =>
+	isGlobal(token) && !isHelp(token);
 
 /** The tokens before `--`, the only ones the reader reads. */
 const beforeTerminator = (
@@ -105,9 +127,9 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 			argv.filter(
 				(token, i) => isOption(token) || valued.has(argv[i - 1] ?? ''),
 			),
-		bare: argv => words(argv).length === 0 && argv.every(isGlobal),
+		bare: argv => words(argv).length === 0 && argv.every(runsAsGiven),
 		plainWords: argv =>
-			argv.every(token => !isOption(token) || isGlobal(token))
+			argv.every(token => !isOption(token) || runsAsGiven(token))
 				? words(argv)
 				: [],
 		// Help shows static defaults and reads no source; and under Optique

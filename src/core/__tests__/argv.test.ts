@@ -2,12 +2,15 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	configFromArgv,
+	isGlobal,
 	levelFromArgv,
+	RESERVED_WORDS,
 	valuedOptions,
 } from '../argv.ts';
-import { fixture } from './fixture.ts';
+import { fixture, run } from './fixture.ts';
 
-const { words, optionTokens, plainWords, wantsHelp } = fixture.reader;
+const { words, optionTokens, bare, plainWords, wantsHelp } =
+	fixture.reader;
 
 const needsLazy = (argv: readonly string[], tty?: boolean) =>
 	fixture.needs(argv, 'infra', tty);
@@ -107,6 +110,52 @@ describe('wantsHelp', () => {
 			wantsHelp(['infra', 'up', '-e', 'staging', '--', '-h']),
 		).toBe(false);
 		expect(wantsHelp(['dev', 'start'])).toBe(false);
+	});
+});
+
+describe('isGlobal', () => {
+	test('every option the root takes, in either form, help among them', () => {
+		for (const token of [
+			'--dry-run',
+			'--config',
+			'--config=fx.toml',
+			'-q',
+			'--quiet',
+			'-v',
+			'-vvv',
+			'--verbose',
+			'-h',
+			'--help',
+		])
+			expect(isGlobal(token)).toBe(true);
+		for (const token of [
+			'--fresh',
+			'-s',
+			'--configs',
+			'dev',
+			'--',
+			'-',
+		])
+			expect(isGlobal(token)).toBe(false);
+	});
+
+	test('the globals alone, or with the command words, past --config=FILE', () => {
+		expect(bare(['--config=fx.toml', '-q'])).toBe(true);
+		expect(plainWords(['--config=fx.toml', 'dev'])).toEqual(['dev']);
+	});
+
+	test('a help flag still asks for help, never for the builder or a screen', () => {
+		expect(bare(['--help'])).toBe(false);
+		expect(plainWords(['dev', '-h'])).toEqual([]);
+	});
+});
+
+describe('RESERVED_WORDS', () => {
+	test("each is a command the root lists beside the program's", async () => {
+		const { stdout } = await run(['--help']);
+		const listed = stdout.split('\nCommands:\n')[1]?.split('\n\n')[0];
+		for (const word of RESERVED_WORDS)
+			expect(listed).toMatch(new RegExp(`^  ${word} `, 'm'));
 	});
 });
 
