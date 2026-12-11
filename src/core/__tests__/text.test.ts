@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { escapeHidden, visibleText } from '../text.ts';
+import {
+	escapeHidden,
+	padColumns,
+	sizeRows,
+	visibleText,
+	widthOf,
+} from '../text.ts';
 
 const HIDDEN = [
 	0x80, 0x9b, 0x9f, 0xad, 0x34f, 0x61c, 0x115f, 0x180e, 0x200b, 0x200e,
@@ -93,5 +99,42 @@ describe('escapeHidden', () => {
 				['\t'],
 			),
 		).toBe('a<155>\tb\u26a0\ufe0f<8203>');
+	});
+});
+
+describe('widthOf', () => {
+	test.each([
+		['ASCII', 'abc', 3],
+		['CJK, two columns a character', '日本語', 6],
+		[
+			'an emoji sequence, two columns',
+			'\u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}',
+			2,
+		],
+		['a combining mark, no column', 'e\u{301}', 1],
+	])('counts %s in terminal columns', (_, text, width) => {
+		expect(widthOf([text, ''], each => each)).toBe(width);
+	});
+});
+
+describe('padColumns', () => {
+	test('pads to a width in terminal columns, a wider text as it is', () => {
+		expect(padColumns('日本', 6)).toBe('日本  ');
+		expect(padColumns('e\u{301}', 3)).toBe('e\u{301}  ');
+		expect(padColumns('日本語', 4)).toBe('日本語');
+	});
+});
+
+describe('sizeRows', () => {
+	test('lines the sizes up in one column under wide names', () => {
+		const rows = sizeRows([
+			{ name: '日本', bytes: 10, rest: 'a' },
+			{ name: 'abcde', bytes: 2048, rest: 'b' },
+		]);
+		expect(rows).toEqual([
+			'日本        10 B  a',
+			'abcde     2.0 kB  b',
+		]);
+		expect(rows.map(row => Bun.stringWidth(row))).toEqual([19, 19]);
 	});
 });

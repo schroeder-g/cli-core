@@ -75,12 +75,26 @@ export function escapeHidden(
 export const isPlaceholder = (word: string): boolean =>
 	/^<[^<>]+>$/.test(word);
 
-/** The widest of `items` by `text`; 0 for none. */
+/**
+ * The widest of `items` by `text`, in the columns a terminal draws it
+ * in: a CJK character or an emoji takes two, a combining mark none;
+ * 0 for none.
+ */
 export const widthOf = <T>(
 	items: readonly T[],
 	text: (item: T) => string,
 ): number =>
-	items.reduce((width, item) => Math.max(width, text(item).length), 0);
+	items.reduce(
+		(width, item) => Math.max(width, Bun.stringWidth(text(item))),
+		0,
+	);
+
+/**
+ * `text` padded with spaces to `width` terminal columns, as `widthOf`
+ * counts them; a wider text as it is.
+ */
+export const padColumns = (text: string, width: number): string =>
+	text + ' '.repeat(Math.max(0, width - Bun.stringWidth(text)));
 
 /** The first line of `text`, trimmed: one line of a report. */
 export const firstLine = (text: string): string =>
@@ -136,6 +150,6 @@ export const sizeRows = (
 	const width = widthOf(rows, ({ name }) => name);
 	return rows.map(
 		({ name, bytes, rest }) =>
-			`${name.padEnd(width)}  ${formatBytes(bytes).padStart(SIZE_WIDTH)}  ${rest}`,
+			`${padColumns(name, width)}  ${formatBytes(bytes).padStart(SIZE_WIDTH)}  ${rest}`,
 	);
 };

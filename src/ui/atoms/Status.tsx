@@ -1,6 +1,7 @@
 import { Text } from 'ink';
 import type { ReactNode } from 'react';
 
+import { padColumns } from '../../core/text.ts';
 import { LOOKS } from '../glyphs.ts';
 import type { Tone } from '../glyphs.ts';
 
@@ -15,5 +16,7 @@ export function Status({
 	readonly width?: number;
 }): ReactNode {
 	const { glyph, color } = LOOKS[tone];
-	return <Text color={color}>{`${glyph} ${label.padEnd(width)}`}</Text>;
+	return (
+		<Text color={color}>{`${glyph} ${padColumns(label, width)}`}</Text>
+	);
 }

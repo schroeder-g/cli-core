@@ -2,7 +2,7 @@ import { chunk } from 'es-toolkit/array';
 import { Text } from 'ink';
 import type { ReactNode } from 'react';
 
-import { widthOf } from '../../core/text.ts';
+import { padColumns, widthOf } from '../../core/text.ts';
 
 /**
  * Names in as many columns as `width` holds, read across, `gap` columns
@@ -28,7 +28,7 @@ export function Columns({
 				<Text key={row.join()}>
 					{row
 						.map((name, at) =>
-							at === row.length - 1 ? name : name.padEnd(cell),
+							at === row.length - 1 ? name : padColumns(name, cell),
 						)
 						.join('')}
 				</Text>
