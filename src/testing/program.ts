@@ -12,7 +12,7 @@ import type {
 } from '../core/config.ts';
 import { withGlobals } from '../core/program.ts';
 import type { Program } from '../core/program.ts';
-import { capture, stdin } from './streams.ts';
+import { capture, screen, stdin, terminal } from './streams.ts';
 
 // A home no file is ever written under, so a hermetic load finds no
 // default config file.
@@ -46,22 +46,61 @@ export function fixtureTree<C extends Context>(
 	);
 }
 
-/** One run off a terminal, its streams captured, over `opts`. */
-export async function runCaptured<O extends object>(
+/** How a captured run's streams present themselves. */
+export interface CapturedRunOptions {
+	/**
+	 * Whether stdin, stdout and stderr all claim a terminal, as none does
+	 * unless set.
+	 */
+	readonly tty?: boolean;
+}
+
+/** A captured run under way: its streams as written so far, and its end. */
+export interface StartedRun {
+	readonly stdout: () => string;
+	readonly stderr: () => string;
+	readonly done: Promise<Run>;
+}
+
+/**
+ * One run, its streams captured, over `opts`, read while it runs: for
+ * a leaf that runs until a signal ends it.
+ */
+export function startCaptured<O extends object>(
 	run: (argv: readonly string[], opts?: O) => Promise<number>,
 	argv: readonly string[],
 	opts: NoInfer<O>,
-): Promise<Run> {
-	const stdout = capture();
-	const stderr = capture();
-	const code = await run(argv, {
-		stdin: stdin({ tty: false }),
+	{ tty = false }: CapturedRunOptions = {},
+): StartedRun {
+	const stdout = tty ? screen() : capture();
+	const stderr = tty ? screen() : capture();
+	const done = run(argv, {
+		stdin: tty ? terminal() : stdin({ tty: false }),
 		stdout,
 		stderr,
 		...opts,
-	});
-	return { code, stdout: stdout.text(), stderr: stderr.text() };
+	}).then(code => ({
+		code,
+		stdout: stdout.text(),
+		stderr: stderr.text(),
+	}));
+	return {
+		stdout: () => stdout.text(),
+		stderr: () => stderr.text(),
+		done,
+	};
 }
+
+/**
+ * One run, off a terminal unless `tty` is set, its streams captured,
+ * over `opts`.
+ */
+export const runCaptured = <O extends object>(
+	run: (argv: readonly string[], opts?: O) => Promise<number>,
+	argv: readonly string[],
+	opts: NoInfer<O>,
+	capturing?: CapturedRunOptions,
+): Promise<Run> => startCaptured(run, argv, opts, capturing).done;
 
 /**
  * The lines a plan print gives one step, from its `$ command` line to
