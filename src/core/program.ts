@@ -85,7 +85,7 @@ const USAGE_LABEL = 'Usage:';
 type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
 
 /** The leaf that opens the builder, unless the program names another. */
-const BUILDER = 'i';
+export const BUILDER = 'i';
 
 const JSON_OPTION = '--json';
 
