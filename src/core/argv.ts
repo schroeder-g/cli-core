@@ -144,15 +144,20 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 }
 
 /**
- * The file `--config` names, read lexically, for a run that skips the
- * parse.
+ * The file `--config FILE` or `--config=FILE` names, read lexically,
+ * for a run that skips the parse; the first one written, where the
+ * parse would refuse a second.
  */
 export const configFromArgv = (
 	argv: readonly string[],
 ): string | undefined => {
 	const tokens = beforeTerminator(argv);
-	const at = tokens.indexOf(CONFIG_OPTION);
-	return at === -1 ? undefined : tokens[at + 1];
+	const at = tokens.findIndex(isConfig);
+	const token = tokens[at];
+	if (token === undefined) return undefined;
+	return token === CONFIG_OPTION
+		? tokens[at + 1]
+		: token.slice(CONFIG_OPTION.length + 1);
 };
 
 /**

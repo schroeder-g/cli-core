@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { hermetic, terminal } from '../../testing/index.ts';
 import {
 	configFromArgv,
 	isGlobal,
@@ -7,10 +8,22 @@ import {
 	RESERVED_WORDS,
 	valuedOptions,
 } from '../argv.ts';
-import { fixture, run } from './fixture.ts';
+import { config, fixture, run } from './fixture.ts';
 
 const { words, optionTokens, bare, plainWords, wantsHelp } =
 	fixture.reader;
+
+/** A loader that records each path it is asked for and reads none. */
+const recording = () => {
+	const asked: (string | undefined)[] = [];
+	return {
+		asked,
+		load: (path: string | undefined) => {
+			asked.push(path);
+			return hermetic(config)(undefined);
+		},
+	};
+};
 
 const needsLazy = (argv: readonly string[], tty?: boolean) =>
 	fixture.needs(argv, 'infra', tty);
@@ -181,5 +194,23 @@ describe('configFromArgv', () => {
 		expect(
 			configFromArgv(['dev', '--', '--config', 'x']),
 		).toBeUndefined();
+	});
+
+	test('reads --config=FILE too, the first one written winning', () => {
+		expect(configFromArgv(['--config=fx.toml', 'dev'])).toBe('fx.toml');
+		expect(configFromArgv(['--config=a', '--config', 'b'])).toBe('a');
+		expect(configFromArgv(['--config', 'a', '--config=b'])).toBe('a');
+		expect(configFromArgv(['--config='])).toBe('');
+		expect(configFromArgv(['dev', '--', '--config=x'])).toBeUndefined();
+	});
+
+	test("a group's screen loads the file --config=FILE names", async () => {
+		const loader = recording();
+		const opened = await run(['--config=fx.toml', 'dev'], {
+			stdin: terminal(),
+			load: loader.load,
+		});
+		expect(opened.stdout).toBe('the dev screen\n');
+		expect(loader.asked).toEqual(['fx.toml']);
 	});
 });
