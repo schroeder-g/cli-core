@@ -20,7 +20,7 @@ import { drive, matching, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
 import type { LogViewerProps } from '../LogViewer.tsx';
 import { logViewer, presentView } from '../screen.ts';
-import type { Exit } from '../screen.ts';
+import type { Exit, Presentation } from '../screen.ts';
 
 const ENTER = '\r';
 
@@ -100,6 +100,7 @@ const view = (
 	steps: readonly Step[],
 	rows = 24,
 	props: Partial<LogViewerProps> = {},
+	presentation: Presentation = {},
 ) =>
 	drive(
 		open((input, out) => {
@@ -116,6 +117,7 @@ const view = (
 					...props,
 				}),
 				from: 'the list',
+				presentation,
 			});
 		}),
 		steps,
@@ -200,6 +202,32 @@ describe('LogViewer', () => {
 			),
 		]);
 		expect(driven.result).toBe('back');
+	});
+
+	test('a click on a chip toggles its source, a wide name measured in the columns it takes', async () => {
+		const files = {
+			wide: join(dir, 'wide.log'),
+			web: join(dir, 'web.log'),
+		};
+		writeFileSync(files.wide, 'up\n');
+		writeFileSync(files.web, 'ready\n');
+		const logs = new LogFollower(() => [
+			{ name: '日本語', file: files.wide },
+			{ name: 'web', file: files.web },
+		]);
+		logs.read();
+		const driven = await view(
+			logs,
+			[
+				shown('showing 1-2 of 2', '\u001b[<0;7;3M\u001b[<0;7;3m'),
+				shown('1 filtered out', 'q'),
+			],
+			24,
+			{},
+			{ mouse: true },
+		);
+		expect(driven.result).toBe('back');
+		expect(logs.snapshot().hidden.has('日本語')).toBe(true);
 	});
 
 	test('opens and closes the key list on ? and q in one write, and the key after them toggles a source', async () => {

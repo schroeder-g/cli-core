@@ -74,9 +74,9 @@ function nameAt(
 ): string | undefined {
 	let from = 1;
 	for (const [at, name] of names.entries()) {
-		const to = from + chipOf(name, at).length;
+		const to = from + Bun.stringWidth(chipOf(name, at));
 		if (x >= from && x < to) return name;
-		from = to + SEPARATOR.length;
+		from = to + Bun.stringWidth(SEPARATOR);
 	}
 	return undefined;
 }
