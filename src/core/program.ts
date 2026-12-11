@@ -61,6 +61,7 @@ import {
 	copyOf,
 	isBuilt,
 	isGroup,
+	isTolerant,
 	membersOf,
 	screenAt,
 } from './builders.ts';
@@ -75,6 +76,7 @@ import type {
 	GroupManifest,
 	RunningProgram,
 	Screen,
+	Tolerated,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
 import { Failure, Refusal } from './errors.ts';
@@ -648,6 +650,72 @@ function runningOf<C extends Context>({
 	};
 }
 
+/** `attempt`, or `instead` with the message of the refusal it threw. */
+const pastRefusal = <V>(
+	attempt: () => V,
+	instead: (message: string) => V,
+): V => {
+	try {
+		return attempt();
+	} catch (error) {
+		if (!(error instanceof Refusal)) throw error;
+		return instead(error.message);
+	}
+};
+
+/**
+ * How a run goes on past a refusal once `applies`, as it does for a
+ * tolerant leaf, and what it went past: a config that refuses falls
+ * back to the variables over the defaults, or the defaults alone where
+ * they refuse too, and a root that refuses is the working directory.
+ */
+function tolerance<T>(
+	config: Config<T>,
+	env: Environment,
+	cwd: string,
+	applies: () => boolean,
+): {
+	readonly context: () => Pick<Context, 'tolerated'>;
+	readonly load: (attempt: () => LoadedConfig<T>) => LoadedConfig<T>;
+	readonly locate: (attempt: () => string) => string;
+} {
+	let tolerated: Tolerated = {};
+
+	const fallBack = (message: string): LoadedConfig<T> => {
+		const variables = pastRefusal<LoadedConfig<T> | undefined>(
+			() => config.loadVariables(env),
+			() => undefined,
+		);
+		tolerated = {
+			...tolerated,
+			config: {
+				message,
+				readInstead: variables === undefined ? 'defaults' : 'variables',
+			},
+		};
+		return (
+			variables ?? {
+				config: {},
+				meta: undefined,
+				value: config.defaults,
+			}
+		);
+	};
+
+	return {
+		context: () => (applies() ? { tolerated } : {}),
+		load: attempt =>
+			applies() ? pastRefusal(attempt, fallBack) : attempt(),
+		locate: attempt =>
+			applies()
+				? pastRefusal(attempt, message => {
+						tolerated = { ...tolerated, root: message };
+						return cwd;
+					})
+				: attempt(),
+	};
+}
+
 /**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
@@ -675,10 +743,15 @@ async function runWith<C extends Context, T>(
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
+	// Set once the argv is placed on a leaf that runs past a refusal.
+	let tolerant = false;
+	const past = tolerance(config, env, cwd, () => tolerant);
 
 	const loadConfig = (parsed: unknown): LoadedConfig<T> => {
 		const path = configPath(parsed);
-		const loaded = opts.load?.(path) ?? config.load(path, env);
+		const loaded = past.load(
+			() => opts.load?.(path) ?? config.load(path, env),
+		);
 		current = loaded.value;
 		return loaded;
 	};
@@ -692,7 +765,7 @@ async function runWith<C extends Context, T>(
 	const root =
 		reentered?.root
 		?? (() => {
-			located ??= (spec.root ?? (from => from))(cwd);
+			located ??= past.locate(() => (spec.root ?? (from => from))(cwd));
 			return located;
 		});
 
@@ -726,6 +799,7 @@ async function runWith<C extends Context, T>(
 			stdout,
 			stderr,
 			prompt: question => prompts.prompt(question),
+			...past.context(),
 		});
 
 	// The builder's argv runs with the globals it was given, through
@@ -848,6 +922,7 @@ async function runWith<C extends Context, T>(
 				: await opening(spec.screen, read);
 		}
 		const placed = await place(program, read.words(argv));
+		tolerant = isTolerant(commandAt(loaded.commands, placed.path));
 		const path = read.plainWords(argv);
 		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)

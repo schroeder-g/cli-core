@@ -33,10 +33,32 @@ export interface Context extends Streams {
 	 */
 	readonly yes: boolean;
 	/**
+	 * What the run of a tolerant leaf went on past; none for any other
+	 * run.
+	 */
+	readonly tolerated?: Tolerated;
+	/**
 	 * Writes the question to stderr and reads one line from stdin;
 	 * rejects with a `Refusal` when the input ends before an answer.
 	 */
 	prompt(question: string): Promise<string>;
+}
+
+/**
+ * The refusals a tolerant leaf's run went on past, by their messages:
+ * each is absent where nothing refused.
+ */
+export interface Tolerated {
+	/** The root's: the run's root is its working directory. */
+	readonly root?: string;
+	/**
+	 * The config file's: the run reads the variables over the defaults,
+	 * or the defaults alone where the variables refused too.
+	 */
+	readonly config?: {
+		readonly message: string;
+		readonly readInstead: 'variables' | 'defaults';
+	};
 }
 
 /**
@@ -118,6 +140,11 @@ export interface LeafSpec<
 	readonly footer?: string;
 	readonly args: Parser<M, T, unknown>;
 	readonly plan: Planner<T, C>;
+	/**
+	 * Runs past a root that cannot be found and a config file that
+	 * fails, reading what it went on past as `ctx.tolerated`.
+	 */
+	readonly tolerant?: true;
 }
 
 /** A leaf that takes no arguments and no options of its own. */

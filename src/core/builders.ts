@@ -50,6 +50,8 @@ const GROUPS = new WeakMap<object, Built>();
 // The leaves notBuilt plans, which Optique's parsers do not show.
 const UNBUILT = new WeakSet<object>();
 
+const TOLERANT = new WeakSet<object>();
+
 /** One planner for every program's unbuilt leaves, so each is known. */
 const notBuilt = (): never => {
 	throw new Refusal('not built yet');
@@ -119,6 +121,10 @@ export const isBuilt = (parser: CommandParser<never>): boolean => {
 		? !UNBUILT.has(parser)
 		: members.some(isBuilt);
 };
+
+/** Whether `parser` is a leaf that runs past a root or config refusal. */
+export const isTolerant = (parser: object | undefined): boolean =>
+	parser !== undefined && TOLERANT.has(parser);
 
 /**
  * The screen of the group `path` names among `commands`, at any depth;
@@ -208,6 +214,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			},
 		);
 		if (plan === notBuilt) UNBUILT.add(built);
+		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;
 	}
 
