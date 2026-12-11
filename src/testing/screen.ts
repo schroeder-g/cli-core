@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 import type { InputStream } from '../core/streams.ts';
 import { keepingListeners } from './listeners.ts';
 import { screen, terminal } from './streams.ts';
-import type { Captured } from './streams.ts';
+import type { TerminalOutput, TerminalSize } from './streams.ts';
 
 const POLL_MS = 15;
 
@@ -31,7 +31,7 @@ export interface Step {
 /** A view open on a fake terminal, its result pending. */
 export interface Opened<T> {
 	readonly input: InputStream & PassThrough;
-	readonly out: Captured;
+	readonly out: TerminalOutput;
 	readonly pending: Promise<T>;
 }
 
@@ -93,18 +93,19 @@ export const matching = (
 });
 
 /**
- * Opens a view through `start` on a fake terminal drawing to `out`;
- * once the view ends, the signal listeners Ink added are off the
+ * Opens a view through `start` on a fake terminal of `size` drawing to
+ * `out`; once the view ends, the signal listeners Ink added are off the
  * process.
  */
 export const open = <T>(
 	start: (
 		input: InputStream & PassThrough,
-		out: Captured,
+		out: TerminalOutput,
 	) => Promise<T>,
+	size?: Partial<TerminalSize>,
 ): Opened<T> => {
 	const input = terminal();
-	const out = screen();
+	const out = screen(size);
 	return {
 		input,
 		out,
