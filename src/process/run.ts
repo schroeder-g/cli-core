@@ -52,19 +52,9 @@ async function runStep(
 }
 
 /**
- * Runs the steps in order, stopping at the first that fails, then every
- * `finally` step however the run went. Answers the failing step's code,
- * `128 + n` for a child a signal killed, 127 for a program that could
- * not start, else 0; a `finally` step's failure fails a run that had
- * succeeded, and is logged when the run had already failed. Rejects,
- * after the `finally` steps, with the first error a `resolve()` or a
- * `check()` threw. SIGINT, SIGTERM and SIGHUP are ignored for the whole
- * run, so the child the terminal signalled too finishes cancelling and
- * the `finally` steps run; the plan then stops and answers `128 + n`
- * for that signal, whatever else happened. A plan that succeeded then
- * runs its `then` action, outside the guard, and answers its code.
- * `dryRun` prints the plan and describes the action, or runs one that
- * answers its dry run itself.
+ * Runs the steps until one fails, then every `finally` step, then `then`
+ * on success; answers the failing code, `128 + n` once a signal lets the
+ * steps wind down, or 127 for a missing program. `dryRun` prints it.
  */
 export async function runPlan<C extends Context>(
 	plan: Plan<C>,
