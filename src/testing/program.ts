@@ -10,9 +10,10 @@ import type {
 	Environment,
 	LoadedConfig,
 } from '../core/config.ts';
+import { REFUSED } from '../core/exit.ts';
 import { withGlobals } from '../core/program.ts';
 import type { Program } from '../core/program.ts';
-import { capture, stdin } from './streams.ts';
+import { capture, screen, stdin, terminal } from './streams.ts';
 
 // A home no file is ever written under, so a hermetic load finds no
 // default config file.
@@ -46,22 +47,108 @@ export function fixtureTree<C extends Context>(
 	);
 }
 
-/** One run off a terminal, its streams captured, over `opts`. */
-export async function runCaptured<O extends object>(
+/** How a captured run's streams present themselves. */
+export interface CapturedRunOptions {
+	/**
+	 * Whether stdin, stdout and stderr all claim a terminal, as none does
+	 * unless set.
+	 */
+	readonly tty?: boolean;
+}
+
+/** A captured run under way: its streams as written so far, and its end. */
+export interface StartedRun {
+	readonly stdout: () => string;
+	readonly stderr: () => string;
+	readonly done: Promise<Run>;
+}
+
+/**
+ * One run, its streams captured, over `opts`, read while it runs: for
+ * a leaf that runs until a signal ends it.
+ */
+export function startCaptured<O extends object>(
 	run: (argv: readonly string[], opts?: O) => Promise<number>,
 	argv: readonly string[],
 	opts: NoInfer<O>,
-): Promise<Run> {
-	const stdout = capture();
-	const stderr = capture();
-	const code = await run(argv, {
-		stdin: stdin({ tty: false }),
+	{ tty = false }: CapturedRunOptions = {},
+): StartedRun {
+	const stdout = tty ? screen() : capture();
+	const stderr = tty ? screen() : capture();
+	const done = run(argv, {
+		stdin: tty ? terminal() : stdin({ tty: false }),
 		stdout,
 		stderr,
 		...opts,
-	});
-	return { code, stdout: stdout.text(), stderr: stderr.text() };
+	}).then(code => ({
+		code,
+		stdout: stdout.text(),
+		stderr: stderr.text(),
+	}));
+	return {
+		stdout: () => stdout.text(),
+		stderr: () => stderr.text(),
+		done,
+	};
 }
+
+/**
+ * One run, off a terminal unless `tty` is set, its streams captured,
+ * over `opts`.
+ */
+export const runCaptured = <O extends object>(
+	run: (argv: readonly string[], opts?: O) => Promise<number>,
+	argv: readonly string[],
+	opts: NoInfer<O>,
+	capturing?: CapturedRunOptions,
+): Promise<Run> => startCaptured(run, argv, opts, capturing).done;
+
+/**
+ * The run a usage error under `words` prints, given the program's
+ * `run` and its options: nothing on stdout, and on stderr the usage
+ * that opens the words' own help page, then `Error: ` and `message`;
+ * exit 2.
+ */
+export async function usageError<O extends object>(
+	run: (argv: readonly string[], opts?: O) => Promise<number>,
+	words: readonly string[],
+	message: string,
+	opts: NoInfer<O>,
+): Promise<Run> {
+	const help = await runCaptured(run, [...words, '--help'], opts);
+	const lines = help.stdout.split('\n');
+	const from = lines.findIndex(line => line.startsWith('Usage: '));
+	if (help.code !== 0 || from < 0)
+		throw new Error(
+			`${[...words, '--help'].join(' ')} printed no usage: ${help.stderr}`,
+		);
+	const to = lines.indexOf('', from);
+	const usage = lines.slice(from, to < 0 ? undefined : to).join('\n');
+	return {
+		code: REFUSED,
+		stdout: '',
+		stderr: `${usage}\nError: ${message}\n`,
+	};
+}
+
+/** One word a completion offers, and what it says of it. */
+export interface Candidate {
+	readonly name: string;
+	readonly description: string;
+}
+
+/**
+ * The candidates a program's `completion zsh` output offers, in order:
+ * each line's name and description, as zsh's script reads them.
+ */
+export const candidates = (stdout: string): Candidate[] =>
+	stdout
+		.split('\n')
+		.filter(line => line !== '')
+		.map(line => {
+			const [name = '', description = ''] = line.split('\0');
+			return { name, description };
+		});
 
 /**
  * The lines a plan print gives one step, from its `$ command` line to
