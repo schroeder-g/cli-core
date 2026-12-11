@@ -25,7 +25,7 @@ import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 
 import { openBuilder } from '../builder/index.ts';
-import { place } from '../builder/fields.ts';
+import { form, place } from '../builder/fields.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './completion.ts';
@@ -55,7 +55,15 @@ import {
 	YES_OPTION,
 } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
-import { builders, copyOf, isGroup, screenAt } from './builders.ts';
+import {
+	builders,
+	commandAt,
+	copyOf,
+	isBuilt,
+	isGroup,
+	membersOf,
+	screenAt,
+} from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
 	Action,
@@ -65,6 +73,7 @@ import type {
 	CommandParser,
 	Context,
 	GroupManifest,
+	RunningProgram,
 	Screen,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
@@ -170,6 +179,11 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly commands: readonly (CommandParser<C> | LazyGroup<C>)[];
 	/** The leaf that opens the builder. */
 	readonly builder?: string;
+	/**
+	 * The screen the root opens, in place of the builder, for an argv of
+	 * globals alone on a terminal, with no dry run asked.
+	 */
+	readonly screen?: Screen<C>;
 	/**
 	 * The root the run's steps resolve against, located from the
 	 * working directory; the working directory itself by default. It is
@@ -333,9 +347,9 @@ export interface DefinedProgram<C extends Context, T> {
 	/**
 	 * Whether the run needs `group` loaded: the arguments open on it, a
 	 * completion request names it, or the builder is about to open, on
-	 * its leaf or on an argv of globals alone, no dry run among them,
-	 * when the run is on a terminal, as `interactive` judges it for a
-	 * screen.
+	 * its leaf or, unless the program opens a screen of its own there,
+	 * on an argv of globals alone, no dry run among them, when the run
+	 * is on a terminal, as `interactive` judges it for a screen.
 	 */
 	readonly needs: (
 		argv: readonly string[],
@@ -367,6 +381,8 @@ interface Compiled<C extends Context, T> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
+	/** The leaf that opens the builder. */
+	readonly builderLeaf: string;
 }
 
 /**
@@ -532,6 +548,107 @@ const sharedOptions = <C extends Context, T>(
 });
 
 /**
+ * The help page at `path` of `program`, as `help` prints it, to
+ * `write`. No context, as on any help request.
+ */
+async function helpPage<C extends Context>(
+	options: RunOptions,
+	program: Program<C>,
+	path: readonly string[],
+	write: (line: string) => void,
+): Promise<void> {
+	try {
+		await runAsync(program, {
+			...options,
+			args: path.length === 0 ? ['--help'] : [HELP, ...path],
+			contexts: [],
+			stdout: write,
+		});
+	} catch (error) {
+		if (!(error instanceof Exit)) throw error;
+	}
+}
+
+/**
+ * The usage at `path` of `program`, to `write`: the page's first
+ * paragraph, wrapped and coloured as the help shows it, less the brief
+ * the root opens on.
+ */
+async function usageLine<C extends Context>(
+	options: RunOptions,
+	program: Program<C>,
+	path: readonly string[],
+	write: (line: string) => void,
+): Promise<void> {
+	let page = '';
+	await helpPage(options, program, path, line => {
+		page += line;
+	});
+	const lines = (page.split(PARAGRAPH_BREAK)[0] ?? '').split('\n');
+	const usage = lines.findIndex(line => line.includes(USAGE_LABEL));
+	write(lines.slice(Math.max(usage, 0)).join('\n'));
+}
+
+/** What a run lends the screens it opens. */
+interface Lent<C extends Context> {
+	readonly options: RunOptions;
+	readonly closing: Message;
+	readonly builderLeaf: string;
+	readonly writeErr: (line: string) => void;
+	/** The tree for `argv`, each lazy group it needs loaded. */
+	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
+	/** Runs `argv` in the run's session, under the run's globals. */
+	readonly again: (argv: readonly string[]) => Promise<number>;
+	/**
+	 * Opens the builder over `loaded` at `path`, and runs what it
+	 * assembles.
+	 */
+	readonly build: (
+		loaded: Loaded<C>,
+		path: readonly string[],
+	) => Promise<number>;
+}
+
+/** The program a screen opened by one run reaches, over what it lends. */
+function runningOf<C extends Context>({
+	options,
+	closing,
+	builderLeaf,
+	writeErr,
+	tree,
+	again,
+	build,
+}: Lent<C>): RunningProgram {
+	const atPath = async (path: readonly string[]) => {
+		const { program, commands } = await tree(path);
+		return { program, found: commandAt(commands, path) };
+	};
+
+	const page = async (path: readonly string[]) =>
+		closedBy((await tree([HELP, ...path])).program, closing);
+
+	return {
+		run: again,
+		builder: async (path = []) =>
+			build(await tree([builderLeaf, ...path]), path),
+		builds: async path => {
+			const { found } = await atPath(path);
+			return found !== undefined && isBuilt(found);
+		},
+		asks: async path => {
+			const { program, found } = await atPath(path);
+			if (found === undefined || membersOf(found) !== undefined)
+				return false;
+			return (await form(program, path)).some(field => field.required);
+		},
+		help: async (path = []) =>
+			helpPage(options, await page(path), path, writeErr),
+		usage: async (path = []) =>
+			usageLine(options, await page(path), path, writeErr),
+	};
+}
+
+/**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
  */
@@ -540,12 +657,13 @@ async function runWith<C extends Context, T>(
 	argv: readonly string[],
 	opts: RunProgramOptions<C, T>,
 	reentered?: {
-		readonly loaded: Loaded<C>;
+		readonly loaded?: Loaded<C>;
 		readonly session: Session<C>;
 		readonly root: () => string;
 	},
 ): Promise<number> {
-	const { spec, config, reader, commands, load } = compiled;
+	const { spec, config, reader, commands, load, builderLeaf } =
+		compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const writeOut = lineWriter(stdout);
@@ -642,48 +760,14 @@ async function runWith<C extends Context, T>(
 		);
 	};
 
-	// The help page at `path`, as `help` prints it, to `write`. No
-	// context, as on any help request.
-	const helpPage = async (
-		program: Program<C>,
-		path: readonly string[],
-		write: (line: string) => void,
-	) => {
-		try {
-			await runAsync(program, {
-				...options,
-				args: path.length === 0 ? ['--help'] : [HELP, ...path],
-				contexts: [],
-				stdout: write,
-			});
-		} catch (error) {
-			if (!(error instanceof Exit)) throw error;
-		}
-	};
-
 	// Globals alone off a terminal, or a group and nothing more: the
 	// help goes to stderr, exit 2.
 	const usage = async (
 		program: Program<C>,
 		path: readonly string[],
 	) => {
-		await helpPage(program, path, writeErr);
+		await helpPage(options, program, path, writeErr);
 		return REFUSED;
-	};
-
-	// The page's first paragraph is the command's usage, wrapped and
-	// coloured as the help shows it, less the brief the root opens on.
-	const usageLine = async (
-		program: Program<C>,
-		path: readonly string[],
-	) => {
-		let page = '';
-		await helpPage(program, path, line => {
-			page += line;
-		});
-		const lines = (page.split(PARAGRAPH_BREAK)[0] ?? '').split('\n');
-		const usage = lines.findIndex(line => line.includes(USAGE_LABEL));
-		writeErr(lines.slice(Math.max(usage, 0)).join('\n'));
 	};
 
 	// The usage above an error is the one its help page opens with: the
@@ -703,13 +787,45 @@ async function runWith<C extends Context, T>(
 			});
 		} catch (error) {
 			if (error instanceof Exit && error.code === REFUSED) {
-				await usageLine(program, opened);
+				await usageLine(options, program, opened, writeErr);
 				if (json) writeOut(JSON.stringify({ error: parseError(held) }));
 			}
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
 		}
+	};
+
+	const tree = (next: readonly string[], terminal = false) =>
+		opts.program === undefined
+			? load(next, terminal)
+			: Promise.resolve({ program: opts.program, commands });
+
+	// A screen opens on the context a leaf would plan over, the config
+	// read lexically as the parse would read it.
+	const opening = (screen: Screen<C>, read: ArgvReader) => {
+		loadConfig({ config: configFromArgv(argv) });
+		return screen(
+			contextOf(),
+			runningOf({
+				options,
+				closing: closingOf(spec),
+				builderLeaf,
+				writeErr,
+				tree,
+				again: next =>
+					runWith(
+						compiled,
+						[...read.optionTokens(argv), ...next],
+						opts,
+						{
+							session,
+							root,
+						},
+					),
+				build: (loaded, path) => reenter(loaded, read, path),
+			}),
+		);
 	};
 
 	// The lexical level serves what is logged before the parse; the
@@ -720,27 +836,23 @@ async function runWith<C extends Context, T>(
 	let json = asksJson(spec, argv);
 	await configureLogging(level, writeErr);
 	try {
-		const loaded =
-			reentered?.loaded
-			?? (opts.program === undefined
-				? await load(argv, onTerminal)
-				: { program: opts.program, commands });
+		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
 		const program = closedBy(loaded.program, closingOf(spec));
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage), spec.globals);
-		if (read.bare(argv))
-			return opensBuilder(read, argv, onTerminal)
+		if (read.bare(argv)) {
+			if (!opensBuilder(read, argv, onTerminal))
+				return await usage(program, []);
+			return spec.screen === undefined
 				? await reenter(loaded, read, [])
-				: await usage(program, []);
+				: await opening(spec.screen, read);
+		}
 		const placed = await place(program, read.words(argv));
 		const path = read.plainWords(argv);
 		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)
 			: undefined;
-		if (screen !== undefined) {
-			loadConfig({ config: configFromArgv(argv) });
-			return await screen(contextOf());
-		}
+		if (screen !== undefined) return await opening(screen, read);
 		if (namesGroup(placed, path)) return await usage(program, path);
 		const value = await parse(program, placed.path);
 		json = value.json;
@@ -847,7 +959,10 @@ function defineProgram<C extends Context, T>(
 		if (head === COMPLETION)
 			return needs(argv.slice(argv.indexOf(COMPLETION) + 2), group);
 		if (head === undefined)
-			return opensBuilder(reader, argv, onTerminal);
+			return (
+				spec.screen === undefined
+				&& opensBuilder(reader, argv, onTerminal)
+			);
 		return (
 			head === group
 			|| head === builderLeaf
@@ -874,7 +989,11 @@ function defineProgram<C extends Context, T>(
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T> = {},
 	): Promise<number> =>
-		runWith({ spec, config, reader, commands, load }, argv, opts);
+		runWith(
+			{ spec, config, reader, commands, load, builderLeaf },
+			argv,
+			opts,
+		);
 
 	return { build, run, needs, reader, groupNames };
 }

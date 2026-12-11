@@ -1,0 +1,302 @@
+import { describe, expect, test } from 'bun:test';
+import { tmpdir } from 'node:os';
+
+import { object } from '@optique/core/constructs';
+import { flag } from '@optique/core/primitives';
+
+import {
+	drive,
+	hermetic,
+	open,
+	runCaptured,
+	screen,
+	shown,
+	terminal,
+} from '../../testing/index.ts';
+import type { Context, RunningProgram, Screen } from '../command.ts';
+import { commands } from '../program.ts';
+import { config } from './fixture.ts';
+
+const ENTER = '\r';
+
+const ESCAPE = '\u001b';
+
+interface Shown extends Context {
+	readonly shown: string;
+}
+
+const { leaf, group, notBuilt, program } =
+	commands(config).over<Shown>();
+
+const nothing = () => ({ steps: [] });
+
+/** A leaf that writes its name and the run's globals as it runs. */
+const saying = (name: string) =>
+	leaf({
+		name,
+		description: `Say ${name}.`,
+		plan: () => ({
+			describe: () => [],
+			run: ctx => {
+				ctx.stdout.write(`${name} yes=${ctx.yes} ${ctx.shown}\n`);
+				return 3;
+			},
+		}),
+	});
+
+/**
+ * A program whose root and `dev` group open `opened` with the handle
+ * on the run, and whose `infra` group loads lazily, counting its loads.
+ */
+const programOver = (opened: Screen<Shown>) => {
+	const loads: (readonly string[])[] = [];
+	const defined = program({
+		name: 'rn',
+		globals: { yes: true },
+		screen: opened,
+		commands: [
+			group({
+				name: 'dev',
+				description: 'Run it here.',
+				screen: opened,
+				commands: [
+					saying('hello'),
+					leaf({
+						name: 'start',
+						description: 'Start it.',
+						args: object({ fresh: flag('--fresh') }),
+						plan: nothing,
+					}),
+					leaf({
+						name: 'stop',
+						description: 'Stop it.',
+						plan: notBuilt,
+					}),
+				],
+			}),
+			{
+				manifest: {
+					name: 'infra',
+					description: 'Loaded on demand.',
+					leaves: { up: 'Bring it up.', down: 'Take it down.' },
+				},
+				load: words => {
+					loads.push(words);
+					return group({
+						name: 'infra',
+						description: 'Loaded on demand.',
+						commands: [
+							saying('up'),
+							leaf({
+								name: 'down',
+								description: 'Take it down.',
+								plan: notBuilt,
+							}),
+						],
+					});
+				},
+			},
+		],
+		session: () => ({
+			context: base => ({
+				...base,
+				root: tmpdir(),
+				shown: 'in session',
+			}),
+		}),
+	});
+	return { defined, loads };
+};
+
+/** One run on a terminal, its streams captured. */
+const onTerminal = async (
+	defined: ReturnType<typeof programOver>['defined'],
+	argv: readonly string[],
+) => {
+	const stdout = screen();
+	const stderr = screen();
+	const code = await defined.run(argv, {
+		load: hermetic(config),
+		stdin: terminal(),
+		stdout,
+		stderr,
+		env: { NO_COLOR: '1' },
+	});
+	return { code, stdout: stdout.text(), stderr: stderr.text() };
+};
+
+describe("the root's screen", () => {
+	const root = programOver(ctx => {
+		ctx.stdout.write(`the root screen ${ctx.shown} yes=${ctx.yes}\n`);
+		return 0;
+	});
+
+	test("opens on the run of globals alone on a terminal, over the run's context, in place of the builder", async () => {
+		for (const argv of [[], ['-q'], ['--yes']])
+			expect(await onTerminal(root.defined, argv)).toMatchObject({
+				code: 0,
+				stdout: 'the root screen in session yes=false\n',
+			});
+		expect(root.loads).toEqual([]);
+	});
+
+	test('opens off no terminal and under no dry run, which list the root', async () => {
+		const listed = await runCaptured(root.defined.run, [], {
+			load: hermetic(config),
+		});
+		expect(listed.code).toBe(2);
+		expect(listed.stderr).toStartWith('Usage: rn ');
+		const dry = await onTerminal(root.defined, ['--dry-run']);
+		expect(dry.code).toBe(2);
+		expect(dry.stdout).toBe('');
+		expect(dry.stderr).toStartWith('Usage: rn ');
+	});
+});
+
+describe('the running program a screen gets', () => {
+	/** A program whose screens act on the handle through `act`. */
+	const acting = (
+		act: (running: RunningProgram, ctx: Shown) => Promise<number>,
+	) => programOver((ctx, running) => act(running, ctx)).defined;
+
+	test('runs an argv in this session, under the globals the run was given, and answers its code', async () => {
+		const { defined, loads } = programOver((_ctx, running) =>
+			running.run(['infra', 'up']),
+		);
+		for (const argv of [['--yes'], ['--yes', 'dev']])
+			expect(await onTerminal(defined, argv)).toMatchObject({
+				code: 3,
+				stdout: 'up yes=true in session\n',
+			});
+		expect(loads).toEqual([
+			['infra', 'up'],
+			['infra', 'up'],
+		]);
+		expect(
+			await onTerminal(
+				acting(running => running.run(['dev', 'hello'])),
+				['dev'],
+			),
+		).toMatchObject({
+			code: 3,
+			stdout: 'hello yes=false in session\n',
+		});
+	});
+
+	test('knows whether the leaf at a path is built, loading a lazy group for it', async () => {
+		const seen: boolean[] = [];
+		const ran = await onTerminal(
+			acting(async running => {
+				for (const path of [
+					['dev', 'hello'],
+					['dev', 'stop'],
+					['dev'],
+					['infra', 'up'],
+					['infra', 'down'],
+					['nope'],
+				])
+					seen.push(await running.builds(path));
+				return 0;
+			}),
+			[],
+		);
+		expect(ran.code).toBe(0);
+		expect(seen).toEqual([true, false, true, true, false, false]);
+	});
+
+	test('knows whether the leaf at a path takes a field the builder would ask for', async () => {
+		const seen: boolean[] = [];
+		await onTerminal(
+			acting(async running => {
+				for (const path of [
+					['dev', 'start'],
+					['dev', 'hello'],
+					['dev'],
+					['infra', 'up'],
+				])
+					seen.push(await running.asks(path));
+				return 0;
+			}),
+			['dev'],
+		);
+		expect(seen).toEqual([true, false, false, false]);
+	});
+
+	test('writes the help page or the usage at a path, the root by default, to stderr', async () => {
+		const helpOf = async (argv: readonly string[]) =>
+			(
+				await runCaptured(programOver(() => 0).defined.run, argv, {
+					load: hermetic(config),
+				})
+			).stdout;
+
+		const usageOf = (page: string) =>
+			`${page
+				.split('\n\n')[0]
+				?.split('\n')
+				.filter(
+					line => line.startsWith('Usage:') || line.startsWith(' '),
+				)
+				.join('\n')}\n`;
+
+		for (const [path, helpArgv] of [
+			[['dev'], ['help', 'dev']],
+			[['infra'], ['help', 'infra']],
+			[[], ['--help']],
+		] as const) {
+			const page = await helpOf(helpArgv);
+			const helped = await onTerminal(
+				acting(async running => {
+					await running.help(path.length === 0 ? undefined : path);
+					return 2;
+				}),
+				[],
+			);
+			expect(helped).toEqual({ code: 2, stdout: '', stderr: page });
+			const used = await onTerminal(
+				acting(async running => {
+					await running.usage(path.length === 0 ? undefined : path);
+					return 2;
+				}),
+				[],
+			);
+			expect(used.stderr).toBe(usageOf(page));
+		}
+	});
+
+	test('opens the builder at a path and runs what it assembles in this session', async () => {
+		const built = await drive(
+			open((stdin, stderr) =>
+				acting(running => running.builder(['dev'])).run(['--yes'], {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[
+				shown('❯ hello', ENTER),
+				shown('--dry-run', ENTER),
+				shown('--yes', ENTER),
+				shown('--config FILE', ENTER),
+				shown('-q, --quiet', ENTER),
+				shown('-v, --verbose', ENTER),
+				shown('Run it?', 'y'),
+			],
+		);
+		expect(built.result).toBe(3);
+		expect(built.screen).toContain('hello yes=true in session');
+		const cancelled = await drive(
+			open((stdin, stderr) =>
+				acting(running => running.builder()).run([], {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[shown('❯ dev', ESCAPE)],
+		);
+		expect(cancelled.result).toBe(0);
+	});
+});

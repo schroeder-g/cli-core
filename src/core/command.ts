@@ -142,12 +142,45 @@ export type GroupMembers<C extends Context> = readonly [
 ];
 
 /**
+ * The program a screen was opened in, as the screen reaches it: each
+ * path is a command's words, from the root.
+ */
+export interface RunningProgram {
+	/**
+	 * Runs `argv` in this run's session, under the globals the run was
+	 * given, and answers its exit code.
+	 */
+	run(argv: readonly string[]): Promise<number>;
+	/**
+	 * Opens the builder at the group `path`, the root by default, and
+	 * runs what it assembles as `run` does; 0 when it is cancelled.
+	 */
+	builder(path?: readonly string[]): Promise<number>;
+	/** Whether the command at `path` is built, as `isBuilt` judges it. */
+	builds(path: readonly string[]): Promise<boolean>;
+	/**
+	 * Whether the leaf at `path` takes a field it cannot run without,
+	 * which the builder would ask for; false for a group or no command.
+	 */
+	asks(path: readonly string[]): Promise<boolean>;
+	/** Writes the help page at `path`, the root's by default, to stderr. */
+	help(path?: readonly string[]): Promise<void>;
+	/**
+	 * Writes the usage at `path`, the root's by default, to stderr: the
+	 * paragraph its help page opens with.
+	 */
+	usage(path?: readonly string[]): Promise<void>;
+}
+
+/**
  * What a group that is a place, not a list, opens when it is named
- * alone on a terminal, with no dry run and no help asked: a screen,
- * answering the run's exit code.
+ * alone on a terminal, with no dry run and no help asked, and what the
+ * root opens for globals alone: a screen over the run's context and
+ * the program it runs in, answering the run's exit code.
  */
 export type Screen<C extends Context = Context> = (
 	ctx: C,
+	program: RunningProgram,
 ) => Awaitable<number>;
 
 /**
