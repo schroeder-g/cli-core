@@ -30,7 +30,8 @@ const format = getTextFormatter({
 
 const line = (record: LogRecord): string =>
 	// A message carrying a path or a child's output cannot drive the
-	// terminal: every control character but a newline or a tab is text.
+	// terminal or hide what it says: every control, format or invisible
+	// character but a newline or a tab is written out as text.
 	visibleText(format(record).trimEnd(), ['\n', '\t']);
 
 /**
