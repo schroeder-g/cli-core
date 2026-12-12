@@ -46,4 +46,14 @@ describe('overriding', () => {
 		});
 		expect(parser.priority).toBe(own.priority - 1);
 	});
+
+	test('answers a copy whose modifiers wrap the copy, its own members included, not the parser it was copied from', () => {
+		const renamed = overriding(name(), {
+			usage: [{ type: 'option', names: ['--alias'] }],
+		});
+		expect(renamed.optional().usage).toEqual([
+			{ type: 'optional', terms: renamed.usage },
+		]);
+		expect(renamed.map(String).usage).toEqual(renamed.usage);
+	});
 });
