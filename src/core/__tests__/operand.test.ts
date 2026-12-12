@@ -347,47 +347,63 @@ interface NoteContext extends Context {
 
 /**
  * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
- * `resolve` and the name by `name`, `show` writing what it got.
+ * `resolve` and the name by `name`, `show` writing what it got;
+ * `note` a route when `routed`.
  */
-function noteProgram(resolve: Resolver, name: Resolver = resolve) {
+function noteProgram(
+	resolve: Resolver,
+	name: Resolver = resolve,
+	routed = false,
+) {
 	const root = commands(config).over();
 	const notes = commands(config).over<NoteContext>();
+	const note = root.operandGroup({
+		name: 'note',
+		description: 'Read one note.',
+		operand: {
+			metavar: 'NOTE',
+			value: integer({ metavar: 'NOTE' }),
+			resolve,
+		},
+		commands: [
+			notes.leaf({
+				name: 'show',
+				description: 'Show it.',
+				args: object({
+					name: resolvedArgument(string({ metavar: 'NAME' }), {
+						metavar: 'NAME',
+						description: [],
+						resolver: name,
+					}),
+					loud: optional(option('--loud')),
+				}),
+				plan: args => ({
+					readOnly: true,
+					run: ctx => {
+						ctx.out(
+							`${JSON.stringify(ctx.note)} ${args.name} after ${ctx.invocation.words.join(' ')}`,
+						);
+						return 0;
+					},
+				}),
+			}),
+		],
+		over: (ctx, note) => ({ ...ctx, note }),
+	});
 	return root.program({
 		name: 'nt',
 		commands: [
-			root.operandGroup({
-				name: 'note',
-				description: 'Read one note.',
-				operand: {
-					metavar: 'NOTE',
-					value: integer({ metavar: 'NOTE' }),
-					resolve,
-				},
-				commands: [
-					notes.leaf({
-						name: 'show',
-						description: 'Show it.',
-						args: object({
-							name: resolvedArgument(string({ metavar: 'NAME' }), {
-								metavar: 'NAME',
-								description: [],
-								resolver: name,
-							}),
-							loud: optional(option('--loud')),
-						}),
-						plan: args => ({
-							readOnly: true,
-							run: ctx => {
-								ctx.out(
-									`${JSON.stringify(ctx.note)} ${args.name} after ${ctx.invocation.words.join(' ')}`,
-								);
-								return 0;
-							},
-						}),
-					}),
-				],
-				over: (ctx, note) => ({ ...ctx, note }),
-			}),
+			routed
+				? {
+						name: 'note',
+						description: 'Read one note.',
+						group: {
+							operand: { metavar: 'NOTE' },
+							whole: () => note,
+							members: [{ name: 'show', description: 'Show it.' }],
+						},
+					}
+				: note,
 		],
 		session: () => ({ context: base => base }),
 	});
@@ -418,6 +434,24 @@ describe('an operand left out, with a resolver', () => {
 		const { asked, resolver } = answering(picked('1'), picked('a'));
 		expect(
 			await runNotes(noteProgram(resolver), ['note', 'show']),
+		).toEqual({
+			code: 0,
+			stdout: '{"word":"1","value":1} a after note 1 show a\n',
+			stderr: '→ nt note 1 show a\n',
+		});
+		expect(asked).toEqual([
+			{ metavar: 'NOTE', words: ['note', 'show'] },
+			{ metavar: 'NAME', words: ['note', '1', 'show'] },
+		]);
+	});
+
+	test('is resolved the same through a route', async () => {
+		const { asked, resolver } = answering(picked('1'), picked('a'));
+		expect(
+			await runNotes(noteProgram(resolver, resolver, true), [
+				'note',
+				'show',
+			]),
 		).toEqual({
 			code: 0,
 			stdout: '{"word":"1","value":1} a after note 1 show a\n',
