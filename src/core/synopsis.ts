@@ -62,10 +62,8 @@ const holdsCommands = (term: UsageTerm): boolean =>
 
 /**
  * A group's usage with its commands folded into `COMMAND [ARG...]`
- * after the flags: the synopsis names what kind of word comes next and
- * leaves each command's grammar to its own help. An operand sequenced
- * before the commands stays before `COMMAND`. A usage naming no
- * commands is returned as it is.
+ * after the flags, an operand sequenced before them kept before it; a
+ * usage naming no commands is returned as it is.
  */
 export function synopsis(usage: Usage): Usage {
 	const flags = usage.filter(

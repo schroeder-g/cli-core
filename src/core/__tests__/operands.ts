@@ -87,10 +87,9 @@ const seen = (
 });
 
 /**
- * `fx`: `spec [SPEC]`, an operand group over `show [ID]`, `status` and
- * `task [TASK]`, itself one over `claim --owner OWNER` and `log`, its
- * task derived from the spec typed before it, and `notes`, a group with
- * a screen; beside a plain group and a leaf, and with its commands.
+ * `fx` and its commands: `spec [SPEC]` over `show`, `status`, `notes`
+ * and `task [TASK] (claim | log)`, its task derived from the spec; and
+ * `dev` and `doctor`, which cross no operand.
  */
 export function operandProgram(mode: Mode = 'sync') {
 	const root = commands(config).over();

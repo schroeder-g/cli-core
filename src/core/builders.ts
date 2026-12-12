@@ -122,10 +122,9 @@ export const membersOf = <C extends Context>(
 		| undefined;
 
 /**
- * How `words` land among `commands`: through groups by a name or an
- * alias, and through each operand group's operand, typed or quoted by
- * a `--`, a word naming a verb being the verb. The walk stops at the
- * first word it cannot place, or at a leaf.
+ * How `words` land among `commands`, through groups and each operand,
+ * typed or quoted by a `--`, a verb's name winning over an operand; the
+ * walk stops at a leaf or at the first word it cannot place.
  */
 export function landing<C extends Context>(
 	commands: readonly CommandParser<C>[],
