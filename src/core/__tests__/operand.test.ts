@@ -120,6 +120,20 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
+	test('opens no screen of a group past it', async () => {
+		for (const argv of [
+			['spec', 'notes'],
+			['spec', 'alpha', 'notes'],
+		]) {
+			const { code, stdout } = await run(argv, {}, { tty: true });
+			expect({ argv, code, stdout }).toEqual({
+				argv,
+				code: 2,
+				stdout: '',
+			});
+		}
+	});
+
 	test('prints its operand before its verbs, after the flags', async () => {
 		const { code, stdout } = await run(['spec', '--help']);
 		expect(code).toBe(0);

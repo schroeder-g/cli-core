@@ -112,6 +112,11 @@ export interface ArgvReader {
 	 * `--` skipped.
 	 */
 	readonly words: (argv: readonly string[]) => string[];
+	/**
+	 * The words `landing` walks: `words`, with each `--` kept beside the
+	 * one token after it, which it quotes as an operand.
+	 */
+	readonly landed: (argv: readonly string[]) => string[];
 	/** The option tokens, a valued option's value included. */
 	readonly optionTokens: (argv: readonly string[]) => string[];
 	/**
@@ -154,6 +159,19 @@ export function argvReader(
 		return found;
 	};
 
+	const landed = (argv: readonly string[]): string[] => {
+		const found: string[] = [];
+		for (let i = 0; i < argv.length; i++) {
+			const token = argv[i] ?? '';
+			if (token === '--') {
+				found.push(...argv.slice(i, i + 2));
+				i++;
+			} else if (valued.has(token)) i++;
+			else if (!isOption(token)) found.push(token);
+		}
+		return found;
+	};
+
 	const flagsHelp = (argv: readonly string[]): boolean => {
 		for (let i = 0; i < argv.length; i++) {
 			const token = argv[i] ?? '';
@@ -169,6 +187,7 @@ export function argvReader(
 
 	return {
 		words,
+		landed,
 		optionTokens: argv =>
 			argv.filter(
 				(token, i) => isOption(token) || valued.has(argv[i - 1] ?? ''),

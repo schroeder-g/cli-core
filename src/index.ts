@@ -4,8 +4,10 @@ export {
 	commandAt,
 	isBuilt,
 	isGroup,
+	landing,
 	membersOf,
 } from './core/builders.ts';
+export type { Landing, LandedOperand } from './core/builders.ts';
 export * from './core/confirm.ts';
 export * from './core/errors.ts';
 export * from './core/exit.ts';

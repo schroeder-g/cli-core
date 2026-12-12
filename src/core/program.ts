@@ -62,6 +62,7 @@ import {
 	isBuilt,
 	isGroup,
 	isTolerant,
+	landing,
 	membersOf,
 	screenAt,
 } from './builders.ts';
@@ -389,7 +390,8 @@ interface Compiled<C extends Context, T> {
 
 /**
  * The screen `argv` opens: that of the group its words name alone, at
- * any depth, with no dry run and no listing asked.
+ * any depth but past no operand group, with no dry run and no listing
+ * asked.
  */
 const screenOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -400,6 +402,7 @@ const screenOf = <C extends Context>(
 	path.length > 0
 	&& !read.optionTokens(argv).includes(DRY_RUN_OPTION)
 	&& !read.wantsHelp(argv)
+	&& landing(commands, path).operands.length === 0
 		? screenAt(commands, path)
 		: undefined;
 

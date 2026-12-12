@@ -133,6 +133,21 @@ export function operandProgram(mode: Mode = 'sync') {
 						plan: () => seen() as unknown as Action<SpecContext>,
 					}),
 					task,
+					specs.group({
+						name: 'notes',
+						description: 'Its notes.',
+						commands: [
+							specs.leaf({
+								name: 'add',
+								description: 'Add one.',
+								plan: () => ({ steps: [] }),
+							}),
+						],
+						screen: ctx => {
+							ctx.out('a screen of notes');
+							return 0;
+						},
+					}),
 				],
 				over: (ctx, typed) => ({ ...ctx, spec: typed }),
 			}),

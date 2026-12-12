@@ -11,7 +11,7 @@ import type {
 import { command } from '@optique/core/primitives';
 
 import { copyOf } from '../args/copy.ts';
-import { doc, prose } from './command.ts';
+import { doc, nameOf, prose } from './command.ts';
 import type {
 	BareLeafSpec,
 	Command,
@@ -40,10 +40,36 @@ const NO_ARGS = object({});
 // show its group's.
 const NO_FOOTER: Message = [];
 
-/** What group() knows of a group it built: its commands and its screen. */
+/**
+ * What group() knows of a group it built: its commands, its screen, and
+ * an operand group's metavar.
+ */
 interface Built {
 	readonly commands: readonly CommandParser<never>[];
 	readonly screen?: Screen<never>;
+	readonly operand?: string;
+}
+
+/** Where words land among a program's commands. */
+export interface Landing<C extends Context> {
+	readonly command: CommandParser<C> | undefined;
+	/** The names of the commands landed through, the operands left out. */
+	readonly path: readonly string[];
+	/** Each operand group's operand on the way, typed or not. */
+	readonly operands: readonly LandedOperand[];
+	/** How many of the words were read. */
+	readonly read: number;
+}
+
+/** An operand group's operand as the words left it. */
+export interface LandedOperand {
+	/** The path to its group. */
+	readonly group: readonly string[];
+	readonly metavar: string;
+	/** The word typed for it; none when it was left out. */
+	readonly word?: string;
+	/** Whether a `--` before the word quoted it. */
+	readonly quoted: boolean;
 }
 
 // The parsers group() built, so a program can tell a group among its
@@ -95,22 +121,60 @@ export const membersOf = <C extends Context>(
 		| undefined;
 
 /**
+ * How `words` land among `commands`: through groups by a name or an
+ * alias, and through each operand group's operand, typed or quoted by
+ * a `--`, a word naming a verb being the verb. The walk stops at the
+ * first word it cannot place, or at a leaf.
+ */
+export function landing<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	words: readonly string[],
+): Landing<C> {
+	const path: string[] = [];
+	const operands: LandedOperand[] = [];
+	let members: readonly CommandParser<C>[] | undefined = commands;
+	let command: CommandParser<C> | undefined;
+	let pending: LandedOperand | undefined;
+	let read = 0;
+	while (members !== undefined && read < words.length) {
+		const word = words[read] ?? '';
+		const found: CommandParser<C> | undefined = members.find(parser =>
+			namesOf(parser).includes(word),
+		);
+		if (found !== undefined) {
+			if (pending !== undefined) operands.push(pending);
+			pending = undefined;
+			command = found;
+			path.push(nameOf(found));
+			members = membersOf(found);
+			const metavar = GROUPS.get(found)?.operand;
+			if (metavar !== undefined)
+				pending = { group: [...path], metavar, quoted: false };
+			read++;
+			continue;
+		}
+		if (pending === undefined || pending.word !== undefined) break;
+		const quoted = word === '--';
+		const typed = quoted ? words[read + 1] : word;
+		if (typed === undefined) break;
+		pending = { ...pending, word: typed, quoted };
+		read += quoted ? 2 : 1;
+	}
+	if (pending !== undefined) operands.push(pending);
+	return { command, path, operands, read };
+}
+
+/**
  * The command `path` names among `commands`, at any depth, by a name
- * or an alias; none when the path is empty, a word names nothing, or
- * it runs on past a leaf.
+ * or an alias, through each operand group's operand; none when the
+ * path is empty, a word names nothing, or it runs on past a leaf.
  */
 export function commandAt<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	path: readonly string[],
 ): CommandParser<C> | undefined {
-	let members: readonly CommandParser<C>[] | undefined = commands;
-	let found: CommandParser<C> | undefined;
-	for (const name of path) {
-		found = members?.find(parser => namesOf(parser).includes(name));
-		if (found === undefined) return undefined;
-		members = membersOf(found);
-	}
-	return found;
+	const landed = landing(commands, path);
+	return landed.read === path.length ? landed.command : undefined;
 }
 
 /**
@@ -262,7 +326,10 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	const operandGroup = <V, D extends C>(
 		spec: OperandGroupSpec<C, V, D>,
 	): CommandParser<C> =>
-		named(spec, operandsOf(spec), { commands: spec.commands });
+		named(spec, operandsOf(spec), {
+			commands: spec.commands,
+			operand: spec.operand.metavar,
+		});
 
 	const lazyGroup = (
 		manifest: GroupManifest,
