@@ -9,6 +9,7 @@ import type {
 	Suggestion,
 } from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
+import type { NonEmptyString } from '@optique/core/nonempty';
 
 import { copyOf } from '../args/copy.ts';
 import { doc, nameOf, prose } from './command.ts';
@@ -47,7 +48,7 @@ const NO_FOOTER: Message = [];
 interface Built {
 	readonly commands: readonly CommandParser<never>[];
 	readonly screen?: Screen<never>;
-	readonly operand?: string;
+	readonly operand?: NonEmptyString;
 }
 
 /** Where words land among a program's commands. */
@@ -65,7 +66,7 @@ export interface Landing<C extends Context> {
 export interface LandedOperand {
 	/** The path to its group. */
 	readonly group: readonly string[];
-	readonly metavar: string;
+	readonly metavar: NonEmptyString;
 	/** The word typed for it; none when it was left out. */
 	readonly word?: string;
 	/** Whether a `--` before the word quoted it. */

@@ -6,6 +6,7 @@ import { argument, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 import type { ValueParser } from '@optique/core/valueparser';
 
+import { overriding } from '../../args/copy.ts';
 import { choiceWord } from '../../args/offers.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
@@ -16,6 +17,9 @@ import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 
 export const SPECS = ['alpha', 'beta'] as const;
+
+/** Every operand word a value parsed, in order, for a test to clear. */
+export const parsed: string[] = [];
 
 export interface SpecContext extends Context {
 	readonly spec: Operand<string>;
@@ -34,7 +38,10 @@ const wordsOf = (
 	mode: 'sync',
 	metavar,
 	placeholder: '',
-	parse: input => ({ success: true, value: read(input) }),
+	parse: input => {
+		parsed.push(input);
+		return { success: true, value: read(input) };
+	},
 	format: value => value,
 	*suggest(prefix): Iterable<Suggestion> {
 		for (const text of words(prefix))
@@ -42,12 +49,21 @@ const wordsOf = (
 	},
 });
 
+/** An async value of one of `SPECS`, recording each word it parses. */
+const asyncSpec = () => {
+	const value = choiceWord(() => SPECS, { metavar: 'SPEC' });
+	return overriding(value, {
+		parse: input => {
+			parsed.push(input);
+			return value.parse(input);
+		},
+	});
+};
+
 /** The spec's value, sync or async: a source the task derives from. */
 const specValue = (mode: Mode) =>
 	dependency(
-		mode === 'sync'
-			? wordsOf('SPEC', () => SPECS)
-			: choiceWord(() => SPECS, { metavar: 'SPEC' }),
+		mode === 'sync' ? wordsOf('SPEC', () => SPECS) : asyncSpec(),
 	);
 
 /** What a verb's run saw: its run's context's operands and its own. */
@@ -64,8 +80,8 @@ const seen = (
 /**
  * `fx`: `spec [SPEC]`, an operand group over `show [ID]`, `status` and
  * `task [TASK]`, itself one over `claim --owner OWNER` and `log`, its
- * task derived from the spec typed before it; beside a plain group and
- * a leaf.
+ * task derived from the spec typed before it, and `notes`, a group with
+ * a screen; beside a plain group and a leaf, and with its commands.
  */
 export function operandProgram(mode: Mode = 'sync') {
 	const root = commands(config).over();
@@ -106,78 +122,82 @@ export function operandProgram(mode: Mode = 'sync') {
 		],
 		over: (ctx, typed) => ({ ...ctx, task: typed }),
 	});
-	return root.program({
-		name: 'fx',
-		commands: [
-			root.operandGroup({
-				name: 'spec',
-				description: 'Read one spec.',
-				operand: {
-					metavar: 'SPEC',
-					value: spec,
-					description: 'The spec.',
-				},
-				commands: [
-					specs.leaf({
-						name: 'show',
-						description: 'Show it.',
-						args: object({
-							id: optional(argument(string({ metavar: 'ID' }))),
+	const members = [
+		root.operandGroup({
+			name: 'spec',
+			description: 'Read one spec.',
+			operand: {
+				metavar: 'SPEC',
+				value: spec,
+				description: 'The spec.',
+			},
+			commands: [
+				specs.leaf({
+					name: 'show',
+					description: 'Show it.',
+					args: object({
+						id: optional(argument(string({ metavar: 'ID' }))),
+					}),
+					plan: ({ id }) =>
+						seen({ id }) as unknown as Action<SpecContext>,
+				}),
+				specs.leaf({
+					name: 'status',
+					description: 'Its status.',
+					plan: () => seen() as unknown as Action<SpecContext>,
+				}),
+				task,
+				specs.group({
+					name: 'notes',
+					description: 'Its notes.',
+					commands: [
+						specs.leaf({
+							name: 'add',
+							description: 'Add one.',
+							plan: () => ({ steps: [] }),
 						}),
-						plan: ({ id }) =>
-							seen({ id }) as unknown as Action<SpecContext>,
-					}),
-					specs.leaf({
-						name: 'status',
-						description: 'Its status.',
-						plan: () => seen() as unknown as Action<SpecContext>,
-					}),
-					task,
-					specs.group({
-						name: 'notes',
-						description: 'Its notes.',
-						commands: [
-							specs.leaf({
-								name: 'add',
-								description: 'Add one.',
-								plan: () => ({ steps: [] }),
-							}),
-						],
-						screen: ctx => {
-							ctx.out('a screen of notes');
-							return 0;
-						},
-					}),
-				],
-				over: (ctx, typed) => ({ ...ctx, spec: typed }),
-			}),
-			root.group({
-				name: 'dev',
-				description: 'Run it here.',
-				commands: [
-					root.leaf({
-						name: 'start',
-						description: 'Start it.',
-						args: object({ fresh: flag('--fresh') }),
-						plan: () => ({ steps: [] }),
-					}),
-					root.leaf({
-						name: 'stop',
-						description: 'Stop it.',
-						plan: () => ({ steps: [] }),
-					}),
-				],
-			}),
-			root.leaf({
-				name: 'doctor',
-				description: 'Check it.',
-				plan: () => ({ steps: [] }),
-			}),
-		],
-		session: () => ({
-			context: base => ({ ...base, root: process.cwd() }),
+					],
+					screen: ctx => {
+						ctx.out('a screen of notes');
+						return 0;
+					},
+				}),
+			],
+			over: (ctx, typed) => ({ ...ctx, spec: typed }),
 		}),
-	});
+		root.group({
+			name: 'dev',
+			description: 'Run it here.',
+			commands: [
+				root.leaf({
+					name: 'start',
+					description: 'Start it.',
+					args: object({ fresh: flag('--fresh') }),
+					plan: () => ({ steps: [] }),
+				}),
+				root.leaf({
+					name: 'stop',
+					description: 'Stop it.',
+					plan: () => ({ steps: [] }),
+				}),
+			],
+		}),
+		root.leaf({
+			name: 'doctor',
+			description: 'Check it.',
+			plan: () => ({ steps: [] }),
+		}),
+	];
+	return Object.assign(
+		root.program({
+			name: 'fx',
+			commands: members,
+			session: () => ({
+				context: base => ({ ...base, root: process.cwd() }),
+			}),
+		}),
+		{ commands: members },
+	);
 }
 
 /** One run of `program` off a terminal, hermetic to the home's config. */
