@@ -24,6 +24,7 @@ import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 
+import { copyOf } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
 import { form, place } from '../builder/fields.ts';
 import type { Place } from '../builder/fields.ts';
@@ -58,7 +59,6 @@ import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import {
 	builders,
 	commandAt,
-	copyOf,
 	isBuilt,
 	isGroup,
 	isTolerant,

@@ -9,6 +9,7 @@ import type {
 } from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
 
+import { copyOf } from '../args/copy.ts';
 import { doc, prose } from './command.ts';
 import type {
 	BareLeafSpec,
@@ -56,16 +57,6 @@ const TOLERANT = new WeakSet<object>();
 const notBuilt = () => {
 	throw new Refusal('not built yet');
 };
-
-/**
- * `value` copied by its property descriptors: a spread drops the
- * non-enumerable properties Optique keeps on parsers and doc fragments.
- */
-export const copyOf = <V extends object>(value: V): V =>
-	Object.create(
-		Object.getPrototypeOf(value),
-		Object.getOwnPropertyDescriptors(value),
-	);
 
 /** Every word that names `parser`: its name, then its aliases. */
 const namesOf = (parser: CommandParser<never>) => {
