@@ -14,6 +14,7 @@ import type { KitContext } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Route } from '../command.ts';
 import { commands } from '../program.ts';
+import { manifestAt } from '../routes.ts';
 import { config } from './fixture.ts';
 
 const { program } = commands(config).over<KitContext>();
@@ -311,5 +312,52 @@ describe('the running program over routes', () => {
 		);
 		expect(code).toBe(0);
 		expect(seen).toEqual([false, false, false]);
+	});
+});
+
+describe('manifestAt', () => {
+	test('is the manifest of the group a path names, its nested groups and operands included', () => {
+		expect(manifestAt(ROUTES, ['spec'])).toEqual({
+			name: 'spec',
+			description: 'Read and write one spec.',
+			leaves: {
+				show: 'Show a spec.',
+				status: "Show a spec's state.",
+				task: "Move a spec's tasks.",
+			},
+			operand: {
+				metavar: 'SPEC',
+				description: 'The spec, by its name.',
+			},
+			groups: {
+				task: {
+					name: 'task',
+					description: "Move a spec's tasks.",
+					leaves: {
+						claim: 'Claim a task.',
+						log: "Write to a task's log.",
+					},
+					operand: {
+						metavar: 'TASK',
+						description: 'The task, by its id.',
+					},
+				},
+			},
+		});
+		expect(manifestAt(ROUTES, ['ship'])).toEqual({
+			name: 'deploy',
+			description: 'Ship a release.',
+			aliases: ['ship'],
+			leaves: {
+				apply: 'Apply a release to an environment.',
+				promote: 'Promote staging to production.',
+			},
+		});
+		expect(manifestAt(ROUTES, ['spec', 'task'])?.name).toBe('task');
+	});
+
+	test('is none for no path, a leaf or a word that names nothing', () => {
+		for (const path of [[], ['doctor'], ['nope'], ['deploy', 'apply']])
+			expect(manifestAt(ROUTES, path)).toBeUndefined();
 	});
 });

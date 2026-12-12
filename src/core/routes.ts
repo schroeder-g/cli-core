@@ -9,6 +9,7 @@ import { nameOf } from './command.ts';
 import type {
 	CommandParser,
 	Context,
+	GroupManifest,
 	Member,
 	Route,
 } from './command.ts';
@@ -24,6 +25,47 @@ export type Purpose = 'run' | 'help' | 'complete' | 'build';
 interface Walk {
 	readonly purpose: Purpose;
 	readonly above: readonly string[];
+}
+
+/** `route`'s manifest, its nested groups' included. */
+function manifestOf(route: Route<never>): GroupManifest | undefined {
+	if (route.group === undefined) return undefined;
+	const { members, operand } = route.group;
+	const groups = members.flatMap(member => {
+		const nested = manifestOf(member);
+		return nested === undefined ? [] : [[member.name, nested] as const];
+	});
+	return {
+		name: route.name,
+		description: route.description,
+		...(route.aliases === undefined ? {} : { aliases: route.aliases }),
+		leaves: Object.fromEntries(
+			members.map(({ name, description }) => [name, description]),
+		),
+		...(operand === undefined ? {} : { operand }),
+		...(groups.length === 0
+			? {}
+			: { groups: Object.fromEntries(groups) }),
+	};
+}
+
+/**
+ * The manifest of the group `path` names among `routes`, by names or
+ * aliases, its nested groups and operand included; none for a path
+ * that is empty, names nothing or ends on a leaf.
+ */
+export function manifestAt(
+	routes: readonly Route<never>[],
+	path: readonly string[],
+): GroupManifest | undefined {
+	let members = routes;
+	let found: Route<never> | undefined;
+	for (const word of path) {
+		found = members.find(member => names(member, word));
+		if (found === undefined) return undefined;
+		members = found.group?.members ?? [];
+	}
+	return found === undefined ? undefined : manifestOf(found);
 }
 
 /** Throws unless every route among `members` loads something. */

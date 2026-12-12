@@ -16,6 +16,7 @@ export * from './core/logging.ts';
 export * from './core/plan.ts';
 export * from './core/program.ts';
 export * from './core/prompt.ts';
+export { manifestAt } from './core/routes.ts';
 export * from './core/store.ts';
 export * from './core/stdin.ts';
 export * from './core/streams.ts';

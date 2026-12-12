@@ -149,12 +149,15 @@ export interface OperandManifest {
 
 /**
  * A group as help and completion show it: its name, its description
- * and each leaf's, in order.
+ * and each command's, in order, and each group's under it.
  */
 export interface GroupManifest {
 	readonly name: string;
 	readonly description: string;
 	readonly leaves: Readonly<Record<string, string>>;
+	readonly aliases?: readonly string[];
+	readonly operand?: OperandManifest;
+	readonly groups?: Readonly<Record<string, GroupManifest>>;
 }
 
 /**
