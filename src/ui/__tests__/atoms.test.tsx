@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 
 import { Hints } from '../atoms/Hints.tsx';
 import { Link } from '../atoms/Link.tsx';
+import { Notice } from '../atoms/Notice.tsx';
+import { Title } from '../atoms/Title.tsx';
 import { hintLine, hintWidth } from '../hints.ts';
 import type { Hint } from '../hints.ts';
 import { hyperlink } from '../hyperlink.ts';
@@ -44,6 +46,35 @@ describe('hintLine', () => {
 			),
 		).toBe(line);
 		expect(hintWidth(hints)).toBe(line.length);
+	});
+});
+
+describe('a screen line', () => {
+	const cut = (line: ReactNode) =>
+		linesOf(renderToString(line, { columns: 20 }));
+
+	test('is cut at the edge with … rather than wrapped: the title, the hints and the notice', () => {
+		expect(
+			cut(
+				<Title
+					name='a long title'
+					sub='over a long thing'
+				/>,
+			),
+		).toEqual(['a long title  over …']);
+		expect(
+			cut(
+				<Hints
+					hints={[
+						['enter', 'runs it'],
+						['q', 'quits'],
+					]}
+				/>,
+			),
+		).toEqual(['enter runs it · q q…']);
+		expect(
+			cut(<Notice text='the server did not answer in time' />),
+		).toEqual(['the server did not …']);
 	});
 });
 

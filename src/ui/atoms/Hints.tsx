@@ -10,5 +10,12 @@ export function Hints({
 }: {
 	readonly hints: readonly Hint[];
 }): ReactNode {
-	return <Text dimColor>{hintLine(hints)}</Text>;
+	return (
+		<Text
+			dimColor
+			wrap='truncate-end'
+		>
+			{hintLine(hints)}
+		</Text>
+	);
 }

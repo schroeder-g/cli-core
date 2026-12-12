@@ -11,6 +11,11 @@ export function Notice({
 }): ReactNode {
 	if (text === undefined || text === '') return null;
 	return (
-		<Text color={tone === 'warning' ? 'yellow' : 'cyan'}>{text}</Text>
+		<Text
+			color={tone === 'warning' ? 'yellow' : 'cyan'}
+			wrap='truncate-end'
+		>
+			{text}
+		</Text>
 	);
 }
