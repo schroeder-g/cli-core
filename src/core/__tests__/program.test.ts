@@ -1,13 +1,21 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { fixtureTree, stdin, terminal } from '../../testing/index.ts';
+import {
+	fixtureTree,
+	hermetic,
+	runCaptured,
+	screen,
+	stdin,
+	terminal,
+} from '../../testing/index.ts';
 import { builders } from '../builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
+import { commands } from '../program.ts';
 import type { Session } from '../program.ts';
-import { run } from './fixture.ts';
+import { config, fixture, LAZY, run } from './fixture.ts';
 
 const SECRET_VALUE = 'hunter2';
 
@@ -67,6 +75,20 @@ const fixtures = (ran: string[]) =>
 			name: 'peek',
 			description: 'Reads.',
 			plan: () => Promise.resolve(action(ran, true)),
+		}),
+		leaf({
+			name: 'preview',
+			description: 'Answers its own dry run.',
+			plan: () => ({
+				dryRun: 'self',
+				describe: () => {
+					throw new Error('a self-answering action is never described');
+				},
+				run: ctx => {
+					ctx.stdout.write(ctx.dryRun ? 'would write\n' : 'wrote\n');
+					return 0;
+				},
+			}),
 		}),
 		leaf({
 			name: 'fail',
@@ -142,7 +164,7 @@ describe('the program run', () => {
 		}
 	});
 
-	test('the brief opens the root help, the description follows its usage, the footer closes every page', async () => {
+	test('the brief opens the root help, the description follows its usage, the footer and the exit codes close every page', async () => {
 		const root = await run(['--help']);
 		const [brief, usage, blank, description] = root.stdout.split('\n');
 		expect(brief).toBe('Fixes things.');
@@ -152,15 +174,31 @@ describe('the program run', () => {
 			'A fixture over every kind of command the core offers.',
 		);
 		expect(root.stdout).toMatch(
-			/\n\nEach command explains itself under fx help COMMAND\.\n$/,
+			/\n\nEach command explains itself under fx help COMMAND\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 		const dev = await run(['dev', '--help']);
 		expect(dev.stdout).toMatch(/^Usage: fx dev /);
 		expect(dev.stdout).not.toContain('Fixes things.');
 		expect(dev.stdout).not.toContain('every kind of command');
 		expect(dev.stdout).toMatch(
-			/\n\nEach command explains itself under fx help COMMAND\.\n$/,
+			/\n\nEach command explains itself under fx help COMMAND\.\n\nExit codes: [^\n]+\.\n$/,
 		);
+	});
+
+	test('colours help on a terminal, unless the env names NO_COLOR', async () => {
+		const ESC = '\u001b[';
+
+		const help = async (env?: Record<string, string>) => {
+			const stdout = screen();
+			const { code } = await run(['--help'], { stdout, env });
+			expect(code).toBe(0);
+			return stdout.text();
+		};
+
+		expect(await help()).toContain(ESC);
+		const plain = await help({ NO_COLOR: '1' });
+		expect(plain).toContain('Usage: fx');
+		expect(plain).not.toContain(ESC);
 	});
 
 	test("a leaf's help lists its flags under Flags, the globals after them", async () => {
@@ -295,6 +333,56 @@ describe('the program run', () => {
 		).toBe(1);
 	});
 
+	test("a lazy group loads for the run's command words, which it may read to load less", async () => {
+		const asked: (readonly string[])[] = [];
+		const { leaf: own, group, program } = commands(config).over();
+
+		const nothing = () => ({ steps: [] });
+
+		const recorded = program({
+			name: 'rc',
+			commands: [
+				{
+					manifest: LAZY,
+					load: words => {
+						asked.push(words);
+						return group({
+							name: LAZY.name,
+							description: LAZY.description,
+							commands: [
+								own({
+									name: 'up',
+									description: LAZY.leaves.up,
+									plan: nothing,
+								}),
+								own({
+									name: 'down',
+									description: LAZY.leaves.down,
+									plan: nothing,
+								}),
+							],
+						});
+					},
+				},
+				own({ name: 'other', description: 'Other.', plan: nothing }),
+			],
+			session: () => ({ context: base => base }),
+		});
+		for (const argv of [
+			['-q', 'infra', 'up'],
+			['help', 'infra'],
+			['completion', 'zsh', 'infra', 'u'],
+			['--dry-run', '--config', 'fx.toml', 'infra', 'down'],
+		])
+			await runCaptured(recorded.run, argv, { load: hermetic(config) });
+		expect(asked).toEqual([
+			['infra', 'up'],
+			['help', 'infra'],
+			['completion', 'zsh', 'infra', 'u'],
+			['infra', 'down'],
+		]);
+	});
+
 	test('builds the context only for a leaf about to plan', async () => {
 		const count = counting();
 		for (const argv of [['--help'], ['completion', 'zsh'], ['dev']])
@@ -311,14 +399,55 @@ describe('the program run', () => {
 	});
 
 	test('opens a screen for its group alone on a terminal', async () => {
-		const tty = () => terminal();
+		const onTerminal = async (argv: readonly string[]) => {
+			const stdout = screen();
+			const ran = await run(argv, {
+				stdin: terminal(),
+				stdout,
+				stderr: screen(),
+			});
+			return { code: ran.code, stdout: stdout.text() };
+		};
 
-		const opened = await run(['dev'], { stdin: tty() });
-		expect(opened.code).toBe(0);
-		expect(opened.stdout).toBe('the dev screen\n');
-		const listed = await run(['--dry-run', 'dev'], { stdin: tty() });
-		expect(listed.code).toBe(2);
-		expect(listed.stdout).toBe('');
+		expect(await onTerminal(['dev'])).toEqual({
+			code: 0,
+			stdout: 'the dev screen\n',
+		});
+		expect(await onTerminal(['--dry-run', 'dev'])).toEqual({
+			code: 2,
+			stdout: '',
+		});
+	});
+
+	test('opens no builder for a bare --dry-run, as it opens no screen for a group', async () => {
+		const input = terminal();
+		const stderr = screen();
+		const ending = setTimeout(() => input.end(), 200);
+		const { code } = await run(['--dry-run'], {
+			stdin: input,
+			stdout: screen(),
+			stderr,
+			env: { NO_COLOR: '1' },
+		});
+		clearTimeout(ending);
+		expect(code).toBe(2);
+		expect(stderr.text()).toStartWith('Fixes things.\nUsage: fx ');
+		expect(fixture.needs([], 'infra', true)).toBe(true);
+		expect(fixture.needs(['--dry-run'], 'infra', true)).toBe(false);
+	});
+
+	test('opens no screen and no builder unless stdin, stdout and stderr are all terminals', async () => {
+		for (const argv of [['dev'], []]) {
+			const input = terminal();
+			const ending = setTimeout(() => input.end(), 200);
+			const { code, stdout, stderr } = await run(argv, {
+				stdin: input,
+			});
+			clearTimeout(ending);
+			expect(code).toBe(2);
+			expect(stdout).toBe('');
+			expect(stderr).toContain('Usage:');
+		}
 	});
 
 	test('refuses a builder path naming no group, or no terminal', async () => {
@@ -377,6 +506,20 @@ describe('the program run', () => {
 		expect(acted.code).toBe(0);
 		expect(acted.stdout).toBe('acted\n');
 		expect(ran).toEqual(['ran', 'ran']);
+	});
+
+	test('runs an action that answers its own dry run, which reads it from its context', async () => {
+		const program = fixtures([]);
+		expect(await run(['--dry-run', 'preview'], { program })).toEqual({
+			code: 0,
+			stdout: 'would write\n',
+			stderr: '',
+		});
+		expect(await run(['preview'], { program })).toEqual({
+			code: 0,
+			stdout: 'wrote\n',
+			stderr: '',
+		});
 	});
 
 	test('maps a failure to 1 and an unknown error to 1 with its stack at debug', async () => {

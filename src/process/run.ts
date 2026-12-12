@@ -52,19 +52,9 @@ async function runStep(
 }
 
 /**
- * Runs the steps in order, stopping at the first that fails, then every
- * `finally` step however the run went. Answers the failing step's code,
- * `128 + n` for a child a signal killed, 127 for a program that could
- * not start, else 0; a `finally` step's failure fails a run that had
- * succeeded, and is logged when the run had already failed. Rejects,
- * after the `finally` steps, with the first error a `resolve()` or a
- * `check()` threw. SIGINT, SIGTERM and SIGHUP are ignored for the whole
- * run, so the child the terminal signalled too finishes cancelling and
- * the `finally` steps run; the plan then stops and answers `128 + n`
- * for that signal, whatever else happened. A plan that succeeded then
- * runs its `then` action, outside the guard, and answers its code.
- * Under `dryRun` the plan is printed, the action described, and
- * nothing runs.
+ * Runs steps until one fails, every `finally` step, then `then` on
+ * success. Answers the failing code, `128 + n` after a signal, or
+ * 127 for a missing program; `dryRun` prints the plan.
  */
 export async function runPlan<C extends Context>(
 	plan: Plan<C>,
@@ -73,11 +63,10 @@ export async function runPlan<C extends Context>(
 	const root = ctx.root;
 	const streams: OutputStreams = ctx;
 	if (ctx.dryRun) {
-		for (const line of [
-			...planLines(plan, root),
-			...(plan.then?.describe(root) ?? []),
-		])
-			lineWriter(streams.stdout)(line);
+		const write = lineWriter(streams.stdout);
+		for (const line of planLines(plan, root)) write(line);
+		if (plan.then?.dryRun === 'self') return await plan.then.run(ctx);
+		for (const line of plan.then?.describe(root) ?? []) write(line);
 		return 0;
 	}
 

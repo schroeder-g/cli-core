@@ -19,8 +19,8 @@ export interface ChecklistScreenKeys {
 	readonly onConfirm: (
 		checked: ReadonlySet<string>,
 	) => string | undefined;
-	/** Every key the checklist leaves. */
-	readonly onKey?: (input: string, key: Key) => void;
+	/** Every key the checklist leaves, with the row the cursor is on. */
+	readonly onKey?: (input: string, key: Key, at: number) => void;
 	/** What the notice says when `holds` keeps a name checked. */
 	readonly heldNotice?: (name: string, by: readonly string[]) => string;
 }
@@ -61,12 +61,12 @@ export function useChecklistScreen(
 	useInput(() => setNotice(undefined));
 	const { index, select } = useScreen(names.length, {
 		onQuit,
-		onKey: (input, key) => {
-			const pointed = names[index];
+		onKey: (input, key, at) => {
+			const pointed = names[at];
 			if (input === ' ' && pointed !== undefined) list.toggle(pointed);
 			else if (input === 'a') list.toggleAll();
 			else if (key.return) setNotice(onConfirm(list.checked));
-			else onKey?.(input, key);
+			else onKey?.(input, key, at);
 		},
 	});
 	useMouse({

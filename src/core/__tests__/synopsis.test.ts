@@ -2,7 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import { formatUsage } from '@optique/core/usage';
 import type { Usage } from '@optique/core/usage';
 
-import { synopsis, synopsisOver } from '../synopsis.ts';
+import { or } from '@optique/core/constructs';
+import { command } from '@optique/core/primitives';
+
+import {
+	BUILDER,
+	COMMANDS_SECTION,
+	doc,
+	FLAGS_SECTION,
+	section,
+	synopsis,
+	withGlobals,
+} from '../../index.ts';
+import type { CommandParser, Context } from '../../index.ts';
+import { hermetic, runCaptured } from '../../testing/index.ts';
+import { builders } from '../builders.ts';
+import { synopsisOver } from '../synopsis.ts';
+import { config, fixture } from './fixture.ts';
 
 const dryRun: Usage[number] = {
 	type: 'optional',
@@ -36,5 +52,58 @@ describe('the synopsis', () => {
 			{ type: 'option', names: ['--fresh'] },
 		];
 		expect(synopsis(leaf)).toBe(leaf);
+	});
+});
+
+describe('a group a program builds itself', () => {
+	const { leaf, group } = builders<Context>();
+
+	const nothing = () => ({ steps: [] });
+
+	const members = () =>
+		[
+			leaf({ name: 'start', description: 'Start.', plan: nothing }),
+			leaf({ name: 'stop', description: 'Stop.', plan: nothing }),
+		] as const;
+
+	const helpOf = async (dev: CommandParser) =>
+		(
+			await runCaptured(fixture.run, ['help', 'dev'], {
+				load: hermetic(config),
+				program: withGlobals(
+					or(
+						dev,
+						leaf({ name: 'x', description: 'X.', plan: nothing }),
+					),
+				),
+			})
+		).stdout;
+
+	test("shows the help page group() gives, through the root's synopsis and sections", async () => {
+		const own = command(
+			'dev',
+			section(COMMANDS_SECTION, or(...members())),
+			{ description: doc('Run it here.'), usageLine: synopsis },
+		);
+		const page = await helpOf(own);
+		expect(page).toBe(
+			await helpOf(
+				group({
+					name: 'dev',
+					description: 'Run it here.',
+					commands: members(),
+				}),
+			),
+		);
+		expect(page).toContain(`\n${COMMANDS_SECTION}:\n`);
+		expect(page).toContain(`\n${FLAGS_SECTION}:\n`);
+		expect(page).toMatch(/COMMAND \[ARG\.\.\.\]/);
+	});
+
+	test("the builder's leaf is BUILDER unless the program names another", async () => {
+		const { stdout } = await runCaptured(fixture.run, ['--help'], {
+			load: hermetic(config),
+		});
+		expect(stdout).toMatch(new RegExp(`\\n  ${BUILDER}\\s+Build`));
 	});
 });

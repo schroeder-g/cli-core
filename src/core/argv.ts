@@ -5,6 +5,10 @@ export const DRY_RUN_OPTION = '--dry-run';
 
 export const CONFIG_OPTION = '--config';
 
+export const JSON_OPTION = '--json';
+
+export const YES_OPTION = '--yes';
+
 export const QUIET_FLAGS = ['-q', '--quiet'] as const;
 
 export const VERBOSE_SHORT = '-v';
@@ -20,6 +24,9 @@ export const COMPLETION = 'completion';
 
 export const HELP = 'help';
 
+/** The root words cli-core keeps for commands of its own. */
+export const RESERVED_WORDS = [HELP, COMPLETION] as const;
+
 const VERBOSE_LEVELS: readonly LogLevel[] = [
 	BASE_LEVEL,
 	'debug',
@@ -34,11 +41,40 @@ const isQuiet = (token: string): boolean =>
 const isVerbose = (token: string): boolean =>
 	token === VERBOSE_LONG || /^-v+$/.test(token);
 
-const isGlobal = (token: string): boolean =>
+const isHelp = (token: string): boolean =>
+	(HELP_FLAGS as readonly string[]).includes(token);
+
+const isConfig = (token: string): boolean =>
+	token === CONFIG_OPTION || token.startsWith(`${CONFIG_OPTION}=`);
+
+/**
+ * The globals a program opts into: `--json`, which asks for the result
+ * alone, as JSON, and `--yes`, which answers every confirmation. Each
+ * is on the context, false when the program declares none.
+ */
+export interface DeclaredGlobals {
+	readonly json?: boolean;
+	readonly yes?: boolean;
+}
+
+const isDeclared = (
+	token: string,
+	{ json, yes }: DeclaredGlobals,
+): boolean =>
+	(json === true && token === JSON_OPTION)
+	|| (yes === true && token === YES_OPTION);
+
+/** Whether `token` is an option the root takes under every command. */
+export const isGlobal = (
+	token: string,
+	declared: DeclaredGlobals = {},
+): boolean =>
 	token === DRY_RUN_OPTION
-	|| token === CONFIG_OPTION
+	|| isDeclared(token, declared)
+	|| isConfig(token)
 	|| isQuiet(token)
-	|| isVerbose(token);
+	|| isVerbose(token)
+	|| isHelp(token);
 
 /** The tokens before `--`, the only ones the reader reads. */
 const beforeTerminator = (
@@ -78,17 +114,36 @@ export interface ArgvReader {
 	readonly words: (argv: readonly string[]) => string[];
 	/** The option tokens, a valued option's value included. */
 	readonly optionTokens: (argv: readonly string[]) => string[];
-	/** An argv of globals alone, which opens the builder on a terminal. */
+	/**
+	 * An argv of globals alone, with the value a valued one takes, which
+	 * opens the builder on a terminal.
+	 */
 	readonly bare: (argv: readonly string[]) => boolean;
 	/**
 	 * The command words of an argv that carries nothing but them and the
 	 * globals: no other option, no `--`. Empty for any other argv.
 	 */
 	readonly plainWords: (argv: readonly string[]) => string[];
+	/**
+	 * A help flag before `--`, never as a valued option's value, or the
+	 * help command.
+	 */
 	readonly wantsHelp: (argv: readonly string[]) => boolean;
 }
 
-export function argvReader(valued: ReadonlySet<string>): ArgvReader {
+/**
+ * The reader of a program's argv: `valued` names the options whose next
+ * token is their value, and `declared` the globals the program opts
+ * into, read as the root's own.
+ */
+export function argvReader(
+	valued: ReadonlySet<string>,
+	declared: DeclaredGlobals = {},
+): ArgvReader {
+	// A help flag asks for help, so it never leaves an argv bare or plain.
+	const runsAsGiven = (token: string): boolean =>
+		isGlobal(token, declared) && !isHelp(token);
+
 	const words = (argv: readonly string[]): string[] => {
 		const found: string[] = [];
 		for (let i = 0; i < argv.length; i++) {
@@ -99,38 +154,59 @@ export function argvReader(valued: ReadonlySet<string>): ArgvReader {
 		return found;
 	};
 
+	const flagsHelp = (argv: readonly string[]): boolean => {
+		for (let i = 0; i < argv.length; i++) {
+			const token = argv[i] ?? '';
+			if (token === '--') return false;
+			if (valued.has(token)) i++;
+			else if (isHelp(token)) return true;
+		}
+		return false;
+	};
+
+	const isValue = (argv: readonly string[], at: number): boolean =>
+		valued.has(argv[at - 1] ?? '');
+
 	return {
 		words,
 		optionTokens: argv =>
 			argv.filter(
 				(token, i) => isOption(token) || valued.has(argv[i - 1] ?? ''),
 			),
-		bare: argv => words(argv).length === 0 && argv.every(isGlobal),
+		bare: argv =>
+			words(argv).length === 0
+			&& argv.every(
+				(token, at) => runsAsGiven(token) || isValue(argv, at),
+			),
 		plainWords: argv =>
-			argv.every(token => !isOption(token) || isGlobal(token))
+			argv.every(
+				(token, at) =>
+					!isOption(token) || runsAsGiven(token) || isValue(argv, at),
+			)
 				? words(argv)
 				: [],
 		// Help shows static defaults and reads no source; and under Optique
 		// 1.3.6 a registered context annotates a group's undefined state
 		// into an object its `or` cannot render help from ("{} is not
 		// iterable").
-		wantsHelp: argv =>
-			beforeTerminator(argv).some(token =>
-				(HELP_FLAGS as readonly string[]).includes(token),
-			) || words(argv)[0] === HELP,
+		wantsHelp: argv => flagsHelp(argv) || words(argv)[0] === HELP,
 	};
 }
 
 /**
- * The file `--config` names, read lexically, for a run that skips the
- * parse.
+ * The file the first `--config FILE` or `--config=FILE` names, read
+ * lexically, for a run that skips the parse.
  */
 export const configFromArgv = (
 	argv: readonly string[],
 ): string | undefined => {
 	const tokens = beforeTerminator(argv);
-	const at = tokens.indexOf(CONFIG_OPTION);
-	return at === -1 ? undefined : tokens[at + 1];
+	const at = tokens.findIndex(isConfig);
+	const token = tokens[at];
+	if (token === undefined) return undefined;
+	return token === CONFIG_OPTION
+		? tokens[at + 1]
+		: token.slice(CONFIG_OPTION.length + 1);
 };
 
 /**

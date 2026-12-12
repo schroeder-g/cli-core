@@ -1,13 +1,10 @@
 import { constants as os } from 'node:os';
 
-import { Failure, messageOf, Refusal } from './errors.ts';
+import { Failure, messageOf, REFUSED, Refusal } from './errors.ts';
 import { log } from './logging.ts';
 
 /** A failure the program detected itself, or an error nothing explains. */
 export const FAILED = 1;
-
-/** A usage error, or a refusal before any step. */
-export const REFUSED = 2;
 
 /** A program that could not start. */
 export const CANNOT_SPAWN = 127;
@@ -28,14 +25,31 @@ export const signalExit = (signal: NodeJS.Signals): number =>
 /** A run an interrupt ended. */
 export const INTERRUPTED: number = signalExit('SIGINT');
 
+/** What one exit code means, as help lists it. */
+export interface ExitMeaning {
+	readonly code: number;
+	readonly means: string;
+}
+
 /**
- * A refusal exits 2, a failure 1 with its message, anything else 1
- * with its stack at debug.
+ * cli-core's own exit codes and what each means, the table help closes
+ * on unless a program declares its own.
+ */
+export const EXIT_CODES: readonly ExitMeaning[] = [
+	{ code: 0, means: 'done' },
+	{ code: FAILED, means: 'failed' },
+	{ code: REFUSED, means: 'refused or a usage error' },
+	{ code: INTERRUPTED, means: 'interrupted' },
+];
+
+/**
+ * A refusal exits with its code, a failure 1 with its message,
+ * anything else 1 with its stack at debug.
  */
 export const exitCode = (error: unknown): number => {
 	if (error instanceof Exit) return error.code;
 	log.error(messageOf(error));
-	if (error instanceof Refusal) return REFUSED;
+	if (error instanceof Refusal) return error.exitCode;
 	if (
 		!(error instanceof Failure)
 		&& error instanceof Error
@@ -44,3 +58,5 @@ export const exitCode = (error: unknown): number => {
 		log.debug(error.stack);
 	return FAILED;
 };
+
+export { REFUSED } from './errors.ts';

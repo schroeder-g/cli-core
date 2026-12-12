@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Failure } from '../../core/errors.ts';
@@ -18,6 +26,9 @@ const PRINT_TOKEN = [
 	'-e',
 	'console.log(process.env.TOKEN + " " + process.argv[1])',
 ];
+
+/** Well under the 5 s the programs run for, well over a timeout's end. */
+const TIMEOUT_BOUND_MS = 3000;
 
 let lines: string[] = [];
 
@@ -81,6 +92,70 @@ describe('capture', () => {
 	});
 });
 
+describe('capture under a timeout', () => {
+	test('ends a program that outlasts it, and says it timed out', async () => {
+		const started = performance.now();
+		const result = await capture(
+			[
+				'bun',
+				'-e',
+				'console.log("begun"); setInterval(() => {}, 1000)',
+			],
+			{ timeoutMs: 500 },
+		);
+		expect(result).toEqual({
+			code: 143,
+			stdout: 'begun\n',
+			stderr: '',
+			timedOut: true,
+		});
+		expect(performance.now() - started).toBeLessThan(TIMEOUT_BOUND_MS);
+	});
+
+	test('kills a program that ignores SIGTERM once the grace has passed', async () => {
+		const result = await capture(
+			[
+				'bun',
+				'-e',
+				'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)',
+			],
+			{ timeoutMs: 500 },
+		);
+		expect(result).toMatchObject({ code: 137, timedOut: true });
+	});
+
+	let dir = '';
+
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'cli-core-capture-'));
+	});
+
+	afterEach(() => {
+		try {
+			process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')));
+		} catch {}
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	test('answers once the program has gone, though what it started still holds its output', async () => {
+		const started = performance.now();
+		const result = await capture(
+			['sh', '-c', 'sleep 5 & echo $! > "$0"; wait', join(dir, 'pid')],
+			{ timeoutMs: 200 },
+		);
+		expect(result.timedOut).toBe(true);
+		expect(performance.now() - started).toBeLessThan(TIMEOUT_BOUND_MS);
+	});
+
+	test('answers a program that ends in time as it would without one', async () => {
+		expect(
+			await capture(['bun', '-e', 'process.exit(3)'], {
+				timeoutMs: 5000,
+			}),
+		).toEqual({ code: 3, stdout: '', stderr: '' });
+	});
+});
+
 describe('captureOrFail', () => {
 	test("answers the program's stdout as it printed it", async () => {
 		expect(
@@ -108,6 +183,18 @@ describe('captureOrFail', () => {
 				cause: (stderr, code) => `${stderr.split('\n')[0]} (${code})`,
 			}),
 		).rejects.toThrow(/failed: a \(3\)$/);
+	});
+
+	test('fails a program that outlasts its timeout, naming the command and the time it was given', async () => {
+		await expect(
+			captureOrFail(['sleep', '5'], {
+				timeoutMs: 200,
+				cwd: '.',
+				absent: /./,
+			}),
+		).rejects.toThrow(
+			new Failure('sleep 5 timed out in . after 0.2 s'),
+		);
 	});
 
 	test('answers nothing when stderr says the thing read is absent', async () => {
@@ -140,5 +227,13 @@ describe('formatCapture', () => {
 		expect(
 			formatCapture(['git', 'status'], { root: ROOT, cwd: ROOT }),
 		).toBe('in .: git status');
+		expect(
+			formatCapture(['gh', 'auth', 'status'], {
+				env: { PLAIN: 'shown' },
+				unset: ['GH_TOKEN', 'GITHUB_TOKEN'],
+			}),
+		).toBe(
+			'in .: gh auth status  env: PLAIN  unset: GH_TOKEN, GITHUB_TOKEN',
+		);
 	});
 });

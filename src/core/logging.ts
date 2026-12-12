@@ -29,8 +29,8 @@ const format = getTextFormatter({
 });
 
 const line = (record: LogRecord): string =>
-	// A message carrying a path or a child's output cannot drive the
-	// terminal: every control character but a newline or a tab is text.
+	// A path or a child's output in a message cannot drive the terminal
+	// or hide what it says.
 	visibleText(format(record).trimEnd(), ['\n', '\t']);
 
 /**

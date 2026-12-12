@@ -2,8 +2,9 @@ import type { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
 import type { InputStream } from '../core/streams.ts';
+import { keepingListeners } from './listeners.ts';
 import { screen, terminal } from './streams.ts';
-import type { Captured } from './streams.ts';
+import type { TerminalOutput, TerminalSize } from './streams.ts';
 
 const POLL_MS = 15;
 
@@ -25,12 +26,14 @@ export interface Step {
 	readonly key: string;
 	/** Done once the screen satisfies the step, before the key. */
 	readonly act?: () => void;
+	/** A key to type, if any, while the step is unsatisfied. */
+	readonly press?: (now: string, before: string) => string | undefined;
 }
 
 /** A view open on a fake terminal, its result pending. */
 export interface Opened<T> {
 	readonly input: InputStream & PassThrough;
-	readonly out: Captured;
+	readonly out: TerminalOutput;
 	readonly pending: Promise<T>;
 }
 
@@ -91,16 +94,52 @@ export const matching = (
 	act,
 });
 
-/** Opens a view through `start` on a fake terminal drawing to `out`. */
+/**
+ * Once `frame(screen)` matches `pattern`, typing `press` until then on
+ * each new `place`, the frame by default; a null place, as between a
+ * form's fields, and the step's first frame take none.
+ */
+export function seeking(
+	pattern: RegExp,
+	press: string,
+	key: string,
+	frame: (now: string) => string = now => now,
+	place: (drawn: string) => string | null = drawn => drawn,
+): Step {
+	let last: string | null | undefined;
+	return {
+		label: `a frame matching ${pattern}, pressing ${JSON.stringify(press)}`,
+		until: now => pattern.test(frame(now)),
+		key,
+		press: (now, before) => {
+			last ??= place(frame(before));
+			const at = place(frame(now));
+			if (at === null || at === last) return undefined;
+			last = at;
+			return press;
+		},
+	};
+}
+
+/**
+ * Opens a view through `start` on a fake terminal of `size` drawing to
+ * `out`; once the view ends, the signal listeners Ink added are off the
+ * process.
+ */
 export const open = <T>(
 	start: (
 		input: InputStream & PassThrough,
-		out: Captured,
+		out: TerminalOutput,
 	) => Promise<T>,
+	size?: Partial<TerminalSize>,
 ): Opened<T> => {
 	const input = terminal();
-	const out = screen();
-	return { input, out, pending: start(input, out) };
+	const out = screen(size);
+	return {
+		input,
+		out,
+		pending: keepingListeners(() => start(input, out)),
+	};
 };
 
 /**
@@ -119,7 +158,8 @@ export async function drive<T>(
 	for (const step of steps) {
 		const before = stripVTControlCharacters(out.text());
 		const deadline = Date.now() + timeoutMs;
-		while (!step.until(stripVTControlCharacters(out.text()), before)) {
+		let now = before;
+		while (!step.until(now, before)) {
 			if (Date.now() > deadline) {
 				input.write('q');
 				await Promise.race([
@@ -130,7 +170,10 @@ export async function drive<T>(
 					`the screen never showed ${step.label}; it reads:\n${stripVTControlCharacters(out.text()).slice(-TAIL)}\n${context()}`,
 				);
 			}
+			const typed = step.press?.(now, before);
+			if (typed !== undefined) input.write(typed);
 			await Bun.sleep(pollMs);
+			now = stripVTControlCharacters(out.text());
 		}
 		step.act?.();
 		// A frame is drawn at commit, and the input handlers it mounts

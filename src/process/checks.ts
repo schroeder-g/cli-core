@@ -8,9 +8,11 @@ import {
 import { dirname, resolve } from 'node:path';
 
 import type { Awaitable } from '../core/command.ts';
+import { messageOf } from '../core/errors.ts';
 import { FAILED } from '../core/exit.ts';
 import type { OutputStream } from '../core/streams.ts';
 import { lineWriter } from '../core/streams.ts';
+import { visibleText } from '../core/text.ts';
 import { LOOKS } from '../ui/glyphs.ts';
 import { LOG_MODE, spawnChild, SpawnFailure } from './spawn.ts';
 
@@ -20,8 +22,9 @@ const TAIL_LINES = 20;
 const OUTPUT_INDENT = '    ';
 
 /**
- * How a check ended: a failure always carries the fix for it, and may
- * carry the lines of its output the report shows under it.
+ * How a check ended: a failure carries the fix for it, empty for a
+ * check that threw, and may carry the lines of its output the report
+ * shows under it.
  */
 export type CheckOutcome =
 	| { readonly ok: true; readonly detail: string }
@@ -37,6 +40,9 @@ export interface Check {
 	readonly name: string;
 	run(): Awaitable<CheckOutcome>;
 }
+
+/** A check's outcome under the check's name. */
+export type NamedOutcome = CheckOutcome & { readonly name: string };
 
 /**
  * A check that runs `runs` in turn in `cwd`, stopping at the first that
@@ -84,38 +90,73 @@ export async function allInOrder<T, R>(
 const plural = (count: number): string =>
 	`${count} ${count === 1 ? 'check' : 'checks'}`;
 
-function reportLines(name: string, outcome: CheckOutcome): string[] {
+function reportLines({ name, ...outcome }: NamedOutcome): string[] {
 	const head = (glyph: string, ...rest: string[]) =>
-		[glyph, name, ...rest].filter(part => part !== '').join(' ');
+		[glyph, name, ...rest.map(part => visibleText(part))]
+			.filter(part => part !== '')
+			.join(' ');
 
 	if (outcome.ok) return [head(LOOKS.done.glyph, outcome.detail)];
 	return [
-		head(LOOKS.failed.glyph, outcome.detail, '—', outcome.fix),
-		...(outcome.output ?? []).map(line => `${OUTPUT_INDENT}${line}`),
+		outcome.fix === ''
+			? head(LOOKS.failed.glyph, outcome.detail)
+			: head(LOOKS.failed.glyph, outcome.detail, '—', outcome.fix),
+		...(outcome.output ?? []).map(
+			line => `${OUTPUT_INDENT}${visibleText(line, ['\t'])}`,
+		),
 	];
 }
 
+const failedWith = (error: unknown): CheckOutcome => ({
+	ok: false,
+	detail: messageOf(error),
+	fix: '',
+});
+
 /**
- * Runs the checks at once and reports each on `stdout` in the order
- * given, as soon as it and those before it have ended: a pass as
- * `✓ name detail`, a failure as `✗ name detail — fix` with its output
- * indented under it, then a count of the failures by name. Answers
- * `FAILED` when any check failed, else 0.
+ * Runs the checks at once and hands each named outcome to `each`, in
+ * the order given, once those before it have ended; a check that throws
+ * fails with its message and no fix. Answers every outcome in order.
+ */
+export async function checkOutcomes(
+	checks: readonly Check[],
+	each: (outcome: NamedOutcome) => void = () => {},
+): Promise<NamedOutcome[]> {
+	const outcomes: NamedOutcome[] = [];
+	await allInOrder(
+		checks,
+		async check => {
+			try {
+				return await check.run();
+			} catch (error) {
+				return failedWith(error);
+			}
+		},
+		(outcome, { name }) => {
+			const named = { name, ...outcome };
+			outcomes.push(named);
+			each(named);
+		},
+	);
+	return outcomes;
+}
+
+/**
+ * Reports each of `checkOutcomes` on `stdout` as `✓ name detail` or
+ * `✗ name detail — fix` over its output, then the failures by name.
+ * Answers `FAILED` when any check failed, else 0.
  */
 export async function runChecks(
 	checks: readonly Check[],
 	stdout: OutputStream,
 ): Promise<number> {
 	const write = lineWriter(stdout);
-	const failed: string[] = [];
-	await allInOrder(
-		checks,
-		check => check.run(),
-		(outcome, { name }) => {
-			for (const line of reportLines(name, outcome)) write(line);
-			if (!outcome.ok) failed.push(name);
-		},
-	);
+	const outcomes = await checkOutcomes(checks, outcome => {
+		for (const line of reportLines(outcome)) write(line);
+	});
+	const failed = outcomes
+		.filter(outcome => !outcome.ok)
+		.map(({ name }) => name);
 	write(
 		failed.length === 0
 			? `${plural(checks.length)} passed`

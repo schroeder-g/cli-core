@@ -1,4 +1,5 @@
 export * from '@optique/core/constructs';
+export * from '@optique/core/dependency';
 export * from '@optique/core/message';
 export * from '@optique/core/modifiers';
 export * from '@optique/core/nonempty';
@@ -32,3 +33,4 @@ export { isDocEntryHidden } from '@optique/core/doc';
 export type { DocEntry, DocPage, DocSection } from '@optique/core/doc';
 export type { OptionName, Usage, UsageTerm } from '@optique/core/usage';
 export * from './options.ts';
+export * from './text.ts';

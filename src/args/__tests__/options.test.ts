@@ -2,19 +2,24 @@ import { describe, expect, test } from 'bun:test';
 
 import { Refusal } from '../../core/errors.ts';
 import {
+	dependency,
 	formatMessage,
 	message,
 	nameList,
+	nameListAsync,
 	names,
 	object,
 	option,
+	optional,
 	parse,
+	scopedNameList,
 	selectNamed,
 	selectOne,
+	string,
 	suggest,
 	timestamp,
 } from '../index.ts';
-import type { Parser } from '../index.ts';
+import type { Mode, Parser } from '../index.ts';
 
 const KNOWN = ['api', 'web', 'portfolio'];
 
@@ -50,7 +55,7 @@ const parsed = async (
 };
 
 const refusal = async (
-	parser: Parser<'sync', unknown, unknown>,
+	parser: Parser<Mode, unknown, unknown>,
 	argv: readonly string[],
 ): Promise<string> => {
 	const result = await parse(parser, argv);
@@ -62,7 +67,7 @@ const refusal = async (
 };
 
 const offered = async (
-	parser: Parser<'sync', unknown, unknown>,
+	parser: Parser<Mode, unknown, unknown>,
 	argv: readonly [string, ...string[]],
 ) =>
 	(await suggest(parser, argv)).map(suggestion =>
@@ -208,6 +213,127 @@ describe('nameList', () => {
 		expect(await refusal(parser, ['-s', 'api'])).toBe(
 			'-s: api is no name; there are no names.',
 		);
+	});
+});
+
+describe('nameListAsync', () => {
+	const later = async () => {
+		await Bun.sleep(1);
+		return KNOWN;
+	};
+
+	const listed = (list: ReturnType<typeof nameListAsync>) =>
+		object({ s: option('-s', list) });
+
+	test('completes against names answered later, the named ones left out', async () => {
+		expect(
+			await offered(listed(nameListAsync(later)), ['-s', 'api,']),
+		).toEqual(['api,web', 'api,portfolio']);
+	});
+
+	test('strict refuses a name the answer lacks, and takes one it holds', async () => {
+		const parser = listed(nameListAsync(later, { strict: true }));
+		expect(await refusal(parser, ['-s', 'api,cli'])).toBe(
+			'-s: cli is no name; the names are api, web, portfolio.',
+		);
+		const result = await parse(parser, ['-s', 'web']);
+		expect(result.success && result.value).toEqual({ s: ['web'] });
+	});
+
+	test('a source that rejects knows nothing', async () => {
+		const parser = listed(
+			nameListAsync(() => Promise.reject(new Error('offline'))),
+		);
+		expect(await offered(parser, ['-s', ''])).toEqual([]);
+	});
+
+	test('a source past its deadline offers nothing, its signal aborted', async () => {
+		let signal: AbortSignal | undefined;
+		const parser = listed(
+			nameListAsync(
+				given => {
+					signal = given;
+					return new Promise(() => {});
+				},
+				{ deadline: 20 },
+			),
+		);
+		const started = Date.now();
+		expect(await offered(parser, ['-s', ''])).toEqual([]);
+		expect(Date.now() - started).toBeLessThan(1000);
+		expect(signal?.aborted).toBe(true);
+	});
+
+	test('offers one printable word of at most 200 code points, and at most 200 names', async () => {
+		const wide = '\u{1F600}'.repeat(200);
+		const answered = [
+			'two words',
+			'tab\there',
+			'\u001b[31mred',
+			'zero\u200bwidth',
+			'a'.repeat(201),
+			wide,
+			'café',
+		];
+		expect(
+			await offered(listed(nameListAsync(async () => answered)), [
+				'-s',
+				'',
+			]),
+		).toEqual([wide, 'café']);
+		const many = Array.from({ length: 300 }, (_, at) => `n${at}`);
+		expect(
+			await offered(listed(nameListAsync(async () => many)), [
+				'-s',
+				'',
+			]),
+		).toEqual(many.slice(0, 200));
+	});
+});
+
+describe('scopedNameList', () => {
+	const ZONES: Readonly<Record<string, readonly string[]>> = {
+		eu: ['eu-west', 'eu-north'],
+		us: ['us-east'],
+	};
+
+	const region = dependency(string({ metavar: 'REGION' }));
+
+	const zoned = object({
+		region: optional(option('--region', region)),
+		zones: option(
+			'--zones',
+			scopedNameList(region, async scope => ZONES[scope] ?? [], {
+				defaultScope: () => 'eu',
+				noun: 'zone',
+				strict: true,
+			}),
+		),
+	});
+
+	test('completes the names of the scope parsed before it', async () => {
+		expect(
+			await offered(zoned, ['--region', 'us', '--zones', '']),
+		).toEqual(['us-east']);
+		expect(await offered(zoned, ['--zones', 'eu-west,'])).toEqual([
+			'eu-west,eu-north',
+		]);
+	});
+
+	test('judges a name by its scope', async () => {
+		expect(
+			await refusal(zoned, ['--region', 'us', '--zones', 'eu-west']),
+		).toBe('--zones: eu-west is no zone; the zones are us-east.');
+		const result = await parse(zoned, [
+			'--region',
+			'us',
+			'--zones',
+			'us-east',
+		]);
+		expect(result.success && result.value).toEqual({
+			region: 'us',
+			zones: ['us-east'],
+		});
 	});
 });
 

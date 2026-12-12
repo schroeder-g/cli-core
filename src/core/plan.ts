@@ -1,17 +1,17 @@
 import { relative, resolve } from 'node:path';
 
 import type { Action, Awaitable, Context } from './command.ts';
-import { hexEscape, isControl } from './text.ts';
+import { escapeHidden } from './text.ts';
 
 const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+const UTF8 = new TextEncoder();
 
 const ESCAPES: Readonly<Record<string, string>> = {
 	'\n': '\\n',
 	'\t': '\\t',
 	'\r': '\\r',
 	'\u001b': '\\e',
-	"'": "\\'",
-	'\\': '\\\\',
 };
 
 /**
@@ -33,6 +33,11 @@ export interface Step {
 	readonly cwd: string;
 	readonly argv: readonly Arg[];
 	readonly env?: Readonly<Record<string, Arg>>;
+	/**
+	 * Variables of the program's environment the step does not inherit;
+	 * `env` still sets one it names.
+	 */
+	readonly unset?: readonly string[];
 	/**
 	 * `stderr` for a step whose output is not the command's own, so
 	 * stdout carries only what the command prints.
@@ -62,14 +67,24 @@ export interface CaptureOptions {
 	 */
 	readonly root?: string;
 	readonly env?: Readonly<Record<string, Arg>>;
+	/**
+	 * Variables of the program's environment the run does not inherit;
+	 * `env` still sets one it names.
+	 */
+	readonly unset?: readonly string[];
 	/** Text the program reads on stdin; nothing by default. */
 	readonly input?: string;
+	/**
+	 * How long the program may run before it is ended: SIGTERM, then
+	 * SIGKILL a second later; no bound by default.
+	 */
+	readonly timeoutMs?: number;
 }
 
 /**
- * Steps run in order, `finally` steps run however the run went, and
- * `then` an action run once the plan has succeeded, after its `finally`
- * steps; `--dry-run` prints the steps and then describes it.
+ * Steps run in order, `finally` steps however the run went, then `then`
+ * once the plan has succeeded; `--dry-run` prints the steps and
+ * describes `then`, or runs it when it answers its dry run itself.
  */
 export interface Plan<C extends Context = Context> {
 	readonly steps: readonly Step[];
@@ -81,18 +96,28 @@ export interface Plan<C extends Context = Context> {
 export const isSecret = (arg: Arg): arg is Secret =>
 	typeof arg !== 'string';
 
-const escaped = (char: string): string =>
-	ESCAPES[char] ?? (isControl(char) ? hexEscape(char) : char);
+/**
+ * `char` as a shell's `$'…'` reads it back: a named escape, or each
+ * byte of its UTF-8 as `\xNN`, which bash 3.2 reads as well as zsh.
+ */
+const dollarEscape = (char: string): string =>
+	ESCAPES[char]
+	?? Array.from(
+		UTF8.encode(char),
+		byte => `\\x${byte.toString(16).padStart(2, '0')}`,
+	).join('');
 
 /**
- * A word as a shell takes it: plain, single-quoted, or in bash's `$'…'`
- * form when it holds a control character, so one word always prints on
- * one line and an escape sequence shows as text.
+ * A word as a shell takes it: plain, single-quoted, or `$'…'` when it
+ * holds a character `visibleText` writes out, so it prints on one line
+ * as text. A word starting with `=` is quoted, since zsh expands it.
  */
 export const shellWord = (word: string): string => {
-	if (PLAIN_WORD.test(word)) return word;
-	return Array.from(word).some(isControl)
-		? `$'${Array.from(word, escaped).join('')}'`
+	const backslashed = word.replaceAll(/[\\']/g, '\\$&');
+	const escaped = escapeHidden(backslashed, dollarEscape);
+	if (escaped !== backslashed) return `$'${escaped}'`;
+	return PLAIN_WORD.test(word) && !word.startsWith('=')
+		? word
 		: `'${word.replaceAll("'", "'\\''")}'`;
 };
 
@@ -124,27 +149,35 @@ export function formatStep(step: Step, root: string): string {
 	const env = Object.entries(step.env ?? {});
 	if (env.length > 0)
 		lines.push(`  env: ${env.map(envEntry).join(', ')}`);
+	if (step.unset?.length)
+		lines.push(`  unset: ${step.unset.join(', ')}`);
 	if (step.unless) lines.push(`  only if not: ${step.unless.describe}`);
 	return lines.join('\n');
 }
 
 /**
  * A capture as a dry run prints it, on one line: its directory under
- * `root`, the command and the variables it carries, as `formatStep`
- * shows them.
+ * `root`, the command, and the variables it sets and unsets.
  *
  * @public
  */
 export function formatCapture(
 	argv: readonly Arg[],
-	{ cwd = '.', root = process.cwd(), env = {} }: CaptureOptions = {},
+	{
+		cwd = '.',
+		root = process.cwd(),
+		env = {},
+		unset = [],
+	}: CaptureOptions = {},
 ): string {
 	const entries = Object.entries(env);
 	const vars =
 		entries.length === 0
 			? ''
 			: `  env: ${entries.map(envEntry).join(', ')}`;
-	return `in ${shownCwd(root, cwd)}: ${commandLine(argv)}${vars}`;
+	const unsets =
+		unset.length === 0 ? '' : `  unset: ${unset.join(', ')}`;
+	return `in ${shownCwd(root, cwd)}: ${commandLine(argv)}${vars}${unsets}`;
 }
 
 const stepLines = (steps: readonly Step[], root: string): string[] =>

@@ -1,12 +1,31 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { argument, object, string } from '../../args/index.ts';
+import {
+	argument,
+	nameListAsync,
+	object,
+	option,
+	string,
+} from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
-import { commands } from '../../index.ts';
+import { commandAt, commands } from '../../index.ts';
 import type { Context } from '../../index.ts';
-import { hermetic, runCaptured, stdin } from '../../testing/index.ts';
+import {
+	drive,
+	hermetic,
+	open as opened,
+	runCaptured,
+	screen,
+	shown,
+	terminal,
+} from '../../testing/index.ts';
+import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
+import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
+
+const ESCAPE = '\u001b';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
 type Equal<A, B> =
@@ -151,11 +170,16 @@ type SessionConfig = ReturnType<
 const run = (argv: readonly string[], env = {}) =>
 	runCaptured(greeter.run, argv, { load: hermetic(config, env) });
 
-const onTerminal = (argv: readonly string[]) =>
-	runCaptured(greeter.run, argv, {
+const onTerminal = async (argv: readonly string[]) => {
+	const stdout = screen();
+	const code = await greeter.run(argv, {
 		load: hermetic(config),
-		stdin: stdin({ tty: true }),
+		stdin: terminal(),
+		stdout,
+		stderr: screen(),
 	});
+	return { code, stdout: stdout.text() };
+};
 
 describe('a program of leaves alone', () => {
 	const flat = program({
@@ -283,5 +307,393 @@ describe('a program built from its commands', () => {
 			code: 0,
 			stdout: 'o/\n',
 		});
+	});
+});
+
+describe("a run's environment", () => {
+	const shown = program({
+		name: 'en',
+		commands: [
+			leaf({
+				name: 'show',
+				description: 'Show the run.',
+				plan: () => ({
+					describe: () => [],
+					run: ctx => {
+						ctx.stdout.write(
+							`${ctx.greeting} ${ctx.env.GREET_WHO} ${ctx.cwd}\n`,
+						);
+						return 0;
+					},
+				}),
+			}),
+			wave,
+		],
+		session: run => ({
+			context: base => ({ ...base, greeting: run.config().greeting }),
+		}),
+	});
+
+	test("reads the config's variables from the env it was given, and hands it and the cwd to the context", async () => {
+		const ran = await runCaptured(shown.run, ['show'], {
+			env: {
+				HOME: join(tmpdir(), 'cli-env-no-home'),
+				GREET_GREETING: 'hi',
+				GREET_WHO: 'ada',
+			},
+			cwd: '/somewhere',
+		});
+		expect(ran).toMatchObject({
+			code: 0,
+			stdout: 'hi ada /somewhere\n',
+		});
+	});
+});
+
+describe('the globals a program declares', () => {
+	const asked = leaf({
+		name: 'asked',
+		description: 'Print what was asked.',
+		plan: () => ({
+			describe: () => [],
+			run: ctx => {
+				ctx.stdout.write(`json=${ctx.json} yes=${ctx.yes}\n`);
+				return 0;
+			},
+		}),
+	});
+
+	const session = () => ({
+		context: (base: Context) => ({ ...base, greeting: 'hello' }),
+	});
+
+	const declaring = program({
+		name: 'dc',
+		globals: { json: true, yes: true },
+		commands: [asked, wave],
+		session,
+	});
+
+	const plain = program({
+		name: 'pl',
+		commands: [asked, wave],
+		session,
+	});
+
+	const placed = program({
+		name: 'gp',
+		globals: { json: true, yes: true },
+		commands: [
+			group({
+				name: 'dev',
+				description: 'Run it here.',
+				commands: [asked, wave],
+				screen: ctx => {
+					ctx.stdout.write('the dev screen\n');
+					return 0;
+				},
+			}),
+			greet,
+		],
+		session,
+	});
+
+	const runOf = (defined: typeof plain) => (argv: readonly string[]) =>
+		runCaptured(defined.run, argv, { load: hermetic(config) });
+
+	test('reach the action through its context, at any position', async () => {
+		for (const argv of [
+			['--json', 'asked'],
+			['asked', '--json'],
+		])
+			expect(await runOf(declaring)(argv)).toMatchObject({
+				code: 0,
+				stdout: 'json=true yes=false\n',
+			});
+		expect(
+			await runOf(declaring)(['--yes', 'asked', '--json']),
+		).toMatchObject({ code: 0, stdout: 'json=true yes=true\n' });
+	});
+
+	test('are listed under Flags and offered by completion', async () => {
+		const { stdout } = await runOf(declaring)(['--help']);
+		const flags = stdout.split('\nFlags:\n')[1] ?? '';
+		expect(flags).toMatch(
+			/\n?\s+--json\s+Print the result alone, as JSON\./,
+		);
+		expect(flags).toMatch(
+			/\s+--yes\s+Answer yes to every confirmation\./,
+		);
+		const offered = await runOf(declaring)([
+			'completion',
+			'zsh',
+			'asked',
+			'-',
+		]);
+		expect(offered.stdout).toMatch(/^--json\b/m);
+		expect(offered.stdout).toMatch(/^--yes\b/m);
+	});
+
+	test('open a screen and list the root as the other globals do', async () => {
+		for (const argv of [
+			['--yes', 'dev'],
+			['dev', '--json'],
+		]) {
+			const stdout = screen();
+			const code = await placed.run(argv, {
+				load: hermetic(config),
+				stdin: terminal(),
+				stdout,
+				stderr: screen(),
+			});
+			expect({ code, stdout: stdout.text() }).toEqual({
+				code: 0,
+				stdout: 'the dev screen\n',
+			});
+		}
+		const { result } = await drive(
+			opened((stdin, stderr) =>
+				placed.run(['--json'], {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[shown('❯ dev', ESCAPE)],
+		);
+		expect(result).toBe(0);
+		for (const argv of [['--json'], ['--yes', '-q']]) {
+			const listed = await runCaptured(placed.run, argv, {
+				load: hermetic(config),
+			});
+			expect(listed.code).toBe(2);
+			expect(listed.stderr).toStartWith('Usage: gp ');
+			expect(listed.stderr).not.toContain('Error');
+		}
+	});
+
+	test('are false, and refused as flags, where the program declares none', async () => {
+		expect(await runOf(plain)(['asked'])).toMatchObject({
+			code: 0,
+			stdout: 'json=false yes=false\n',
+		});
+		expect((await runOf(plain)(['asked', '--json'])).code).toBe(2);
+		expect((await runOf(plain)(['--help'])).stdout).not.toContain(
+			'--json',
+		);
+	});
+});
+
+describe("a command's own footer", () => {
+	const closed = program({
+		name: 'ft',
+		footer: 'The program closes every page.',
+		commands: [
+			group({
+				name: 'say',
+				description: 'Say things.',
+				footer: 'The group closes its own page.',
+				commands: [
+					leaf({
+						name: 'hush',
+						description: 'Hush.',
+						footer: 'The leaf closes its own page.',
+						plan: () => ({ steps: [] }),
+					}),
+					wave,
+				],
+			}),
+			greet,
+		],
+		session: () => ({
+			context: base => ({ ...base, greeting: 'hello' }),
+		}),
+	});
+
+	const help = async (argv: readonly string[]) =>
+		(await runCaptured(closed.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("closes that command's help page, above the program's footer and the exit codes", async () => {
+		expect(await help(['say', 'hush', '--help'])).toMatch(
+			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
+		);
+		expect(await help(['help', 'say'])).toMatch(
+			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
+		);
+	});
+
+	test("is no other command's", async () => {
+		for (const argv of [
+			['--help'],
+			['say', 'wave', '--help'],
+			['greet', '--help'],
+		]) {
+			const page = await help(argv);
+			expect(page).toContain('The program closes every page.');
+			expect(page).not.toContain('closes its own page');
+		}
+	});
+});
+
+describe("a program's exit codes", () => {
+	const CORE =
+		'\n\nExit codes: 0 done; 1 failed; 2 refused or a usage error; 130 interrupted.\n';
+
+	const exiting = (exits?: readonly ExitMeaning[]) =>
+		program({
+			name: 'ex',
+			exits,
+			commands: [wave, greet],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+
+	const help = async (
+		defined: ReturnType<typeof exiting>,
+		argv: readonly string[],
+	) =>
+		(await runCaptured(defined.run, argv, { load: hermetic(config) }))
+			.stdout;
+
+	test("close every help page, cli-core's own by default", async () => {
+		for (const argv of [
+			['--help'],
+			['wave', '--help'],
+			['help', 'greet'],
+		])
+			expect(await help(exiting(), argv)).toEndWith(CORE);
+		expect(EXIT_CODES.map(({ code }) => code)).toEqual([
+			0,
+			FAILED,
+			REFUSED,
+			INTERRUPTED,
+		]);
+	});
+
+	test('are the ones a program declares, in their place', async () => {
+		const declared = exiting([
+			{ code: 0, means: 'done' },
+			{ code: 3, means: 'denied' },
+		]);
+		for (const argv of [['--help'], ['wave', '--help']]) {
+			const page = await help(declared, argv);
+			expect(page).toEndWith('\n\nExit codes: 0 done; 3 denied.\n');
+			expect(page).not.toContain('interrupted');
+		}
+	});
+});
+
+describe("a group's aliases", () => {
+	const said = group({
+		name: 'say',
+		description: 'Say things.',
+		aliases: ['s', 'speak'],
+		commands: [wave, greet],
+		screen: ctx => {
+			ctx.stdout.write('the say screen\n');
+			return 0;
+		},
+	});
+
+	const aliased = program({
+		name: 'al',
+		commands: [said, open],
+		session: () => ({
+			context: base => ({ ...base, root: tmpdir(), greeting: 'hello' }),
+		}),
+	});
+
+	const runAliased = (argv: readonly string[]) =>
+		runCaptured(aliased.run, argv, { load: hermetic(config) });
+
+	test('each parses and runs as the group does', async () => {
+		for (const alias of ['s', 'speak'])
+			expect(await runAliased([alias, 'wave'])).toMatchObject({
+				code: 0,
+				stdout: 'o/\n',
+			});
+		expect(commandAt([said, open], ['speak', 'wave'])).toBe(wave);
+	});
+
+	test('each opens the group alone as the group does: its screen on a terminal, its help off one', async () => {
+		const stdout = screen();
+		const code = await aliased.run(['s'], {
+			load: hermetic(config),
+			stdin: terminal(),
+			stdout,
+			stderr: screen(),
+		});
+		expect({ code, stdout: stdout.text() }).toEqual({
+			code: 0,
+			stdout: 'the say screen\n',
+		});
+		const listed = await runAliased(['s']);
+		expect(listed.code).toBe(2);
+		expect(listed.stderr).toBe(
+			(await runAliased(['help', 'say'])).stdout,
+		);
+	});
+
+	test('none is offered by completion, at any prefix', async () => {
+		for (const word of ['', 's', 'sp']) {
+			const { stdout } = await runAliased(['completion', 'zsh', word]);
+			expect(stdout).not.toMatch(/^(s|speak)\b(?!ay)/m);
+		}
+		const root = await runAliased(['completion', 'zsh', '']);
+		expect(root.stdout).toMatch(/^say\b/m);
+		const leaves = await runAliased(['completion', 'zsh', 's', '']);
+		expect(leaves.stdout).toMatch(/^wave\b/m);
+	});
+
+	test('none is offered by completion where the group parses asynchronously', async () => {
+		const named = group({
+			name: 'named',
+			description: 'Names.',
+			aliases: ['n'],
+			commands: [
+				leaf({
+					name: 'pick',
+					description: 'Pick names.',
+					args: object({
+						names: option(
+							'--names',
+							nameListAsync(() => ['ada']),
+						),
+					}),
+					plan: () => ({ steps: [] }),
+				}),
+				wave,
+			],
+		});
+		expect(named.mode).toBe('async');
+		const asynchronous = program({
+			name: 'as',
+			commands: [named, open],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+
+		const complete = (words: readonly string[]) =>
+			runCaptured(asynchronous.run, ['completion', 'zsh', ...words], {
+				load: hermetic(config),
+			});
+
+		const root = await complete(['']);
+		expect(root.stdout).toMatch(/^named\b/m);
+		expect(root.stdout).not.toMatch(/^n\b/m);
+		expect((await complete(['n', ''])).stdout).toMatch(/^pick\b/m);
+		expect(
+			(await complete(['n', 'pick', '--names', ''])).stdout,
+		).toMatch(/^ada\b/m);
+	});
+
+	test('none is listed by help as a command of its own', async () => {
+		const { stdout } = await runAliased(['--help']);
+		expect(stdout).toMatch(/\n  say\s+Say things\./);
+		expect(stdout).not.toMatch(/\n  (s|speak)\s/);
 	});
 });

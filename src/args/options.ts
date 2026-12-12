@@ -1,15 +1,21 @@
+import type {
+	DependencySource,
+	DerivedValueParser,
+} from '@optique/core/dependency';
 import { message, text, valueSet } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { map, multiple } from '@optique/core/modifiers';
 import type { FluentParser } from '@optique/core/modifiers';
 import { option } from '@optique/core/primitives';
 import type { NonEmptyString } from '@optique/core/nonempty';
+import type { Mode, Suggestion } from '@optique/core/parser';
 import type { OptionName } from '@optique/core/usage';
 import type {
 	ValueParser,
 	ValueParserResult,
 } from '@optique/core/valueparser';
 
+import type { Awaitable } from '../core/command.ts';
 import { Refusal } from '../core/errors.ts';
 
 const DEFAULT_SEPARATOR = ',';
@@ -24,6 +30,14 @@ const DEFAULT_TIME_METAVAR = 'TIME';
 const LIST = { fallback: '', type: 'unit' } as const;
 
 const DURATION = /^(\d+)([smhd])$/;
+
+const MOST_OFFERED = 200;
+
+const LONGEST_OFFERED = 200;
+
+// One word a terminal draws, every character visible.
+const OFFERABLE =
+	/^[^\s\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
 
 // ECMAScript's date-time string format, the one Date reads the same on
 // every engine; any other text Date may read as a year it guesses.
@@ -40,6 +54,11 @@ const UNIT_MS: Readonly<Record<string, number>> = {
 /** The names a list completes against and judges, read when asked. */
 export type KnownNames = () => readonly string[];
 
+/** `KnownNames` answered later; `signal` aborts at the deadline. */
+export type AsyncKnownNames = (
+	signal: AbortSignal,
+) => Awaitable<readonly string[]>;
+
 /** What one name names, as a refusal spells it. */
 export interface Noun {
 	/** One of them: `service`, `check`. */
@@ -55,6 +74,18 @@ export interface NameListOptions extends Partial<Noun> {
 	readonly separator?: string;
 	/** Refuse a name outside the known ones at the parse, not later. */
 	readonly strict?: boolean;
+}
+
+type NameListParts = Required<Omit<NameListOptions, 'metavar'>>;
+
+export interface AsyncNameListOptions extends NameListOptions {
+	/** Milliseconds the names are waited for, unbounded by default. */
+	readonly deadline?: number;
+}
+
+export interface ScopedNameListOptions<S> extends AsyncNameListOptions {
+	/** The scope the names are read in when no scope was parsed. */
+	readonly defaultScope: () => S;
 }
 
 export interface NamesOptions extends NameListOptions {
@@ -118,25 +149,103 @@ const once = (known: KnownNames): KnownNames => {
 };
 
 /**
+ * The names `input` holds, or why it holds none: a blank name, or under
+ * `strict` a name `known` lacks.
+ */
+function namesIn(
+	input: string,
+	known: () => readonly string[],
+	{ noun, plural, separator, strict }: NameListParts,
+): ValueParserResult<readonly string[]> {
+	const value = input.split(separator).map(name => name.trim());
+	if (value.includes(''))
+		return {
+			success: false,
+			error: message`Expected ${text(listOf(noun, separator))}, but got ${input}.`,
+		};
+	const what = { noun, plural };
+	const unknown = strict
+		? unique(value.filter(name => !known().includes(name)))
+		: [];
+	if (unknown.length > 0)
+		return {
+			success: false,
+			error: message`${valueSet(unknown, LIST)} ${text(verdict(unknown, what))}; ${text(theKnown(known(), what))}.`,
+		};
+	return { success: true, value };
+}
+
+// The names typed before the last separator are carried and left out,
+// so `api,` completes to `api,web` and never `api,api`.
+function* completionsOf(
+	known: readonly string[],
+	prefix: string,
+	separator: string,
+): Generator<Suggestion> {
+	const at = prefix.lastIndexOf(separator);
+	const head = prefix.slice(0, at + 1);
+	const taken = head.split(separator);
+	const partial = prefix.slice(at + 1);
+	for (const name of known)
+		if (name.startsWith(partial) && !taken.includes(name))
+			yield { kind: 'literal', text: `${head}${name}` };
+}
+
+const offerable = (name: string): boolean =>
+	OFFERABLE.test(name) && Array.from(name).length <= LONGEST_OFFERED;
+
+/** What `known` answers within `deadline`; none past it or on a throw. */
+async function answered(
+	known: AsyncKnownNames,
+	deadline: number | undefined,
+): Promise<readonly string[]> {
+	const ended = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<readonly string[]>(resolve => {
+		if (deadline !== undefined)
+			timer = setTimeout(() => {
+				ended.abort();
+				resolve([]);
+			}, deadline);
+	});
+	try {
+		return await Promise.race([
+			Promise.resolve().then(() => known(ended.signal)),
+			late,
+		]);
+	} catch {
+		return [];
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+const partsOf = ({
+	noun = DEFAULT_NOUN,
+	plural,
+	separator = DEFAULT_SEPARATOR,
+	strict = false,
+}: NameListOptions): NameListParts => ({
+	noun,
+	plural: plural ?? `${noun}s`,
+	separator,
+	strict,
+});
+
+/**
  * A value of names, `separator`-joined and each trimmed, completing
  * against `known`; a blank name is refused, and under `strict` a name
  * `known` lacks.
  */
 export function nameList(
 	known: KnownNames,
-	{
-		metavar = DEFAULT_NAMES_METAVAR,
-		noun = DEFAULT_NOUN,
-		plural,
-		separator = DEFAULT_SEPARATOR,
-		strict = false,
-	}: NameListOptions = {},
+	options: NameListOptions = {},
 ): ValueParser<'sync', readonly string[]> {
 	const names = once(known);
-	const what: Noun = { noun, plural };
+	const parts = partsOf(options);
 	return {
 		mode: 'sync',
-		metavar,
+		metavar: options.metavar ?? DEFAULT_NAMES_METAVAR,
 		placeholder: [],
 		// One list per known name, so the doc page and the builder see
 		// them as `format` renders them.
@@ -144,37 +253,65 @@ export function nameList(
 			const all = names();
 			return all.length === 0 ? undefined : all.map(name => [name]);
 		},
-		parse(input): ValueParserResult<readonly string[]> {
-			const value = input.split(separator).map(name => name.trim());
-			if (value.includes(''))
-				return {
-					success: false,
-					error: message`Expected ${text(listOf(noun, separator))}, but got ${input}.`,
-				};
-			const unknown = strict
-				? unique(value.filter(name => !names().includes(name)))
-				: [];
-			if (unknown.length > 0)
-				return {
-					success: false,
-					error: message`${valueSet(unknown, LIST)} ${text(verdict(unknown, what))}; ${text(theKnown(names(), what))}.`,
-				};
-			return { success: true, value };
+		parse: input => namesIn(input, names, parts),
+		format: value => value.join(parts.separator),
+		suggest: prefix => completionsOf(names(), prefix, parts.separator),
+	};
+}
+
+/**
+ * `nameList` over names read once, asynchronously, within `deadline`; a
+ * source that fails or misses it knows none. It offers at most 200
+ * names, each one printable word of at most 200 code points.
+ */
+export function nameListAsync(
+	known: AsyncKnownNames,
+	options: AsyncNameListOptions = {},
+): ValueParser<'async', readonly string[]> {
+	let read: Promise<readonly string[]> | undefined;
+
+	const names = () => (read ??= answered(known, options.deadline));
+
+	const parts = partsOf(options);
+	return {
+		mode: 'async',
+		metavar: options.metavar ?? DEFAULT_NAMES_METAVAR,
+		placeholder: [],
+		parse: async input => {
+			const all = await names();
+			return namesIn(input, () => all, parts);
 		},
-		format: value => value.join(separator),
-		// The names typed before the last separator are carried and left
-		// out, so `api,` completes to `api,web` and never `api,api`.
-		*suggest(prefix) {
-			const at = prefix.lastIndexOf(separator);
-			const head = prefix.slice(0, at + 1);
-			const taken = head.split(separator);
-			const partial = prefix.slice(at + 1);
-			for (const name of names())
-				if (name.startsWith(partial) && !taken.includes(name))
-					yield { kind: 'literal', text: `${head}${name}` };
+		format: value => value.join(parts.separator),
+		async *suggest(prefix) {
+			const offered = completionsOf(
+				(await names()).filter(offerable),
+				prefix,
+				parts.separator,
+			);
+			yield* offered.take(MOST_OFFERED);
 		},
 	};
 }
+
+/**
+ * `nameListAsync` over the names of a scope: the value `source` parsed,
+ * through Optique's dependencies, or `defaultScope` when it parsed
+ * none.
+ */
+export const scopedNameList = <M extends Mode, S>(
+	source: DependencySource<M, S>,
+	known: (
+		scope: S,
+		signal: AbortSignal,
+	) => Awaitable<readonly string[]>,
+	{ defaultScope, ...options }: ScopedNameListOptions<S>,
+): DerivedValueParser<'async', readonly string[], S> =>
+	source.deriveAsync({
+		metavar: options.metavar ?? DEFAULT_NAMES_METAVAR,
+		defaultValue: defaultScope,
+		factory: scope =>
+			nameListAsync(signal => known(scope, signal), options),
+	});
 
 /**
  * The option `flags` over a `nameList`, separated or repeated, its

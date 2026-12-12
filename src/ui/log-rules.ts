@@ -1,5 +1,6 @@
 import { LOG_ERROR } from '../process/follower.ts';
 import { RUN_MARKER_LINE } from '../process/logfiles.ts';
+import type { RunMarker } from '../process/logfiles.ts';
 import type { Rule } from './paint.ts';
 
 const HTTP_METHOD = /\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/;
@@ -44,4 +45,10 @@ export const LOG_RULES: readonly Rule[] = [
 	},
 	{ pattern: /✓/g, style: { color: 'green' } },
 	{ pattern: /✗/g, style: { color: 'red' } },
+];
+
+/** `LOG_RULES` with `marker`'s lines bold in place of the default's. */
+export const logRules = (marker: RunMarker): readonly Rule[] => [
+	{ pattern: marker.pattern, style: { bold: true } },
+	...LOG_RULES.slice(1),
 ];

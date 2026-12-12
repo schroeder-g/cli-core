@@ -1,6 +1,11 @@
 export * from './core/argv.ts';
 export * from './core/command.ts';
-export { isGroup } from './core/builders.ts';
+export {
+	commandAt,
+	isBuilt,
+	isGroup,
+	membersOf,
+} from './core/builders.ts';
 export * from './core/confirm.ts';
 export * from './core/errors.ts';
 export * from './core/exit.ts';
@@ -10,7 +15,15 @@ export * from './core/plan.ts';
 export * from './core/program.ts';
 export * from './core/prompt.ts';
 export * from './core/store.ts';
+export * from './core/stdin.ts';
 export * from './core/streams.ts';
+export {
+	COMMANDS_SECTION,
+	FLAGS_SECTION,
+	section,
+	synopsis,
+} from './core/synopsis.ts';
+export { interactive } from './core/terminal.ts';
 export * from './core/text.ts';
 export * from './core/main.ts';
 export * from './core/named-files.ts';
