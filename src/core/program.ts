@@ -777,22 +777,14 @@ async function runWith<C extends Context, T>(
 			spec.name,
 			loaded.program,
 			[...path],
-			{
-				stdin,
-				stdout,
-				stderr,
-			},
+			{ stdin, stdout, stderr },
 		);
 		if (assembled === undefined) return 0;
 		return runWith(
 			compiled,
 			[...read.optionTokens(argv), ...assembled],
 			opts,
-			{
-				loaded,
-				session,
-				root,
-			},
+			{ loaded, session, root },
 		);
 	};
 
@@ -853,10 +845,7 @@ async function runWith<C extends Context, T>(
 						compiled,
 						[...read.optionTokens(argv), ...next],
 						opts,
-						{
-							session,
-							root,
-						},
+						{ session, root },
 					),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
