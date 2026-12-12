@@ -8,6 +8,7 @@ import type {
 } from '@optique/core/parser';
 
 import { overriding } from '../args/copy.ts';
+import { requestDeadline } from './surroundings.ts';
 
 const LONG = '--';
 
@@ -45,6 +46,42 @@ const unseen = (
 };
 
 /**
+ * `suggestions` as far as they come by the completion request's
+ * deadline, those yielded by then kept; all of them outside a request.
+ */
+async function* bounded(
+	suggestions: AsyncIterable<Suggestion> | Iterable<Suggestion>,
+): AsyncIterable<Suggestion> {
+	const deadline = requestDeadline();
+	if (
+		deadline === undefined
+		|| !(Symbol.asyncIterator in suggestions)
+	) {
+		yield* suggestions;
+		return;
+	}
+	const iterator = suggestions[Symbol.asyncIterator]();
+	let timer: Timer | undefined;
+	// A timer even past the deadline, so what is ready by then still comes.
+	const late = new Promise<undefined>(resolve => {
+		timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+	});
+	try {
+		for (;;) {
+			const step = await Promise.race([iterator.next(), late]);
+			if (step === undefined) {
+				void iterator.return?.()?.catch(() => {});
+				return;
+			}
+			if (step.done === true) return;
+			yield step.value;
+		}
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
  * `parser`, completing the flags of the command its words reach on a
  * lone dash, long names included, and on an empty word where nothing
  * else is offered; never while an option waits for its value.
@@ -74,12 +111,14 @@ export function offeringFlags<M extends Mode, T, S>(
 					prefix: string,
 				): AsyncIterable<Suggestion> {
 					const suggestions = await Array.fromAsync(
-						inner.suggest(context, prefix),
+						bounded(inner.suggest(context, prefix)),
 					);
 					yield* suggestions;
 					if (!wantsFlags(context, prefix, suggestions)) return;
 					yield* unseen(
-						await Array.fromAsync(inner.suggest(context, LONG)),
+						await Array.fromAsync(
+							bounded(inner.suggest(context, LONG)),
+						),
 						suggestions,
 					);
 				};

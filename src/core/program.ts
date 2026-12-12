@@ -84,7 +84,12 @@ import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import type { Streams } from './streams.ts';
-import { COMPLETION_BUDGET, surroundedBy } from './surroundings.ts';
+import {
+	asksCompletion,
+	COMPLETION_BUDGET,
+	surroundedBy,
+} from './surroundings.ts';
+import type { CompletionSpec } from './surroundings.ts';
 import { interactive } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -190,6 +195,8 @@ export interface ProgramSpec<C extends Context, T> {
 	 * far.
 	 */
 	readonly session: SessionFactory<C, T>;
+	/** How its completion requests run: their budget and warm work. */
+	readonly completion?: CompletionSpec;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -218,6 +225,11 @@ export interface RunProgramOptions<
 	readonly env?: Environment;
 	/** The root, when the caller located it already, over the spec's. */
 	readonly root?: string;
+	/**
+	 * When the run's request began, ms since the epoch; a completion
+	 * request's budget counts from it. The run's own start by default.
+	 */
+	readonly startedAt?: number;
 }
 
 // A type literal, not an interface: merge() admits only values with an
@@ -729,7 +741,14 @@ const runWith = <C extends Context, T>(
 		{
 			env: opts.env ?? process.env,
 			cwd: opts.cwd ?? process.cwd(),
-			budget: COMPLETION_BUDGET,
+			budget: compiled.spec.completion?.budget ?? COMPLETION_BUDGET,
+			request:
+				reentered === undefined && asksCompletion(argv)
+					? {
+							startedAt: opts.startedAt ?? Date.now(),
+							warm: compiled.spec.completion?.warm,
+						}
+					: undefined,
 		},
 		() => runIn(compiled, argv, opts, reentered),
 	);

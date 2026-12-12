@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { COMPLETION } from './argv.ts';
 import type { Environment } from './xdg.ts';
 
-/** Ms a suggester answers within. */
+/** Ms a completion request answers within, unless its program says. */
 export const COMPLETION_BUDGET = 130;
 
 /**
@@ -14,15 +15,32 @@ export interface Surroundings {
 	readonly env: Environment;
 	/** The run's working directory; the process's own outside any run. */
 	readonly cwd: string;
-	/** Ms since the epoch: the suggester's call plus its budget. */
+	/**
+	 * Ms since the epoch: the request's start plus its budget in a
+	 * completion request, the suggester's call plus it in any other run.
+	 */
 	readonly deadline: number;
-	/** Aborts at the deadline, and once the call ends. */
+	/** Aborts at the deadline, and once the request or the call ends. */
 	readonly signal: AbortSignal;
 	/**
-	 * What `start` answers, started at most once per call however many
-	 * times it is asked; it rejects at the deadline.
+	 * What `start` answers, started at most once per completion request,
+	 * however many suggesters ask, and once per call in any other run;
+	 * it rejects at the deadline.
 	 */
 	shared<T>(start: (around: Surroundings) => Promise<T>): Promise<T>;
+}
+
+/** How a program's completion requests run. */
+export interface CompletionSpec {
+	/** Ms from the request's start by which it answers; 130 by default. */
+	readonly budget?: number;
+	/**
+	 * Started as a completion request begins, before any lazy group
+	 * loads; a suggester joins one through `around.shared`.
+	 */
+	readonly warm?: readonly ((
+		around: Surroundings,
+	) => Promise<unknown>)[];
 }
 
 /** Surroundings with their end, which aborts their signal. */
@@ -32,13 +50,31 @@ interface Bounded {
 }
 
 /** What one run sets beside its suggesters. */
-export interface Frame {
+interface Frame {
 	readonly env: Environment;
 	readonly cwd: string;
 	readonly budget: number;
+	/** A completion request's surroundings, which its suggesters share. */
+	readonly request?: Surroundings;
+}
+
+/** What a run of a program's suggesters is surrounded by. */
+interface RunSurroundings extends Omit<Frame, 'request'> {
+	/** Set for a completion request: when it began, and what it warms. */
+	readonly request?: {
+		readonly startedAt: number;
+		readonly warm?: CompletionSpec['warm'];
+	};
 }
 
 const frames = new AsyncLocalStorage<Frame>();
+
+/**
+ * Whether `argv` asks a shell's completions, as Optique reads it: the
+ * completion command first, a shell, then the words to complete.
+ */
+export const asksCompletion = (argv: readonly string[]): boolean =>
+	argv[0] === COMPLETION && argv.length > 2;
 
 const outside = (): Frame => ({
 	env: process.env,
@@ -91,17 +127,47 @@ function boundedBy(
 	};
 }
 
-/** Runs `act` with its suggesters in `frame`. */
-export const surroundedBy = <T>(
-	frame: Frame,
+/**
+ * Runs `act` with its suggesters in the run's surroundings: a
+ * completion request's share one deadline, its warm work started first;
+ * any other run's each count their budget from their call.
+ */
+export async function surroundedBy<T>(
+	{ env, cwd, budget, request }: RunSurroundings,
 	act: () => Promise<T>,
-): Promise<T> => frames.run(frame, act);
+): Promise<T> {
+	const asked =
+		request === undefined
+			? undefined
+			: boundedBy({ env, cwd }, request.startedAt + budget);
+	try {
+		return await frames.run(
+			{ env, cwd, budget, request: asked?.around },
+			() => {
+				for (const start of request?.warm ?? [])
+					void asked?.around.shared(start);
+				return act();
+			},
+		);
+	} finally {
+		asked?.end();
+	}
+}
+
+const ownCall = ({ request, ...frame }: Frame, deadline: number) =>
+	request === undefined
+		? boundedBy(frame, deadline)
+		: { around: request, end: () => {} };
 
 /**
- * A suggester's surroundings, ending at its budget from its call, or
- * once the call ends.
+ * A suggester's surroundings: its completion request's, or its own,
+ * ending at its budget from its call, or once the call ends.
  */
 export const suggesting = (): Bounded => {
 	const frame = frames.getStore() ?? outside();
-	return boundedBy(frame, Date.now() + frame.budget);
+	return ownCall(frame, Date.now() + frame.budget);
 };
+
+/** The completion request's deadline, while one is under way. */
+export const requestDeadline = (): number | undefined =>
+	frames.getStore()?.request?.deadline;
