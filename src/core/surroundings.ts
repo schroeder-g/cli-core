@@ -171,3 +171,13 @@ export const suggesting = (): Bounded => {
 /** The completion request's deadline, while one is under way. */
 export const requestDeadline = (): number | undefined =>
 	frames.getStore()?.request?.deadline;
+
+/**
+ * A parse's surroundings: its completion request's, or its own with no
+ * deadline, since a run waits on what it parses.
+ */
+export const parsing = (): Bounded =>
+	ownCall(frames.getStore() ?? outside(), Number.POSITIVE_INFINITY);
+
+/** The run under way, which keys what is read once per run. */
+export const currentRun = (): object | undefined => frames.getStore();

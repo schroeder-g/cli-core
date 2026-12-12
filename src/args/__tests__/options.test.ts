@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { Refusal } from '../../core/errors.ts';
+import { surrounded } from '../../testing/index.ts';
 import {
 	dependency,
 	formatMessage,
@@ -203,6 +204,23 @@ describe('nameList', () => {
 		expect(reads).toBe(1);
 	});
 
+	test("reads its source in the run's surroundings, once per run", async () => {
+		const read: string[] = [];
+		const list = nameList(({ cwd }) => {
+			read.push(cwd);
+			return [cwd.slice(1)];
+		});
+		const parser = object({ s: option('-s', list) });
+		for (const cwd of ['/one', '/two'])
+			expect(
+				await surrounded({ cwd }, async () => {
+					await offered(parser, ['-s', '']);
+					return offered(parser, ['-s', '']);
+				}),
+			).toEqual([cwd.slice(1)]);
+		expect(read).toEqual(['/one', '/two']);
+	});
+
 	test('strict over nothing known says there is none', async () => {
 		const parser = object({
 			s: option(
@@ -264,6 +282,89 @@ describe('nameListAsync', () => {
 		expect(signal?.aborted).toBe(true);
 	});
 
+	test('offers the description a source gives a name, escaped onto one line', async () => {
+		const parser = listed(
+			nameListAsync(async () => [
+				{ word: 'api', description: 'The api.\nPublic.' },
+				'web',
+			]),
+		);
+		const suggestions = await suggest(parser, ['-s', '']);
+		expect(
+			suggestions.map(suggestion =>
+				suggestion.kind === 'literal'
+					? [
+							suggestion.text,
+							suggestion.description === undefined
+								? undefined
+								: formatMessage(suggestion.description, plain),
+						]
+					: [],
+			),
+		).toEqual([
+			['api', 'The api.\\x0aPublic.'],
+			['web', undefined],
+		]);
+		const result = await parse(
+			listed(
+				nameListAsync(
+					async () => [{ word: 'api', description: 'A.' }],
+					{
+						strict: true,
+					},
+				),
+			),
+			['-s', 'api'],
+		);
+		expect(result.success && result.value).toEqual({ s: ['api'] });
+	});
+
+	test("reads its source in the run's surroundings, once per completion request", async () => {
+		const asked: string[] = [];
+		const list = nameListAsync(
+			(_signal, { cwd }) => {
+				asked.push(cwd);
+				return KNOWN;
+			},
+			{ strict: true },
+		);
+		const parser = object({
+			s: option('-s', list),
+			t: option('-t', list),
+		});
+		const startedAt = Date.now();
+		for (const cwd of ['/one', '/two'])
+			expect(
+				await surrounded({ cwd, startedAt }, () =>
+					offered(parser, ['-s', 'api', '-t', 'api,']),
+				),
+			).toEqual(['api,web', 'api,portfolio']);
+		expect(asked).toEqual(['/one', '/two']);
+		await surrounded({ cwd: '/three' }, async () => {
+			await offered(parser, ['-s', '']);
+			await offered(parser, ['-t', '']);
+		});
+		expect(asked).toEqual(['/one', '/two', '/three', '/three']);
+	});
+
+	test("waits no longer than its completion request's deadline, its own aside", async () => {
+		let signal: AbortSignal | undefined;
+		const parser = listed(
+			nameListAsync(given => {
+				signal = given;
+				return new Promise(() => {});
+			}),
+		);
+		const started = Date.now();
+		expect(
+			await surrounded({ budget: 50, startedAt: started }, () =>
+				offered(parser, ['-s', '']),
+			),
+		).toEqual([]);
+		expect(Date.now() - started).toBeLessThan(500);
+		expect(signal?.aborted).toBe(true);
+	});
+
 	test('offers one printable word of at most 200 code points, and at most 200 names', async () => {
 		const wide = '\u{1F600}'.repeat(200);
 		const answered = [
@@ -318,6 +419,26 @@ describe('scopedNameList', () => {
 		expect(await offered(zoned, ['--zones', 'eu-west,'])).toEqual([
 			'eu-west,eu-north',
 		]);
+	});
+
+	test("reads the scope's names in the run's surroundings", async () => {
+		const region = dependency(string({ metavar: 'REGION' }));
+		const placed = object({
+			region: optional(option('--region', region)),
+			zones: option(
+				'--zones',
+				scopedNameList(
+					region,
+					(scope, _signal, { cwd }) => [`${scope}${cwd.slice(1)}`],
+					{ defaultScope: () => 'eu' },
+				),
+			),
+		});
+		expect(
+			await surrounded({ cwd: '/-w' }, () =>
+				offered(placed, ['--region', 'us', '--zones', '']),
+			),
+		).toEqual(['us-w']);
 	});
 
 	test('judges a name by its scope', async () => {
