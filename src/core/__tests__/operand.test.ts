@@ -147,18 +147,91 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
-	test('opens no screen of a group past it', async () => {
-		for (const argv of [
-			['spec', 'notes'],
-			['spec', 'alpha', 'notes'],
-		]) {
-			const { code, stdout } = await run(argv, {}, { tty: true });
+	test('opens its own screen, and that of a group past it, over the context its over gives, the operand typed parsed as a run parses it', async () => {
+		const spec = { word: 'beta', value: 'beta' };
+		for (const [argv, seen] of [
+			[['spec'], { screen: 'spec', spec: {}, at: ['spec'] }],
+			[
+				['spec', 'beta'],
+				{ screen: 'spec', spec, at: ['spec', 'beta'] },
+			],
+			[
+				['spec', 'notes'],
+				{ screen: 'notes', spec: {}, at: ['spec', 'notes'] },
+			],
+			[
+				['spec', 'beta', 'notes'],
+				{ screen: 'notes', spec, at: ['spec', 'beta', 'notes'] },
+			],
+			[
+				['spec', '--', 'show', 'notes'],
+				{
+					screen: 'notes',
+					spec: { word: 'show', value: 'show' },
+					at: ['spec', '--', 'show', 'notes'],
+				},
+			],
+			[
+				['spec', 'beta', 'task', 'T02'],
+				{
+					screen: 'task',
+					spec,
+					task: { word: 'T02', value: 'beta:T02' },
+					at: ['spec', 'beta', 'task', 'T02'],
+				},
+			],
+			[
+				['spec', 'task'],
+				{ screen: 'task', spec: {}, task: {}, at: ['spec', 'task'] },
+			],
+		] as const) {
+			const { code, stdout, stderr } = await run(
+				argv,
+				{},
+				{ tty: true },
+			);
+			expect({ argv, code, stderr }).toEqual({
+				argv,
+				code: 0,
+				stderr: '',
+			});
+			expect(seenBy(stdout)).toEqual({ ...seen, argv: ['x'] });
+		}
+	});
+
+	test('opens no screen past it under a dry run or off a terminal, which list the group', async () => {
+		for (const [argv, tty] of [
+			[['--dry-run', 'spec', 'alpha', 'notes'], true],
+			[['spec', 'alpha', 'notes'], false],
+		] as const) {
+			const { code, stdout, stderr } = await run(
+				argv,
+				{ env: { NO_COLOR: '1' } },
+				{ tty },
+			);
 			expect({ argv, code, stdout }).toEqual({
 				argv,
 				code: 2,
 				stdout: '',
 			});
+			expect(stderr).toStartWith('Usage: fx spec [SPEC] notes ');
 		}
+	});
+
+	test("hands the screen a program whose argv carries the run's globals, a quoting -- left out", async () => {
+		const ran = await run(
+			['-q', 'spec', '--', '-odd', 'notes'],
+			{},
+			{
+				tty: true,
+			},
+		);
+		expect(seenBy(ran.stdout)).toEqual({
+			screen: 'notes',
+			spec: { word: '-odd', value: '-odd' },
+			at: ['spec', '--', '-odd', 'notes'],
+			argv: ['-q', 'x'],
+		});
 	});
 
 	/** The lines `page` lists under `heading`, up to the next blank line. */
@@ -412,6 +485,10 @@ function noteProgram(
 			}),
 		],
 		over: (ctx, note) => ({ ...ctx, note }),
+		screen: ctx => {
+			ctx.out(JSON.stringify(ctx.note));
+			return 0;
+		},
 	});
 	return root.program({
 		name: 'nt',
@@ -589,6 +666,41 @@ describe('an operand left out, with a resolver', () => {
 				stdout: 'spec a task b -q claim\n',
 				stderr: '→ nt spec a task b -q claim\n',
 			},
+		);
+	});
+});
+
+describe('a screen past an operand', () => {
+	const onTerminal = (
+		nt: ReturnType<typeof noteProgram>,
+		argv: readonly string[],
+	) =>
+		runCaptured(
+			nt.run,
+			argv,
+			{ load: hermetic(config), env: { NO_COLOR: '1' } },
+			{ tty: true },
+		);
+
+	test('opens once its operand left out is resolved, the run writing its completed line', async () => {
+		const { asked, resolver } = answering(picked('3'));
+		expect(await onTerminal(noteProgram(resolver), ['note'])).toEqual({
+			code: 0,
+			stdout: '{"word":"3","value":3}\n',
+			stderr: '→ nt note 3\n',
+		});
+		expect(asked).toEqual([{ metavar: 'NOTE', words: ['note'] }]);
+	});
+
+	test("refuses a typed operand its value refuses, as a verb's run does, under its group's usage", async () => {
+		const nt = noteProgram(answering().resolver);
+		expect(await onTerminal(nt, ['note', 'x'])).toEqual(
+			await usageError(
+				nt.run,
+				['note', 'x'],
+				'`NOTE`: Expected a valid integer, but got "x".',
+				{ load: hermetic(config) },
+			),
 		);
 	});
 });

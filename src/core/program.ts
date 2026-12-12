@@ -89,6 +89,7 @@ import type { ExitMeaning } from './exit.ts';
 import { landedAt } from './landed.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
+import { scopedAt } from './scopes.ts';
 import { assertRoutes, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
@@ -414,22 +415,44 @@ interface Compiled<C extends Context, T> {
 }
 
 /**
- * The screen `argv` opens: that of the group its words name alone, at
- * any depth but past no operand group, with no dry run and no listing
- * asked.
+ * `argv` less each `--` that quotes an operand, and the word it quotes,
+ * as the globals and the options are read.
+ */
+const unquotedOf = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	read: ArgvReader,
+	argv: readonly string[],
+): string[] =>
+	unquoted(
+		argv,
+		landing(commands, read.landed(argv)).operands.filter(
+			({ quoted }) => quoted,
+		).length,
+	);
+
+/**
+ * The screen `argv` opens, and the words that open it: that of the
+ * group its words name alone, at any depth and past any operand, with
+ * no dry run and no listing asked.
  */
 const screenOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	read: ArgvReader,
 	argv: readonly string[],
-	path: readonly string[],
-): Screen<C> | undefined =>
-	path.length > 0
-	&& !read.optionTokens(argv).includes(DRY_RUN_OPTION)
-	&& !read.wantsHelp(argv)
-	&& landing(commands, path).operands.length === 0
-		? screenAt(commands, path)
-		: undefined;
+):
+	| { readonly screen: Screen<C>; readonly words: readonly string[] }
+	| undefined => {
+	const plain = unquotedOf(commands, read, argv);
+	if (
+		read.plainWords(plain).length === 0
+		|| read.optionTokens(plain).includes(DRY_RUN_OPTION)
+		|| read.wantsHelp(plain)
+	)
+		return undefined;
+	const words = read.landed(argv);
+	const screen = screenAt(commands, words);
+	return screen === undefined ? undefined : { screen, words };
+};
 
 /**
  * Whether globals alone open the builder: on a terminal, unless a dry
@@ -701,6 +724,8 @@ function runningOf<C extends Context>({
 	builderLeaf,
 	writeErr,
 	tree,
+	at,
+	globals,
 	again,
 	build,
 }: {
@@ -709,7 +734,10 @@ function runningOf<C extends Context>({
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
 	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
-	/** Runs `argv` in the run's session, under the run's globals. */
+	readonly at: readonly string[];
+	/** The run's globals, which every argv it runs again carries. */
+	readonly globals: readonly string[];
+	/** Runs `argv`, globals and all, in the run's session. */
 	readonly again: (argv: readonly string[]) => Promise<number>;
 	/**
 	 * Opens the builder over `loaded` at `path` and runs what it
@@ -722,7 +750,12 @@ function runningOf<C extends Context>({
 }): RunningProgram {
 	const atPath = async (path: readonly string[]) => {
 		const { program, commands } = await tree(path);
-		return { program, found: commandAt(commands, path) };
+		const landed = landing(commands, path);
+		return {
+			program,
+			names: landed.path,
+			found: landed.read === path.length ? landed.command : undefined,
+		};
 	};
 
 	const page = async (path: readonly string[]) => {
@@ -730,8 +763,12 @@ function runningOf<C extends Context>({
 		return { ...loaded, program: closedBy(loaded.program, closing) };
 	};
 
+	const argv = (words: readonly string[]) => [...globals, ...words];
+
 	return {
-		run: again,
+		at,
+		argv,
+		run: words => again(argv(words)),
 		builder: async (path = []) =>
 			build(await tree([builderLeaf, ...path]), path),
 		builds: async path => {
@@ -741,10 +778,10 @@ function runningOf<C extends Context>({
 			return found !== undefined && isBuilt(found);
 		},
 		asks: async path => {
-			const { program, found } = await atPath(path);
+			const { program, names, found } = await atPath(path);
 			if (found === undefined || membersOf(found) !== undefined)
 				return false;
-			return (await form(program, path)).some(field => field.required);
+			return (await form(program, names)).some(field => field.required);
 		},
 		help: async (path = []) =>
 			helpPage(options, await page(path), path, writeErr),
@@ -1124,6 +1161,17 @@ async function runIn<C extends Context, T>(
 		if (json) writeOut(errorJson(error, detail));
 	};
 
+	// A usage error a planner or a screen's operand throws, under the
+	// usage of the command the words opened.
+	const refusedUsage =
+		(tree: Loaded<C>, opened: readonly string[]) =>
+		async (error: unknown) => {
+			if (!(error instanceof UsageError)) throw error;
+			await misused(tree, opened, error.message, error.detail);
+			writeUsageError(error, writeErr);
+			return error.exitCode;
+		};
+
 	// Help is judged by the tree the run parses, so a lazy group's own
 	// option takes a help flag as its value.
 	const parse = (
@@ -1151,25 +1199,33 @@ async function runIn<C extends Context, T>(
 			? load(next, terminal)
 			: Promise.resolve({ program: opts.program, commands });
 
-	// No parse precedes a screen, so its config is read lexically.
-	const opening = (screen: Screen<C>, read: ArgvReader) => {
+	// No parse precedes a screen, so its config is read lexically. Each
+	// operand on its words scopes its context, as a verb's run would.
+	const opening = async (
+		screen: Screen<C>,
+		read: ArgvReader,
+		commands: readonly CommandParser<C>[] = [],
+		words: readonly string[] = [],
+	) => {
 		loadConfig({ config: configFromArgv(argv) });
+		const ctx = await scopedAt(commands, words, contextOf());
 		flushCompleted(invocation);
 		return screen(
-			contextOf(),
+			ctx,
 			runningOf({
 				options,
 				closing: closingOf(spec),
 				builderLeaf,
 				writeErr,
 				tree,
+				at: read.landed(invocation.words),
+				globals: read.optionTokens(unquotedOf(commands, read, argv)),
 				again: next =>
-					runWith(
-						compiled,
-						[...read.optionTokens(argv), ...next],
-						opts,
-						{ session, root, completes: true },
-					),
+					runWith(compiled, next, opts, {
+						session,
+						root,
+						completes: true,
+					}),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
 		);
@@ -1213,10 +1269,16 @@ async function runIn<C extends Context, T>(
 		const opened = reached(loaded.commands, read, argv, placed, landed);
 		tolerate(isTolerant(commandAt(loaded.commands, opened)));
 		const path = read.plainWords(argv);
-		const screen = onTerminal
-			? screenOf(loaded.commands, read, argv, path)
+		const shown = onTerminal
+			? screenOf(loaded.commands, read, argv)
 			: undefined;
-		if (screen !== undefined) return await opening(screen, read);
+		if (shown !== undefined)
+			return await opening(
+				shown.screen,
+				read,
+				loaded.commands,
+				shown.words,
+			).catch(refusedUsage(closed, opened));
 		if (namesGroup(loaded.commands, placed, path))
 			return await usage(closed, path);
 		const value = await parse(closed, read, opened);
@@ -1226,12 +1288,7 @@ async function runIn<C extends Context, T>(
 		if ('builder' in value)
 			return await reenter(loaded, read, value.builder);
 		return await performed(value, contextOf(value), writeOut).catch(
-			async (error: unknown) => {
-				if (!(error instanceof UsageError)) throw error;
-				await misused(closed, opened, error.message, error.detail);
-				writeUsageError(error, writeErr);
-				return error.exitCode;
-			},
+			refusedUsage(closed, opened),
 		);
 	} catch (error) {
 		if (!(error instanceof Refusal)) return exitCode(error);

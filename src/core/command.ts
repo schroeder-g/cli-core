@@ -283,6 +283,10 @@ export interface LeafBuilder<C extends Context> {
  * path is a command's words, from the root.
  */
 export interface RunningProgram {
+	/** The words that opened this screen, the globals left out. */
+	readonly at: readonly string[];
+	/** `words` as this run would type them: its globals, then `words`. */
+	argv(words: readonly string[]): readonly string[];
 	/**
 	 * Runs `argv` in this run's session and globals; answers its exit
 	 * code.
@@ -385,8 +389,13 @@ export interface OperandGroupSpec<
 	readonly operand: OperandSpec<V, C>;
 	/** One verb or more, in help's order, as a group's commands are. */
 	readonly commands: readonly Member<D>[];
-	/** The context the verbs get, over the run's and the operand. */
+	/**
+	 * The context the verbs and the screen get, over the run's and the
+	 * operand.
+	 */
 	readonly over: (ctx: C, operand: Operand<V>) => D;
+	/** What the group opens named alone, its operand or none after it. */
+	readonly screen?: Screen<D>;
 }
 
 /** The command builders over one program's context. */

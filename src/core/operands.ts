@@ -225,7 +225,7 @@ const boundTo = <D extends Context>(
  * `typed`, or where it was left out, the word the operand's resolver
  * supplies, parsed by its value and spliced after the group's name.
  */
-async function settledOperand<C extends Context, V>(
+export async function settledOperand<C extends Context, V>(
 	ctx: C,
 	name: string,
 	{ metavar, value, resolve }: OperandSpec<V, C>,
@@ -257,19 +257,23 @@ function plannedOver<C extends Context, V, D extends C>(
 }
 
 /**
- * What an operand group parses after its name: its operand, then one of
- * its verbs, which plans over the context its `over` gives.
+ * What an operand group parses after its name, its operand then one of
+ * its verbs, which plans over the context its `over` gives; and its
+ * operand's own parser.
  */
 export function operandsOf<C extends Context, V, D extends C>(
 	spec: OperandGroupSpec<C, V, D> & {
 		readonly commands: readonly CommandParser<D>[];
 	},
-): Parser<Mode, Command<C>, unknown> {
+): {
+	readonly parser: Parser<Mode, Command<C>, unknown>;
+	readonly slot: AnyParser;
+} {
 	const { name, operand, commands } = spec;
 	const [first, ...rest] = commands;
 	if (first === undefined) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
-	return map(
+	const parser = map(
 		orderedOver(
 			slot,
 			quietWhileQuoting(section(COMMANDS_SECTION, or(first, ...rest))),
@@ -286,4 +290,5 @@ export function operandsOf<C extends Context, V, D extends C>(
 			};
 		},
 	);
+	return { parser, slot };
 }
