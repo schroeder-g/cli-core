@@ -1,6 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 
-import { candidates } from '../../testing/index.ts';
+import {
+	integer,
+	object,
+	option,
+	optional,
+	resolvedArgument,
+	string,
+} from '../../args/index.ts';
+import {
+	candidates,
+	hermetic,
+	runCaptured,
+	usageError,
+} from '../../testing/index.ts';
+import type {
+	Context,
+	Operand,
+	Resolution,
+	Resolver,
+} from '../command.ts';
+import { commands } from '../program.ts';
+import { config } from './fixture.ts';
 import { operandProgram, parsed, runOf } from './operands.ts';
 
 const MODES = ['sync', 'async'] as const;
@@ -317,5 +338,200 @@ describe('an operand group over an async source', () => {
 				offered,
 			);
 		}
+	});
+});
+
+interface NoteContext extends Context {
+	readonly note: Operand<number>;
+}
+
+/**
+ * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
+ * `resolve` and the name by `name`, `show` writing what it got.
+ */
+function noteProgram(resolve: Resolver, name: Resolver = resolve) {
+	const root = commands(config).over();
+	const notes = commands(config).over<NoteContext>();
+	return root.program({
+		name: 'nt',
+		commands: [
+			root.operandGroup({
+				name: 'note',
+				description: 'Read one note.',
+				operand: {
+					metavar: 'NOTE',
+					value: integer({ metavar: 'NOTE' }),
+					resolve,
+				},
+				commands: [
+					notes.leaf({
+						name: 'show',
+						description: 'Show it.',
+						args: object({
+							name: resolvedArgument(string({ metavar: 'NAME' }), {
+								metavar: 'NAME',
+								description: [],
+								resolver: name,
+							}),
+							loud: optional(option('--loud')),
+						}),
+						plan: args => ({
+							readOnly: true,
+							run: ctx => {
+								ctx.out(
+									`${JSON.stringify(ctx.note)} ${args.name} after ${ctx.invocation.words.join(' ')}`,
+								);
+								return 0;
+							},
+						}),
+					}),
+				],
+				over: (ctx, note) => ({ ...ctx, note }),
+			}),
+		],
+		session: () => ({ context: base => base }),
+	});
+}
+
+/** A resolver answering `answers` in turn, the wants it was asked kept. */
+const answering = (...answers: (Resolution | undefined)[]) => {
+	const asked: unknown[] = [];
+
+	const resolver: Resolver = async (_, wanted) => {
+		asked.push({ ...wanted, words: [...wanted.words] });
+		return answers.shift();
+	};
+
+	return { asked, resolver };
+};
+
+const picked = (word: string): Resolution => ({
+	word,
+	completes: true,
+});
+
+const runNotes = (nt: ReturnType<typeof noteProgram>, argv: string[]) =>
+	runCaptured(nt.run, argv, { load: hermetic(config) });
+
+describe('an operand left out, with a resolver', () => {
+	test("is resolved before its verb plans, parsed by the operand's value and spliced after its group's name", async () => {
+		const { asked, resolver } = answering(picked('1'), picked('a'));
+		expect(
+			await runNotes(noteProgram(resolver), ['note', 'show']),
+		).toEqual({
+			code: 0,
+			stdout: '{"word":"1","value":1} a after note 1 show a\n',
+			stderr: '→ nt note 1 show a\n',
+		});
+		expect(asked).toEqual([
+			{ metavar: 'NOTE', words: ['note', 'show'] },
+			{ metavar: 'NAME', words: ['note', '1', 'show'] },
+		]);
+	});
+
+	test('typed asks no resolver', async () => {
+		const { asked, resolver } = answering(picked('a'));
+		const ran = await runNotes(noteProgram(resolver), [
+			'note',
+			'2',
+			'show',
+		]);
+		expect(ran.stdout).toBe(
+			'{"word":"2","value":2} a after note 2 show a\n',
+		);
+		expect(asked).toEqual([
+			{ metavar: 'NAME', words: ['note', '2', 'show'] },
+		]);
+	});
+
+	test("is spliced at its group's name wherever options stand around it, after a -- where it starts with -", async () => {
+		for (const [argv, words] of [
+			[['-q', 'note', 'show'], '-q note 1 show a'],
+			[['note', '-q', 'show', '--loud'], 'note 1 -q show --loud a'],
+			[['note', 'show', 'b'], 'note 1 show b'],
+		] as const) {
+			const { resolver } = answering(picked('1'), picked('a'));
+			const ran = await runNotes(noteProgram(resolver), [...argv]);
+			expect(ran.stdout).toEndWith(` after ${words}\n`);
+		}
+		const { resolver } = answering(picked('-1'), picked('a'));
+		const ran = await runNotes(noteProgram(resolver), ['note', 'show']);
+		expect(ran.stdout).toBe(
+			'{"word":"-1","value":-1} a after note -- -1 show a\n',
+		);
+	});
+
+	test('a cancel ends the run, exit 0, with nothing printed', async () => {
+		const { resolver } = answering(undefined);
+		expect(
+			await runNotes(noteProgram(resolver), ['note', 'show']),
+		).toEqual({ code: 0, stdout: '', stderr: '' });
+	});
+
+	test("a word the operand's value refuses is a usage error", async () => {
+		const { resolver } = answering(picked('x'));
+		const nt = noteProgram(resolver);
+		expect(await runNotes(nt, ['note', 'show', 'a'])).toEqual(
+			await usageError(
+				nt.run,
+				['note', 'show', 'a'],
+				'Expected a valid integer, but got "x".',
+				{ load: hermetic(config) },
+			),
+		);
+	});
+
+	test('nested, each is resolved in turn and spliced after its own group, the run writing one completed line', async () => {
+		const root = commands(config).over();
+		const inner = commands(config).over();
+		const { resolver } = answering(picked('a'), picked('b'));
+		const nt = root.program({
+			name: 'nt',
+			commands: [
+				root.operandGroup({
+					name: 'spec',
+					description: 'Read one spec.',
+					operand: {
+						metavar: 'SPEC',
+						value: string(),
+						resolve: resolver,
+					},
+					commands: [
+						inner.operandGroup({
+							name: 'task',
+							description: 'Work on one task.',
+							operand: {
+								metavar: 'TASK',
+								value: string(),
+								resolve: resolver,
+							},
+							commands: [
+								inner.leaf({
+									name: 'claim',
+									description: 'Claim it.',
+									plan: () => ({
+										readOnly: true,
+										run: ctx => {
+											ctx.out(ctx.invocation.words.join(' '));
+											return 0;
+										},
+									}),
+								}),
+							],
+							over: ctx => ctx,
+						}),
+					],
+					over: ctx => ctx,
+				}),
+			],
+			session: () => ({ context: base => base }),
+		});
+		expect(await runNotes(nt, ['spec', 'task', '-q', 'claim'])).toEqual(
+			{
+				code: 0,
+				stdout: 'spec a task b -q claim\n',
+				stderr: '→ nt spec a task b -q claim\n',
+			},
+		);
 	});
 });

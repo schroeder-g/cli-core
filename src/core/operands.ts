@@ -22,6 +22,7 @@ import type {
 	OperandSpec,
 } from './command.ts';
 import type { Plan } from './plan.ts';
+import { operandSpliced, resolvedWord } from './resolve.ts';
 import { COMMANDS_SECTION, section } from './synopsis.ts';
 
 type AnyParser = Parser<Mode, unknown, unknown>;
@@ -70,9 +71,9 @@ const fieldOf = (state: unknown, key: string): unknown =>
  * the last command read, so never after a verb, and a `--` before the
  * word quotes that word alone.
  */
-function slotOf<V>(
+function slotOf<V, C extends Context>(
 	name: string,
-	{ metavar, value, description }: OperandSpec<V>,
+	{ metavar, value, description }: OperandSpec<V, C>,
 ): AnyParser {
 	const valued =
 		value.metavar === metavar ? value : overriding(value, { metavar });
@@ -184,16 +185,36 @@ const boundTo = <D extends Context>(
 };
 
 /**
+ * `typed`, or where it was left out, the word the operand's resolver
+ * supplies, parsed by its value and spliced after the group's name.
+ */
+async function settledOperand<C extends Context, V>(
+	ctx: C,
+	name: string,
+	{ metavar, value, resolve }: OperandSpec<V, C>,
+	typed: Operand<V>,
+): Promise<Operand<V>> {
+	if (typed.word !== undefined || resolve === undefined) return typed;
+	const resolved = await resolvedWord(ctx, resolve, metavar, value);
+	operandSpliced(ctx.invocation, name, resolved.resolution);
+	return { word: resolved.resolution.word, value: resolved.value };
+}
+
+/**
  * Plans `verb` over the context `over` gives for `operand`. An operand
- * left out reaches `over` as typed, neither a word nor a value.
+ * left out with no resolver reaches `over` as typed, neither a word nor
+ * a value.
  */
 function plannedOver<C extends Context, V, D extends C>(
-	over: OperandGroupSpec<C, V, D>['over'],
+	{ name, operand: spec, over }: OperandGroupSpec<C, V, D>,
 	operand: Operand<V>,
 	verb: Command<D>,
 ): (ctx: C) => Awaitable<Plan<D> | Action<D>> {
 	return async ctx => {
-		const scoped = over(ctx, operand);
+		const scoped = over(
+			ctx,
+			await settledOperand(ctx, name, spec, operand),
+		);
 		return boundTo(await verb.plan(scoped), scoped);
 	};
 }
@@ -202,12 +223,10 @@ function plannedOver<C extends Context, V, D extends C>(
  * What an operand group parses after its name: its operand, then one of
  * its verbs, which plans over the context its `over` gives.
  */
-export function operandsOf<C extends Context, V, D extends C>({
-	name,
-	operand,
-	commands,
-	over,
-}: OperandGroupSpec<C, V, D>): Parser<Mode, Command<C>, unknown> {
+export function operandsOf<C extends Context, V, D extends C>(
+	spec: OperandGroupSpec<C, V, D>,
+): Parser<Mode, Command<C>, unknown> {
+	const { name, operand, commands } = spec;
 	const [first, ...rest] = commands;
 	if (first === undefined) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
@@ -220,7 +239,7 @@ export function operandsOf<C extends Context, V, D extends C>({
 			const { operand: value, verb, word } = read as Read<V, D>;
 			return {
 				plan: plannedOver(
-					over,
+					spec,
 					{ word, value },
 					verb,
 				) as Command<C>['plan'],

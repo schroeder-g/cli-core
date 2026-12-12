@@ -298,7 +298,7 @@ export interface GroupSpec<C extends Context> {
 }
 
 /** The word an operand group reads between its name and its verbs. */
-export interface OperandSpec<V> {
+export interface OperandSpec<V, C extends Context = Context> {
 	/** Its name in usage and help, `SPEC` say. */
 	readonly metavar: NonEmptyString;
 	/**
@@ -308,6 +308,11 @@ export interface OperandSpec<V> {
 	readonly value: ValueParser<Mode, V>;
 	/** The line beside the operand on help pages. */
 	readonly description?: string;
+	/**
+	 * Supplies the word when it is left out, before a verb plans, spliced
+	 * after the group's name.
+	 */
+	readonly resolve?: Resolver<C>;
 }
 
 /** An operand as its group's verbs plan over it; neither when untyped. */
@@ -330,7 +335,7 @@ export interface OperandGroupSpec<
 	GroupSpec<C>,
 	'name' | 'description' | 'footer' | 'aliases'
 > {
-	readonly operand: OperandSpec<V>;
+	readonly operand: OperandSpec<V, C>;
 	/** One verb or more, in help's order. */
 	readonly commands: readonly CommandParser<D>[];
 	/** The context the verbs get, over the run's and the operand. */

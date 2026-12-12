@@ -72,6 +72,8 @@ export interface LandedOperand {
 	readonly word?: string;
 	/** Whether a `--` before the word quoted it. */
 	readonly quoted: boolean;
+	/** Where among the words it stands, or would: after its group's name. */
+	readonly at: number;
 }
 
 // The parsers group() built, so a program can tell a group among its
@@ -150,7 +152,12 @@ export function landing<C extends Context>(
 			members = membersOf(found);
 			const metavar = GROUPS.get(found)?.operand;
 			if (metavar !== undefined)
-				pending = { group: [...path], metavar, quoted: false };
+				pending = {
+					group: [...path],
+					metavar,
+					quoted: false,
+					at: read + 1,
+				};
 			read++;
 			continue;
 		}

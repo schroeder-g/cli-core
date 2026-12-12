@@ -85,6 +85,7 @@ import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
+import { landedAt } from './landed.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import type { Streams } from './streams.ts';
@@ -95,6 +96,7 @@ import {
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
 import { flushCompleted, invocationOf, reading } from './resolve.ts';
+import type { WordsRead } from './resolve.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -910,19 +912,37 @@ function announcing<C extends Context, T>(
 	};
 }
 
-/** Whether a `--` in `argv` ends the options, quoting no operand. */
-const endsOptions =
-	<C extends Context>(
-		commands: readonly CommandParser<C>[],
-		read: ArgvReader,
-	) =>
-	(argv: readonly string[]): boolean => {
-		const words = read.landed(argv);
-		const quotes = landing(commands, words).operands.filter(
-			({ quoted }) => quoted,
-		);
-		return words.filter(word => word === '--').length > quotes.length;
+/**
+ * How a run over `commands` reads its words: whether a `--` ends the
+ * options, quoting no operand, and where an operand left out goes.
+ */
+function wordsRead<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	valued: ReadonlySet<string>,
+): WordsRead {
+	const landedIn = (argv: readonly string[]) => {
+		const at = landedAt(argv, valued);
+		const words = at.map(index => argv[index] ?? '');
+		return { at, words, landed: landing(commands, words) };
 	};
+
+	return {
+		ended: argv => {
+			const { words, landed } = landedIn(argv);
+			const quotes = landed.operands.filter(({ quoted }) => quoted);
+			return words.filter(word => word === '--').length > quotes.length;
+		},
+		operandAt: (argv, name) => {
+			const { at, landed } = landedIn(argv);
+			const left = landed.operands.find(
+				({ group, word }) =>
+					group.at(-1) === name && word === undefined,
+			);
+			const named = left === undefined ? undefined : at[left.at - 1];
+			return named === undefined ? undefined : named + 1;
+		},
+	};
+}
 
 /** What a run the builder or a screen starts again carries over. */
 interface Reentered<C extends Context> {
@@ -1143,8 +1163,9 @@ async function runIn<C extends Context, T>(
 		const program = closedBy(loaded.program, closingOf(spec));
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
-		const read = argvReader(valuedOptions(program.usage), spec.globals);
-		reading(invocation, endsOptions(loaded.commands, read));
+		const valued = valuedOptions(program.usage);
+		const read = argvReader(valued, spec.globals);
+		reading(invocation, wordsRead(loaded.commands, valued));
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);

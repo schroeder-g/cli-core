@@ -42,11 +42,21 @@ export type Settled<T> = 0 extends 1 & T
 			? { [K in keyof T]: Settled<T[K]> }
 			: T;
 
+/** What a run reads of its words, as they stand when it is asked. */
+export interface WordsRead {
+	/** Whether a `--` among the words ends the options. */
+	readonly ended: (words: readonly string[]) => boolean;
+	/** Where the operand of the group `name`, left out, goes. */
+	readonly operandAt: (
+		words: readonly string[],
+		name: string,
+	) => number | undefined;
+}
+
 /** What one run's invocation reports to the run that made it. */
 interface Run {
 	readonly flush: () => void;
-	/** Whether a `--` among the words ends the options. */
-	ended: () => boolean;
+	read?: WordsRead;
 }
 
 const SETTLERS = new WeakMap<
@@ -132,18 +142,17 @@ export function invocationOf(
 			due = false;
 			announce(words);
 		},
-		ended: () => words.includes(OPTIONS_END),
 	});
 	return invocation;
 }
 
-/** Tells `invocation` whether a `--` among its words ends the options. */
+/** Tells `invocation` how its run reads its words. */
 export const reading = (
 	invocation: Invocation,
-	ended: (words: readonly string[]) => boolean,
+	read: WordsRead,
 ): void => {
 	const run = RUNS.get(invocation);
-	if (run !== undefined) run.ended = () => ended(invocation.words);
+	if (run !== undefined) run.read = read;
 };
 
 /** Writes `invocation`'s completed line, if one is due. */
@@ -152,7 +161,7 @@ export const flushCompleted = (invocation: Invocation): void =>
 
 /** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>
-	RUNS.get(invocation)?.ended()
+	RUNS.get(invocation)?.read?.ended(invocation.words)
 	?? invocation.words.includes(OPTIONS_END);
 
 /**
@@ -193,6 +202,23 @@ export function appended(
 	invocation.splice(
 		invocation.words.length,
 		quoted(word, endsOptions(invocation)),
+		completes,
+	);
+}
+
+/**
+ * Splices `resolution` as the operand of the group `name`, after its
+ * name, behind a `--` where it starts with `-`.
+ */
+export function operandSpliced(
+	invocation: Invocation,
+	name: string,
+	{ word, completes }: Resolution,
+): void {
+	invocation.splice(
+		RUNS.get(invocation)?.read?.operandAt(invocation.words, name)
+			?? invocation.words.length,
+		quoted(word),
 		completes,
 	);
 }
