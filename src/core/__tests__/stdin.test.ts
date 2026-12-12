@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { stdinText } from '../stdin.ts';
+import { Refusal } from '../errors.ts';
+import { stdinOnce, stdinText } from '../stdin.ts';
 
 const STDIN = join(import.meta.dir, '..', 'stdin.ts');
 
@@ -52,6 +53,56 @@ process.stdout.write(await stdinText(stdin));
 		expect(await proc.exited).toBe(0);
 		expect(await new Response(proc.stdout).text()).toBe(
 			'from a file\n',
+		);
+	});
+});
+
+describe('stdinOnce', () => {
+	const ended = (text: string) => {
+		const stream = new PassThrough();
+		stream.end(text);
+		return stream;
+	};
+
+	test('reads a stream once, and refuses a second reader naming it', async () => {
+		const stream = ended('the text\n');
+		expect(await stdinOnce(stream, '--title -')).toBe('the text\n');
+		const second = stdinOnce(stream, '--body -');
+		await expect(second).rejects.toBeInstanceOf(Refusal);
+		await expect(second).rejects.toThrow(
+			'only one text may read stdin: --body - is the second',
+		);
+		expect(await stdinOnce(ended('another'), '--body -')).toBe(
+			'another',
+		);
+	});
+
+	test('refuses a second reader of the process’s stdin read over a regular file', async () => {
+		const input = join(dir, 'once.txt');
+		writeFileSync(input, 'from a file\n');
+		const script = join(dir, 'twice.ts');
+		writeFileSync(
+			script,
+			`import { stdinOnce } from ${JSON.stringify(STDIN)};
+process.stdout.write(await stdinOnce(process.stdin, 'first'));
+await stdinOnce(process.stdin, 'NOTE -').catch(error => process.stdout.write(error.message));
+`,
+		);
+		const proc = Bun.spawn(
+			[
+				'sh',
+				'-c',
+				'exec "$1" "$2" < "$3"',
+				'sh',
+				process.execPath,
+				script,
+				input,
+			],
+			{ stdout: 'pipe', stderr: 'inherit' },
+		);
+		expect(await proc.exited).toBe(0);
+		expect(await new Response(proc.stdout).text()).toBe(
+			'from a file\nonly one text may read stdin: NOTE - is the second',
 		);
 	});
 });

@@ -12,8 +12,8 @@ import { string } from '@optique/core/valueparser';
 import type { ValueParserResult } from '@optique/core/valueparser';
 
 import { Refusal } from '../core/errors.ts';
-import { stdinText } from '../core/stdin.ts';
-import type { InputStream, Streams } from '../core/streams.ts';
+import { stdinOnce } from '../core/stdin.ts';
+import type { Streams } from '../core/streams.ts';
 import type { Environment } from '../core/xdg.ts';
 
 const FROM_STDIN = '-';
@@ -56,23 +56,8 @@ export interface TextOptions {
 	readonly suffix?: string;
 }
 
-// The stdins a text has read, so a second is refused, not read empty.
-const drained = new WeakSet<InputStream>();
-
 const offTerminal = (flag: OptionName): string =>
 	`${flag} is needed off a terminal: ${flag} <text>, or ${flag} - to read it from stdin`;
-
-async function fromStdin(
-	flag: OptionName,
-	stdin: InputStream,
-): Promise<string> {
-	if (drained.has(stdin))
-		throw new Refusal(
-			`only one text may read stdin: ${flag} - is the second`,
-		);
-	drained.add(stdin);
-	return stdinText(stdin);
-}
 
 async function edited(
 	flag: OptionName,
@@ -122,7 +107,7 @@ const readerOf =
 			given === IN_EDITOR
 				? await edited(flag, suffix, source.env ?? process.env)
 				: given === FROM_STDIN
-					? await fromStdin(flag, source.stdin)
+					? await stdinOnce(source.stdin, `${flag} -`)
 					: given
 		).trim();
 		if (read === '') throw new Refusal(`${flag} is empty`);

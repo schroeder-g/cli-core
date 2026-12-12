@@ -1,4 +1,8 @@
+import { Refusal } from './errors.ts';
 import type { InputStream } from './streams.ts';
+
+// The stdins a reader has drained, so a second is refused, not read empty.
+const drained = new WeakSet<InputStream>();
 
 /** Everything `stdin` holds, read to its end and decoded as UTF-8. */
 export async function stdinText(stdin: InputStream): Promise<string> {
@@ -13,4 +17,20 @@ export async function stdinText(stdin: InputStream): Promise<string> {
 				? chunk
 				: decoder.decode(chunk, { stream: true });
 	return read + decoder.decode();
+}
+
+/**
+ * `stdinText` for the first reader of `stdin` in the process; a second
+ * is refused, named by `what`.
+ */
+export async function stdinOnce(
+	stdin: InputStream,
+	what: string,
+): Promise<string> {
+	if (drained.has(stdin))
+		throw new Refusal(
+			`only one text may read stdin: ${what} is the second`,
+		);
+	drained.add(stdin);
+	return stdinText(stdin);
 }
