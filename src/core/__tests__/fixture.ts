@@ -11,12 +11,15 @@ import { defineConfig, numeral, verbatim } from '../config.ts';
 import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
 
-/** The lazy group's manifest, as help shows it before the group loads. */
+/** The routed group's manifest, as help shows it until the group loads. */
 export const LAZY = {
 	name: 'infra',
 	description: 'A group loaded on demand.',
 	leaves: { up: 'Bring it up.', down: 'Take it down.' },
 };
+
+/** Each time the routed group loaded. */
+export const LOADS: string[] = [];
 
 const nothing = () => Promise.resolve({ steps: [] });
 
@@ -48,7 +51,7 @@ const { leaf, group, program } = commands(config).over();
 export type FixtureConfig = typeof config.defaults;
 
 /**
- * A program over the base context: a lazy group, a group whose leaves
+ * A program over the base context: a routed group, a group whose leaves
  * take a valued option and a flag, and a leaf.
  */
 export const fixture = program({
@@ -58,25 +61,33 @@ export const fixture = program({
 	footer: 'Each command explains itself under fx help COMMAND.',
 	commands: [
 		{
-			manifest: LAZY,
-			load: () =>
-				group({
-					name: LAZY.name,
-					description: LAZY.description,
-					commands: [
-						leaf({
-							name: 'up',
-							description: LAZY.leaves.up,
-							args: object({ environment }),
-							plan: nothing,
-						}),
-						leaf({
-							name: 'down',
-							description: LAZY.leaves.down,
-							plan: nothing,
-						}),
-					],
-				}),
+			name: LAZY.name,
+			description: LAZY.description,
+			group: {
+				members: Object.entries(LAZY.leaves).map(
+					([name, description]) => ({ name, description }),
+				),
+				whole: () => {
+					LOADS.push(LAZY.name);
+					return group({
+						name: LAZY.name,
+						description: LAZY.description,
+						commands: [
+							leaf({
+								name: 'up',
+								description: LAZY.leaves.up,
+								args: object({ environment }),
+								plan: nothing,
+							}),
+							leaf({
+								name: 'down',
+								description: LAZY.leaves.down,
+								plan: nothing,
+							}),
+						],
+					});
+				},
+			},
 		},
 		group({
 			name: 'dev',

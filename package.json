@@ -8,6 +8,9 @@
 		"type": "git",
 		"url": "git+https://github.com/schroeder-g/cli-core.git"
 	},
+	"bin": {
+		"cli-core": "./dist/routes/bin.js"
+	},
 	"files": [
 		"dist",
 		"src",
@@ -51,6 +54,10 @@
 		"./git": {
 			"types": "./dist/git/index.d.ts",
 			"default": "./dist/git/index.js"
+		},
+		"./routes": {
+			"types": "./dist/routes/index.d.ts",
+			"default": "./dist/routes/index.js"
 		}
 	},
 	"publishConfig": {

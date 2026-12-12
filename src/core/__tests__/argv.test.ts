@@ -9,7 +9,7 @@ import {
 	RESERVED_WORDS,
 	valuedOptions,
 } from '../argv.ts';
-import { config, fixture, run } from './fixture.ts';
+import { config, fixture, LOADS, run } from './fixture.ts';
 
 const ENTER = '\r';
 
@@ -30,8 +30,12 @@ const recording = () => {
 	};
 };
 
-const needsLazy = (argv: readonly string[], tty?: boolean) =>
-	fixture.needs(argv, 'infra', tty);
+/** Whether the tree for `argv` loads the routed group. */
+const loadsLazy = async (argv: readonly string[], tty?: boolean) => {
+	LOADS.length = 0;
+	await fixture.tree(argv, tty);
+	return LOADS.length > 0;
+};
 
 describe('words', () => {
 	test("the command words, past every option and a valued one's value", () => {
@@ -83,46 +87,56 @@ describe('valuedOptions', () => {
 	});
 });
 
-describe('needs a lazy group', () => {
-	test('an argv opening on it, past the globals and --', () => {
-		expect(needsLazy(['infra', 'up', '-e', 'staging'])).toBe(true);
+describe('loads a routed group', () => {
+	test('for a run naming it, past the globals and --', async () => {
+		expect(await loadsLazy(['infra', 'up', '-e', 'staging'])).toBe(
+			true,
+		);
 		expect(
-			needsLazy(['--dry-run', '--config', 'x', '-vv', 'infra']),
+			await loadsLazy(['--dry-run', '--config', 'x', '-vv', 'infra']),
 		).toBe(true);
-		expect(needsLazy(['--dry-run', '--', 'infra'])).toBe(true);
-		expect(needsLazy(['--config', 'infra', 'dev'])).toBe(false);
-		expect(needsLazy(['dev', 'start'])).toBe(false);
+		expect(await loadsLazy(['--dry-run', '--', 'infra'])).toBe(true);
+		expect(await loadsLazy(['--config', 'infra', 'dev'])).toBe(false);
+		expect(await loadsLazy(['dev', 'start'])).toBe(false);
 	});
 
-	test('help on it and the builder', () => {
-		expect(needsLazy(['help', 'infra'])).toBe(true);
-		expect(needsLazy(['help', 'dev'])).toBe(false);
-		expect(needsLazy(['i'])).toBe(true);
-		expect(needsLazy(['i', 'dev'])).toBe(true);
+	test('for the builder at it or at the root, and never for help on it', async () => {
+		expect(await loadsLazy(['help', 'infra'])).toBe(false);
+		expect(await loadsLazy(['infra', '--help'])).toBe(false);
+		expect(await loadsLazy(['help', 'infra', 'up'])).toBe(true);
+		expect(await loadsLazy(['i'])).toBe(true);
+		expect(await loadsLazy(['i', 'infra'])).toBe(true);
+		expect(await loadsLazy(['i', 'dev'])).toBe(false);
 	});
 
-	test('a completion request whose words open on it', () => {
-		expect(needsLazy(['completion', 'zsh', 'infra', ''])).toBe(true);
-		expect(needsLazy(['completion', 'bash', 'dev', 'start', ''])).toBe(
+	test('for a completion request whose words pass it, never one at it', async () => {
+		expect(
+			await loadsLazy(['completion', 'zsh', 'infra', 'up', '']),
+		).toBe(true);
+		expect(await loadsLazy(['completion', 'zsh', 'infra', ''])).toBe(
 			false,
 		);
-		expect(needsLazy(['completion', 'zsh'])).toBe(false);
+		expect(
+			await loadsLazy(['completion', 'bash', 'dev', 'start', '']),
+		).toBe(false);
+		expect(await loadsLazy(['completion', 'zsh'])).toBe(false);
 	});
 
-	test("an option's value is never a command word", () => {
-		expect(needsLazy(['completion', 'zsh', '-s', 'infra', ''])).toBe(
-			false,
-		);
-		expect(needsLazy(['dev', 'start', '--service', 'infra'])).toBe(
-			false,
-		);
-		expect(needsLazy(['-e', 'infra'])).toBe(false);
+	test("never for an option's value, which is no command word", async () => {
+		expect(
+			await loadsLazy(['completion', 'zsh', '-s', 'infra', 'up', '']),
+		).toBe(false);
+		expect(
+			await loadsLazy(['dev', 'start', '--service', 'infra']),
+		).toBe(false);
+		expect(await loadsLazy(['-e', 'infra'])).toBe(false);
 	});
 
-	test('globals alone, on a terminal', () => {
-		expect(needsLazy([], true)).toBe(true);
-		expect(needsLazy(['-vv'], true)).toBe(true);
-		expect(needsLazy([])).toBe(false);
+	test('for globals alone on a terminal, which open the builder', async () => {
+		expect(await loadsLazy([], true)).toBe(true);
+		expect(await loadsLazy(['-vv'], true)).toBe(true);
+		expect(await loadsLazy([])).toBe(false);
+		expect(await loadsLazy(['--dry-run'], true)).toBe(false);
 	});
 });
 

@@ -32,3 +32,16 @@ describe('the entries a program without screens imports', () => {
 		},
 	);
 });
+
+test('a run loads no /routes, nor /routes Ink or React', () => {
+	expect(
+		loadedBy('index.ts').filter(path => path.includes('/src/routes/')),
+	).toEqual([]);
+	expect(
+		loadedBy('routes/index.ts').filter(
+			path =>
+				/node_modules\/(ink|react)\//.test(path)
+				|| path.endsWith('.tsx'),
+		),
+	).toEqual([]);
+});

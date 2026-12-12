@@ -16,6 +16,7 @@ import type {
 	Action,
 	Awaitable,
 	Command,
+	CommandParser,
 	Context,
 	Operand,
 	OperandGroupSpec,
@@ -207,7 +208,9 @@ export function operandsOf<C extends Context, V, D extends C>({
 	operand,
 	commands,
 	over,
-}: OperandGroupSpec<C, V, D>): Parser<Mode, Command<C>, unknown> {
+}: OperandGroupSpec<C, V, D> & {
+	readonly commands: readonly CommandParser<D>[];
+}): Parser<Mode, Command<C>, unknown> {
 	const [first, ...rest] = commands;
 	if (first === undefined) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
