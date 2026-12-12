@@ -90,6 +90,15 @@ describe('textOption', () => {
 			expect((await parsed(note, argv)).note).toBeFunction();
 	});
 
+	test('tells by given whether the flag was on the line', async () => {
+		for (const [argv, given] of [
+			[['--note', 'inline'], true],
+			[['--note', '-'], true],
+			[[], false],
+		] as const)
+			expect((await parsed(note, argv)).note.given).toBe(given);
+	});
+
 	test('refuses an empty text', async () => {
 		for (const argv of [
 			['--note', ''],
@@ -202,5 +211,6 @@ describe('optionalTextOption', () => {
 		expect(await inline?.(piped())).toBe('inline');
 		const fromStdin = (await parsed(optional, ['--note', '-'])).note;
 		expect(await fromStdin?.(piped('piped'))).toBe('piped');
+		expect(inline?.given).toBe(true);
 	});
 });

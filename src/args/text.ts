@@ -36,9 +36,12 @@ export interface TextSource extends Pick<Streams, 'stdin' | 'stdout'> {
 
 /**
  * A text option's value: the text, trimmed, read when awaited with the
- * run's context, never while the command line parses.
+ * run's context, never while the command line parses. `given` tells
+ * whether the flag was on the line.
  */
-export type TextReader = (source: TextSource) => Promise<string>;
+export type TextReader = ((source: TextSource) => Promise<string>) & {
+	readonly given: boolean;
+};
 
 /** What a text option's parser keeps while it parses. */
 export type TextState =
@@ -100,19 +103,22 @@ const onTerminal = ({ stdin, stdout }: TextSource): boolean =>
 const readerOf =
 	(flag: OptionName, suffix: string) =>
 	(given: string | typeof IN_EDITOR): TextReader =>
-	async source => {
-		if (given === IN_EDITOR && !onTerminal(source))
-			throw new Refusal(offTerminal(flag));
-		const read = (
-			given === IN_EDITOR
-				? await edited(flag, suffix, source.env ?? process.env)
-				: given === FROM_STDIN
-					? await stdinOnce(source.stdin, `${flag} -`)
-					: given
-		).trim();
-		if (read === '') throw new Refusal(`${flag} is empty`);
-		return read;
-	};
+		Object.assign(
+			async (source: TextSource) => {
+				if (given === IN_EDITOR && !onTerminal(source))
+					throw new Refusal(offTerminal(flag));
+				const read = (
+					given === IN_EDITOR
+						? await edited(flag, suffix, source.env ?? process.env)
+						: given === FROM_STDIN
+							? await stdinOnce(source.stdin, `${flag} -`)
+							: given
+				).trim();
+				if (read === '') throw new Refusal(`${flag} is empty`);
+				return read;
+			},
+			{ given: given !== IN_EDITOR },
+		);
 
 const given = (
 	flag: OptionName,
