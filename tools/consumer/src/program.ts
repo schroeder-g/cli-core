@@ -76,35 +76,38 @@ export const nt = program({
 			},
 		}),
 		{
-			manifest: {
-				name: 'sync',
-				description: 'Sync the notes.',
-				leaves: { push: 'Push them.', pull: 'Pull them.' },
+			name: 'sync',
+			description: 'Sync the notes.',
+			group: {
+				whole: () =>
+					Promise.resolve(
+						group({
+							name: 'sync',
+							description: 'Sync the notes.',
+							commands: [
+								leaf({
+									name: 'push',
+									description: 'Push them.',
+									plan: () =>
+										Promise.resolve({
+											steps: [
+												{ title: 'Push', cwd: '.', argv: ['true'] },
+											],
+										}),
+								}),
+								leaf({
+									name: 'pull',
+									description: 'Pull them.',
+									plan: () => Promise.resolve({ steps: [] }),
+								}),
+							],
+						}),
+					),
+				members: [
+					{ name: 'push', description: 'Push them.' },
+					{ name: 'pull', description: 'Pull them.' },
+				],
 			},
-			load: () =>
-				Promise.resolve(
-					group({
-						name: 'sync',
-						description: 'Sync the notes.',
-						commands: [
-							leaf({
-								name: 'push',
-								description: 'Push them.',
-								plan: () =>
-									Promise.resolve({
-										steps: [
-											{ title: 'Push', cwd: '.', argv: ['true'] },
-										],
-									}),
-							}),
-							leaf({
-								name: 'pull',
-								description: 'Pull them.',
-								plan: () => Promise.resolve({ steps: [] }),
-							}),
-						],
-					}),
-				),
 		},
 	],
 	session: run => ({
