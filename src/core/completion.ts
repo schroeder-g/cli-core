@@ -7,6 +7,8 @@ import type {
 	Suggestion,
 } from '@optique/core/parser';
 
+import { overriding } from '../args/copy.ts';
+
 const LONG = '--';
 
 const offered = (
@@ -81,5 +83,7 @@ export function offeringFlags<M extends Mode, T, S>(
 						suggestions,
 					);
 				};
-	return fluent({ ...inner, suggest } as Parser<M, T, S>);
+	return fluent(
+		overriding(inner, { suggest } as Partial<Parser<M, T, S>>),
+	);
 }
