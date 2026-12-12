@@ -51,6 +51,10 @@
 		"./git": {
 			"types": "./dist/git/index.d.ts",
 			"default": "./dist/git/index.js"
+		},
+		"./routes": {
+			"types": "./dist/routes/index.d.ts",
+			"default": "./dist/routes/index.js"
 		}
 	},
 	"publishConfig": {

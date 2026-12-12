@@ -2,84 +2,73 @@
 
 export const ROUTES = [
 	{
-		name: 'deploy',
-		description: 'Ship a release.',
-		aliases: ['ship'],
+		name: "deploy",
+		description: "Ship a release.",
+		aliases: ["ship"],
 		group: {
-			footer: ['Each deploy is logged.', 'Run one at a time.'],
-			whole: () =>
-				import('./deploy/index.ts').then(module => module.deploy),
+			footer: ["Each deploy is logged.", "Run one at a time."],
+			whole: () => import("./deploy/index.ts").then(module => module.deploy),
 			members: [
 				{
-					name: 'apply',
-					description: 'Apply a release to an environment.',
-					load: () =>
-						import('./deploy/apply.ts').then(module => module.apply),
+					name: "apply",
+					description: "Apply a release to an environment.",
+					load: () => import("./deploy/apply.ts").then(module => module.apply),
 				},
 				{
-					name: 'promote',
-					description: 'Promote staging to production.',
-					load: () =>
-						import('./deploy/promote.ts').then(
-							module => module.promote,
-						),
+					name: "promote",
+					description: "Promote staging to production.",
+					load: () => import("./deploy/promote.ts").then(module => module.promote),
 				},
 			],
 		},
 	},
 	{
-		name: 'dev',
-		description: 'Run the stack here.',
+		name: "dev",
+		description: "Run the stack here.",
 		group: {
-			whole: () => import('./dev/index.ts').then(module => module.dev),
+			whole: () => import("./dev/index.ts").then(module => module.dev),
 			members: [
 				{
-					name: 'start',
-					description: 'Start the stack.',
-					load: () =>
-						import('./dev/start.ts').then(module => module.start),
+					name: "start",
+					description: "Start the stack.",
+					load: () => import("./dev/start.ts").then(module => module.start),
 				},
 				{
-					name: 'stop',
-					description: 'Stop the stack.',
+					name: "stop",
+					description: "Stop the stack.",
 				},
 			],
 		},
 	},
 	{
-		name: 'db',
-		description: 'Manage the databases.',
+		name: "db",
+		description: "Manage the databases.",
 		group: {
-			whole: () => import('./db/index.ts').then(module => module.db),
+			whole: () => import("./db/index.ts").then(module => module.db),
 			members: [
 				{
-					name: 'list',
-					description: 'List the local databases.',
-					load: () =>
-						import('./db/local.ts').then(module => module.list),
+					name: "list",
+					description: "List the local databases.",
+					load: () => import("./db/local.ts").then(module => module.list),
 				},
 				{
-					name: 'reset',
-					description: 'Reset a local database.',
-					load: () =>
-						import('./db/local.ts').then(module => module.reset),
+					name: "reset",
+					description: "Reset a local database.",
+					load: () => import("./db/local.ts").then(module => module.reset),
 				},
 				{
-					name: 'snapshot',
-					description: 'Take and restore snapshots.',
+					name: "snapshot",
+					description: "Take and restore snapshots.",
 					group: {
-						whole: () =>
-							import('./db/snapshot.ts').then(
-								module => module.snapshot,
-							),
+						whole: () => import("./db/snapshot.ts").then(module => module.snapshot),
 						members: [
 							{
-								name: 'take',
-								description: 'Take a snapshot.',
+								name: "take",
+								description: "Take a snapshot.",
 							},
 							{
-								name: 'restore',
-								description: 'Restore a snapshot.',
+								name: "restore",
+								description: "Restore a snapshot.",
 							},
 						],
 					},
@@ -88,56 +77,38 @@ export const ROUTES = [
 		},
 	},
 	{
-		name: 'spec',
-		description: 'Read and write one spec.',
+		name: "spec",
+		description: "Read and write one spec.",
 		group: {
-			operand: {
-				metavar: 'SPEC',
-				description: 'The spec, by its name.',
-			},
-			whole: () =>
-				import('./spec/index.ts').then(module => module.spec),
+			operand: { metavar: "SPEC", description: "The spec, by its name." },
+			whole: () => import("./spec/index.ts").then(module => module.spec),
 			members: [
 				{
-					name: 'show',
-					description: 'Show a spec.',
-					load: () =>
-						import('./spec/show.ts').then(module => module.show),
+					name: "show",
+					description: "Show a spec.",
+					load: () => import("./spec/show.ts").then(module => module.show),
 				},
 				{
-					name: 'status',
+					name: "status",
 					description: "Show a spec's state.",
-					load: () =>
-						import('./spec/status.ts').then(module => module.status),
+					load: () => import("./spec/status.ts").then(module => module.status),
 				},
 				{
-					name: 'task',
+					name: "task",
 					description: "Move a spec's tasks.",
 					group: {
-						operand: {
-							metavar: 'TASK',
-							description: 'The task, by its id.',
-						},
-						whole: () =>
-							import('./spec/task/index.ts').then(
-								module => module.task,
-							),
+						operand: { metavar: "TASK", description: "The task, by its id." },
+						whole: () => import("./spec/task/index.ts").then(module => module.task),
 						members: [
 							{
-								name: 'claim',
-								description: 'Claim a task.',
-								load: () =>
-									import('./spec/task/claim.ts').then(
-										module => module.claim,
-									),
+								name: "claim",
+								description: "Claim a task.",
+								load: () => import("./spec/task/claim.ts").then(module => module.claim),
 							},
 							{
-								name: 'log',
+								name: "log",
 								description: "Write to a task's log.",
-								load: () =>
-									import('./spec/task/log.ts').then(
-										module => module.log,
-									),
+								load: () => import("./spec/task/log.ts").then(module => module.log),
 							},
 						],
 					},
@@ -146,8 +117,8 @@ export const ROUTES = [
 		},
 	},
 	{
-		name: 'doctor',
-		description: 'Check the machine.',
-		load: () => import('./doctor.ts').then(module => module.doctor),
+		name: "doctor",
+		description: "Check the machine.",
+		load: () => import("./doctor.ts").then(module => module.doctor),
 	},
 ] as const;

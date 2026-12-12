@@ -9,6 +9,7 @@ import type {
 import { form } from '@four7/cli-core/builder';
 import { findRoot } from '@four7/cli-core/git';
 import { runPlan } from '@four7/cli-core/process';
+import { routesOf } from '@four7/cli-core/routes';
 import { hermetic, terminal } from '@four7/cli-core/testing';
 import { Title } from '@four7/cli-core/ui';
 
@@ -21,6 +22,7 @@ export const entries = {
 	terminal,
 	Title,
 	findRoot,
+	routesOf,
 };
 
 export const targets = names(['-t', '--target'], () => ['a', 'b'], {
