@@ -84,6 +84,7 @@ import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import type { Streams } from './streams.ts';
+import { COMPLETION_BUDGET, surroundedBy } from './surroundings.ts';
 import { interactive } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -706,19 +707,38 @@ async function performed<C extends Context>(
 	return 0;
 }
 
+/** What a run the builder or a screen starts again carries over. */
+interface Reentered<C extends Context> {
+	readonly loaded?: Loaded<C>;
+	readonly session: Session<C>;
+	readonly root: () => string;
+}
+
 /**
- * One run of `argv`; the builder's argv runs again under the
- * program and the session it was assembled in.
+ * One run of `argv`, its suggesters in the run's surroundings; the
+ * builder's argv runs again under the program and the session it was
+ * assembled in.
  */
-async function runWith<C extends Context, T>(
+const runWith = <C extends Context, T>(
 	compiled: Compiled<C, T>,
 	argv: readonly string[],
 	opts: RunProgramOptions<C, T>,
-	reentered?: {
-		readonly loaded?: Loaded<C>;
-		readonly session: Session<C>;
-		readonly root: () => string;
-	},
+	reentered?: Reentered<C>,
+): Promise<number> =>
+	surroundedBy(
+		{
+			env: opts.env ?? process.env,
+			cwd: opts.cwd ?? process.cwd(),
+			budget: COMPLETION_BUDGET,
+		},
+		() => runIn(compiled, argv, opts, reentered),
+	);
+
+async function runIn<C extends Context, T>(
+	compiled: Compiled<C, T>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+	reentered?: Reentered<C>,
 ): Promise<number> {
 	const { spec, config, commands, load, builderLeaf } = compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);

@@ -17,6 +17,7 @@ export * from './core/prompt.ts';
 export * from './core/store.ts';
 export * from './core/stdin.ts';
 export * from './core/streams.ts';
+export type { Surroundings } from './core/surroundings.ts';
 export {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
