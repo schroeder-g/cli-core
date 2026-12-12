@@ -1,3 +1,4 @@
+export * from './Frame.tsx';
 export * from './ScreenFrame.tsx';
 export * from './atoms/Checkbox.tsx';
 export * from './atoms/Hints.tsx';
