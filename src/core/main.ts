@@ -1,3 +1,11 @@
+import { asksCompletion } from './surroundings.ts';
+
+/** `stream` ended, once what was written to it has drained. */
+const drained = (stream: NodeJS.WriteStream): Promise<void> =>
+	new Promise(resolve => {
+		stream.end(resolve);
+	});
+
 /** What `runMain` hands the program beside its arguments. */
 export interface MainRun {
 	/** The process's start, `performance.timeOrigin`, ms since the epoch. */
@@ -8,7 +16,8 @@ export interface MainRun {
  * Runs a program as its process's entry: `program` gets `argv`, the
  * arguments after the script's by default, and the process's start,
  * and the code it answers becomes the process's. A reader that closes
- * early, `prog | head`, ends the process quietly with 0.
+ * early, `prog | head`, ends the process quietly with 0, and a
+ * completion request ends it once its output has drained.
  *
  * @public
  */
@@ -28,4 +37,9 @@ export async function runMain(
 	process.exitCode = await program(argv, {
 		startedAt: performance.timeOrigin,
 	});
+	if (!asksCompletion(argv)) return;
+	// A source that ignored its signal holds the loop open past the
+	// answer, so a completion request ends once its output has drained.
+	await Promise.all([drained(process.stdout), drained(process.stderr)]);
+	process.exit();
 }
