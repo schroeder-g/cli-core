@@ -66,7 +66,7 @@ export async function runPlan<C extends Context>(
 		const write = lineWriter(streams.stdout);
 		for (const line of planLines(plan, root)) write(line);
 		if (plan.then?.dryRun === 'self') return await plan.then.run(ctx);
-		for (const line of plan.then?.describe(root) ?? []) write(line);
+		for (const line of plan.then?.describe?.(root) ?? []) write(line);
 		return 0;
 	}
 

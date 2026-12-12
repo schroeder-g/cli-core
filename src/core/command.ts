@@ -58,22 +58,40 @@ export interface Tolerated {
 	};
 }
 
+interface ActionBase<C extends Context> {
+	run(ctx: C): Awaitable<number>;
+}
+
+/** An action that writes nothing, so `--dry-run` runs it as ever. */
+interface Reading<C extends Context> extends ActionBase<C> {
+	readonly readOnly: true;
+	readonly dryRun?: 'describe' | 'self';
+	describe?(root: string): string[];
+}
+
+/** An action that reads `ctx.dryRun` and answers its own preview. */
+interface Previewing<C extends Context> extends ActionBase<C> {
+	readonly dryRun: 'self';
+	readonly readOnly?: boolean;
+	describe?(root: string): string[];
+}
+
+/** An action whose `describe()` `--dry-run` prints in place of a run. */
+interface Describing<C extends Context> extends ActionBase<C> {
+	readonly readOnly?: boolean;
+	readonly dryRun?: 'describe';
+	describe(root: string): string[];
+}
+
 /**
  * A command that is no sequence of steps. `--dry-run` prints
- * `describe()` instead of running it, unless it is `readOnly`, which
- * writes nothing, or answers its dry run itself.
+ * `describe()` instead of running it, unless it is `readOnly` or its
+ * `dryRun` is `'self'`, where it runs and needs no `describe`.
  */
-export interface Action<C extends Context = Context> {
-	describe(root: string): string[];
-	run(ctx: C): Awaitable<number>;
-	readonly readOnly?: boolean;
-	/**
-	 * Who answers `--dry-run`: `'describe'`, the default, prints
-	 * `describe()`; `'self'` runs the action, which reads `ctx.dryRun`
-	 * and answers its own preview.
-	 */
-	readonly dryRun?: 'describe' | 'self';
-}
+export type Action<C extends Context = Context> =
+	| Reading<C>
+	| Previewing<C>
+	| Describing<C>;
 
 export type Planner<T, C extends Context = Context> = (
 	value: T,

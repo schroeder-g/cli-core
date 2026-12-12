@@ -29,13 +29,15 @@ export function chosenPlan<T, C extends Context = Context>({
 	unchosen,
 	choose,
 	plan,
-}: ChosenPlan<T, C>): Action<C> {
+}: ChosenPlan<T, C>): Action<C> & {
+	describe(root: string): string[];
+} {
 	return {
 		describe: root => {
 			const bare = unchosen();
 			return [
 				...planLines(bare, root),
-				...(bare.then?.describe(root) ?? []),
+				...(bare.then?.describe?.(root) ?? []),
 			];
 		},
 		run: async ctx => {
