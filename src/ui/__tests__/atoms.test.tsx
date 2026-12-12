@@ -6,11 +6,15 @@ import type { ReactNode } from 'react';
 
 import { Hints } from '../atoms/Hints.tsx';
 import { Link } from '../atoms/Link.tsx';
+import { Notice } from '../atoms/Notice.tsx';
+import { OneLine } from '../atoms/OneLine.tsx';
+import { Title } from '../atoms/Title.tsx';
 import { hintLine, hintWidth } from '../hints.ts';
 import type { Hint } from '../hints.ts';
 import { hyperlink } from '../hyperlink.ts';
 import { Columns } from '../molecules/Columns.tsx';
 import { Labeled } from '../molecules/Labeled.tsx';
+import { QueryLine } from '../molecules/QueryLine.tsx';
 import { Row, rowWidth } from '../molecules/Row.tsx';
 
 const URL = 'https://example.com/a/very/long/path?with=a&query=string';
@@ -44,6 +48,74 @@ describe('hintLine', () => {
 			),
 		).toBe(line);
 		expect(hintWidth(hints)).toBe(line.length);
+	});
+});
+
+describe('a screen line', () => {
+	const cut = (line: ReactNode) =>
+		linesOf(renderToString(line, { columns: 20 }));
+
+	test('is cut at the edge with … rather than wrapped: the title, the hints and the notice', () => {
+		expect(
+			cut(
+				<Title
+					name='a long title'
+					sub='over a long thing'
+				/>,
+			),
+		).toEqual(['a long title  over …']);
+		expect(
+			cut(
+				<Hints
+					hints={[
+						['enter', 'runs it'],
+						['q', 'quits'],
+					]}
+				/>,
+			),
+		).toEqual(['enter runs it · q q…']);
+		expect(
+			cut(<Notice text='the server did not answer in time' />),
+		).toEqual(['the server did not …']);
+	});
+});
+
+describe('OneLine', () => {
+	test('takes one row, its text cut where it would wrap, with no …', () => {
+		expect(
+			linesOf(
+				renderToString(
+					<Box flexDirection='column'>
+						<OneLine>
+							<Text>alpha beta gamma delta epsilon</Text>
+						</OneLine>
+						<Text>end</Text>
+					</Box>,
+					{ columns: 20 },
+				),
+			),
+		).toEqual(['alpha beta gamma', 'end']);
+	});
+});
+
+describe('QueryLine', () => {
+	test('names the query, with a cursor after it while it is typed', () => {
+		const drawn = (typing: boolean) =>
+			linesOf(
+				renderToString(
+					<Box>
+						<QueryLine
+							query='ab'
+							typing={typing}
+						/>
+						<Text>|</Text>
+					</Box>,
+					{ columns: 20 },
+				),
+			);
+
+		expect(drawn(true)).toEqual(['query ab |']);
+		expect(drawn(false)).toEqual(['query ab|']);
 	});
 });
 

@@ -10,7 +10,7 @@ export function Title({
 	readonly sub?: string;
 }): ReactNode {
 	return (
-		<Text>
+		<Text wrap='truncate-end'>
 			<Text bold>{name}</Text>
 			{sub === undefined ? null : <Text dimColor>{`  ${sub}`}</Text>}
 		</Text>
