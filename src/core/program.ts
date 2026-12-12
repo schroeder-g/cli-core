@@ -75,6 +75,7 @@ import type {
 	CommandBuilders,
 	CommandParser,
 	Context,
+	Invocation,
 	Member,
 	RunningProgram,
 	Screen,
@@ -962,26 +963,29 @@ const runWith = <C extends Context, T>(
 		() => runIn(compiled, argv, opts, reentered),
 	);
 
-async function runIn<C extends Context, T>(
-	compiled: Compiled<C, T>,
-	argv: readonly string[],
+/**
+ * What a run builds its context from: the config it loads, once for the
+ * flags and the session alike, its session and root, and the context.
+ */
+function contexts<C extends Context, T>(
+	{ spec, config }: Compiled<C, T>,
 	opts: RunProgramOptions<C, T>,
-	reentered?: Reentered<C>,
-): Promise<number> {
-	const { spec, config, commands, load, builderLeaf } = compiled;
+	reentered: Reentered<C> | undefined,
+	{
+		env,
+		cwd,
+		invocation,
+		writers,
+		prompts,
+	}: {
+		readonly env: Environment;
+		readonly cwd: string;
+		readonly invocation: Invocation;
+		readonly writers: Pick<Context, 'out' | 'err' | 'colour'>;
+		readonly prompts: { prompt(question: string): Promise<string> };
+	},
+) {
 	const { stdin, stdout, stderr } = streamsOf(opts);
-	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
-	const prompts = lineReader(stdin, stderr);
-	const env = opts.env ?? process.env;
-	const cwd = opts.cwd ?? process.cwd();
-	const { invocation, writers } = announcing(
-		spec,
-		argv,
-		opts,
-		reentered,
-	);
-	const { out: writeOut, err: writeErr } = writers;
-
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
@@ -1010,16 +1014,6 @@ async function runIn<C extends Context, T>(
 			return located;
 		});
 
-	const options: RunOptions = {
-		...sharedOptions(spec),
-		args: argv,
-		// Optique reads NO_COLOR only for the process's own stdout.
-		colors: opts.stdout === undefined ? undefined : writers.colour.out,
-		stdout: writeOut,
-		stderr: writeErr,
-		contextOptions: { load: loadConfig },
-	};
-
 	/** The run's context, once the config is loaded. */
 	const contextOf = ({ dryRun, json, yes }: Asked = NOTHING_ASKED): C =>
 		session.context({
@@ -1037,6 +1031,54 @@ async function runIn<C extends Context, T>(
 			prompt: question => prompts.prompt(question),
 			...past.context(),
 		});
+
+	return {
+		loadConfig,
+		session,
+		root,
+		contextOf,
+		tolerate: (yes: boolean) => {
+			tolerant = yes;
+		},
+	};
+}
+
+async function runIn<C extends Context, T>(
+	compiled: Compiled<C, T>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+	reentered?: Reentered<C>,
+): Promise<number> {
+	const { spec, config, commands, load, builderLeaf } = compiled;
+	const { stdin, stdout, stderr } = streamsOf(opts);
+	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
+	const prompts = lineReader(stdin, stderr);
+	const env = opts.env ?? process.env;
+	const cwd = opts.cwd ?? process.cwd();
+	const { invocation, writers } = announcing(
+		spec,
+		argv,
+		opts,
+		reentered,
+	);
+	const { out: writeOut, err: writeErr } = writers;
+
+	const { loadConfig, session, root, contextOf, tolerate } = contexts(
+		compiled,
+		opts,
+		reentered,
+		{ env, cwd, invocation, writers, prompts },
+	);
+
+	const options: RunOptions = {
+		...sharedOptions(spec),
+		args: argv,
+		// Optique reads NO_COLOR only for the process's own stdout.
+		colors: opts.stdout === undefined ? undefined : writers.colour.out,
+		stdout: writeOut,
+		stderr: writeErr,
+		contextOptions: { load: loadConfig },
+	};
 
 	// The builder's argv runs with the globals it was given, through
 	// the program and the session this run already has. A context the
@@ -1169,7 +1211,7 @@ async function runIn<C extends Context, T>(
 				? undefined
 				: await place(program, read.words(argv));
 		const opened = reached(loaded.commands, read, argv, placed, landed);
-		tolerant = isTolerant(commandAt(loaded.commands, opened));
+		tolerate(isTolerant(commandAt(loaded.commands, opened)));
 		const path = read.plainWords(argv);
 		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)
