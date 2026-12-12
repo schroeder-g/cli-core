@@ -527,6 +527,24 @@ const refused = <C extends Context, T>(
 	return code;
 };
 
+// What `help` names is judged without parsing it, so the usage above an
+// error is that of the command its words reach.
+const reached = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	read: ArgvReader,
+	argv: readonly string[],
+	placed: { readonly path: readonly string[] } | undefined,
+	landed: Landing<C>,
+) =>
+	read.words(argv)[0] === HELP
+		? landing(commands, read.landed(argv).slice(1)).path
+		: (placed?.path ?? landed.path);
+
+// Optique writes its own usage above an invalid help command whatever
+// aboveError says; the run writes the usage it reached instead.
+const isUsage = (line: string) =>
+	stripVTControlCharacters(line).startsWith('Usage:');
+
 /** Optique's parse error, as it wrote it, plain and unlabelled. */
 const parseError = (lines: readonly string[]) =>
 	stripVTControlCharacters(lines.join('\n'))
@@ -993,7 +1011,7 @@ async function runIn<C extends Context, T>(
 							...(session.contexts ?? []),
 						],
 				aboveError: 'none',
-				stderr: line => held.push(line),
+				stderr: line => isUsage(line) || held.push(line),
 			});
 		} catch (error) {
 			if (error instanceof Exit && error.code === REFUSED)
@@ -1065,7 +1083,7 @@ async function runIn<C extends Context, T>(
 			landed.operands.length > 0
 				? undefined
 				: await place(program, read.words(argv));
-		const opened = placed?.path ?? landed.path;
+		const opened = reached(loaded.commands, read, argv, placed, landed);
 		tolerant = isTolerant(commandAt(loaded.commands, opened));
 		const path = read.plainWords(argv);
 		const screen = onTerminal
