@@ -2,8 +2,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { message, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
-import { map, optional } from '@optique/core/modifiers';
+import {
+	map,
+	optional,
+	WithDefaultError,
+	withDefault,
+} from '@optique/core/modifiers';
 import type { FluentParser } from '@optique/core/modifiers';
 import type { NonEmptyString } from '@optique/core/nonempty';
 import { option } from '@optique/core/primitives';
@@ -14,7 +20,9 @@ import type { ValueParserResult } from '@optique/core/valueparser';
 import { Refusal } from '../core/errors.ts';
 import { stdinOnce } from '../core/stdin.ts';
 import type { Streams } from '../core/streams.ts';
+import { runStreamsIn } from '../core/terminal.ts';
 import type { Environment } from '../core/xdg.ts';
+import { overriding } from './copy.ts';
 
 const FROM_STDIN = '-';
 
@@ -24,6 +32,12 @@ const DEFAULT_TEXT_METAVAR = 'TEXT';
 const FALLBACK_EDITOR = 'vi';
 
 const IN_EDITOR = Symbol('in the editor');
+
+const ABSENT_BY_DEFAULT: TextAbsence = 'when-read';
+
+const EDITOR_DEFAULT = message`${text('the editor, on a terminal')}`;
+
+type TextAbsence = 'editor' | 'when-read' | 'required';
 
 /** What a text option reads its text from when the leaf runs. */
 export interface TextSource extends Pick<Streams, 'stdin' | 'stdout'> {
@@ -57,6 +71,12 @@ export interface TextOptions {
 	 * editor reads as the file's kind; none by default.
 	 */
 	readonly suffix?: string;
+	/**
+	 * When the flag is absent: `'editor'` refuses at the parse off a
+	 * terminal, `'when-read'`, the default, refuses only once read, and
+	 * `'required'` opens no editor and is Optique's missing option.
+	 */
+	readonly absent?: TextAbsence;
 }
 
 const offTerminal = (flag: OptionName): string =>
@@ -97,7 +117,10 @@ async function edited(
 	}
 }
 
-const onTerminal = ({ stdin, stdout }: TextSource): boolean =>
+const onTerminal = ({
+	stdin,
+	stdout,
+}: Pick<Streams, 'stdin' | 'stdout'>): boolean =>
 	stdin.isTTY === true && stdout.isTTY === true;
 
 const readerOf =
@@ -120,22 +143,63 @@ const readerOf =
 			{ given: given !== IN_EDITOR },
 		);
 
-const given = (
+const flagged = (
 	flag: OptionName,
 	{ description, metavar = DEFAULT_TEXT_METAVAR }: TextOptions,
-) => optional(option(flag, string({ metavar }), { description }));
+) => option(flag, string({ metavar }), { description });
+
+/**
+ * `given`, or where its words are absent, the editor's reader as
+ * `absent` asks; a run's parse judges the terminal by the run's
+ * streams.
+ */
+function whenAbsent<S>(
+	given: FluentParser<'sync', TextReader, S>,
+	absent: TextAbsence,
+	inEditor: () => TextReader,
+	neededOffTerminal: string,
+): FluentParser<'sync', TextReader, unknown> {
+	if (absent === 'required') return given;
+	if (absent === 'when-read')
+		return map(optional(given), read => read ?? inEditor());
+	const editing = withDefault(given, inEditor, {
+		message: EDITOR_DEFAULT,
+	});
+	const refusing = withDefault(
+		given,
+		() => {
+			throw new WithDefaultError(message`${text(neededOffTerminal)}`);
+		},
+		{ message: EDITOR_DEFAULT },
+	);
+	return overriding(editing, {
+		complete: (state, exec) => {
+			const streams = runStreamsIn(state);
+			return (
+				streams === undefined || onTerminal(streams)
+					? editing
+					: refusing
+			).complete(state, exec);
+		},
+	});
+}
 
 /**
  * A text option: inline, `-` for stdin, or absent on a terminal written
- * in `$VISUAL`, `$EDITOR` or `vi`; absent off one, refused. Only one
- * text reads a run's stdin, and an empty text is refused.
+ * in `$VISUAL`, `$EDITOR` or `vi`, as `absent` asks. Only one text
+ * reads a run's stdin, and an empty text is refused.
  */
 export const textOption = (
 	flag: OptionName,
 	options: TextOptions,
-): FluentParser<'sync', TextReader, TextState> => {
+): FluentParser<'sync', TextReader, unknown> => {
 	const reader = readerOf(flag, options.suffix ?? '');
-	return map(given(flag, options), text => reader(text ?? IN_EDITOR));
+	return whenAbsent(
+		map(flagged(flag, options), given => reader(given)),
+		options.absent ?? ABSENT_BY_DEFAULT,
+		() => reader(IN_EDITOR),
+		offTerminal(flag),
+	);
 };
 
 /**
@@ -144,10 +208,10 @@ export const textOption = (
  */
 export const optionalTextOption = (
 	flag: OptionName,
-	options: TextOptions,
+	options: Omit<TextOptions, 'absent'>,
 ): FluentParser<'sync', TextReader | undefined, TextState> => {
 	const reader = readerOf(flag, options.suffix ?? '');
-	return map(given(flag, options), text =>
-		text === undefined ? undefined : reader(text),
+	return map(optional(flagged(flag, options)), given =>
+		given === undefined ? undefined : reader(given),
 	);
 };

@@ -9,8 +9,16 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { config } from '../../core/__tests__/fixture.ts';
+import type { Context } from '../../core/command.ts';
 import { Refusal } from '../../core/errors.ts';
+import { commands } from '../../core/program.ts';
 import type { Environment } from '../../core/xdg.ts';
+import {
+	hermetic,
+	runCaptured,
+	usageError,
+} from '../../testing/program.ts';
 import {
 	capture,
 	screen,
@@ -25,7 +33,7 @@ import {
 	parse,
 	textOption,
 } from '../index.ts';
-import type { Parser, TextSource } from '../index.ts';
+import type { Parser, TextReader, TextSource } from '../index.ts';
 
 const NOTE = { description: message`The note.` };
 
@@ -212,5 +220,134 @@ describe('optionalTextOption', () => {
 		const fromStdin = (await parsed(optional, ['--note', '-'])).note;
 		expect(await fromStdin?.(piped('piped'))).toBe('piped');
 		expect(inline?.given).toBe(true);
+	});
+});
+
+describe('a text option, absent, in a run', () => {
+	const { leaf, program } = commands(config).over();
+
+	const printing = (
+		name: string,
+		read: Parser<'sync', TextReader, unknown>,
+	) =>
+		leaf({
+			name,
+			description: `Print ${name}.`,
+			args: object({ read }),
+			plan: ({ read }, ctx: Context) => ({
+				readOnly: true,
+				run: async () => {
+					ctx.out(await read(ctx));
+					return 0;
+				},
+			}),
+		});
+
+	const nt = program({
+		name: 'nt',
+		globals: { json: true },
+		commands: [
+			printing(
+				'note',
+				textOption('--text', { ...NOTE, absent: 'editor' }),
+			),
+			printing(
+				'edge',
+				textOption('--reason', { ...NOTE, absent: 'required' }),
+			),
+			printing(
+				'later',
+				textOption('--text', { ...NOTE, absent: 'when-read' }),
+			),
+			printing('plain', textOption('--text', NOTE)),
+		],
+		session: () => ({ context: base => base }),
+	});
+
+	const opts = {
+		load: hermetic(config),
+		env: { PATH: process.env.PATH, EDITOR: 'printf written >' },
+	};
+
+	const neededOffTerminal =
+		'--text is needed off a terminal: --text <text>, or --text - to read it from stdin';
+
+	test("'editor', off a terminal, refuses at the parse under the leaf's usage, exit 2", async () => {
+		expect(await runCaptured(nt.run, ['note'], opts)).toEqual(
+			await usageError(nt.run, ['note'], neededOffTerminal, opts),
+		);
+		for (const piped of [['stdin'], ['stdout']] as const) {
+			const { code, stderr } = await runCaptured(
+				nt.run,
+				['note'],
+				opts,
+				{
+					tty: true,
+					piped,
+				},
+			);
+			expect(code).toBe(2);
+			expect(stderr).toEndWith(`Error: ${neededOffTerminal}\n`);
+		}
+	});
+
+	test("'editor', on a terminal, opens the editor when the text is read", async () => {
+		expect(
+			await runCaptured(nt.run, ['note'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+	});
+
+	test("'editor' reads a given text off a terminal as any text", async () => {
+		expect(
+			await runCaptured(nt.run, ['note', '--text', 'typed'], opts),
+		).toEqual({ code: 0, stdout: 'typed\n', stderr: '' });
+	});
+
+	test("'editor' shows the editor as the flag's default in help", async () => {
+		const { code, stdout } = await runCaptured(
+			nt.run,
+			['note', '--help'],
+			opts,
+		);
+		expect(code).toBe(0);
+		expect(stdout).toMatch(
+			/--text TEXT +The note\. \[the editor, on a terminal\]/,
+		);
+	});
+
+	test("'required' opens no editor: absent is Optique's missing option, on a terminal too", async () => {
+		const missing = 'Missing option `--reason`.';
+		expect(await runCaptured(nt.run, ['edge'], opts)).toEqual(
+			await usageError(nt.run, ['edge'], missing, opts),
+		);
+		expect(
+			(await runCaptured(nt.run, ['edge'], opts, { tty: true })).code,
+		).toBe(2);
+		const json = await runCaptured(nt.run, ['--json', 'edge'], opts);
+		expect(json.code).toBe(2);
+		expect(JSON.parse(json.stdout)).toEqual({ error: missing });
+	});
+
+	test("'when-read', the default, parses absent off a terminal and refuses only once read", async () => {
+		for (const leafName of ['later', 'plain']) {
+			const run = await runCaptured(nt.run, [leafName], opts);
+			expect(run).toEqual({
+				code: 2,
+				stdout: '',
+				stderr: `error: ${neededOffTerminal}\n`,
+			});
+			expect(
+				await runCaptured(nt.run, [leafName], opts, { tty: true }),
+			).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+		}
+	});
+
+	test("'editor', parsed outside a run, leaves the terminal to be judged when the text is read", async () => {
+		const editor = object({
+			note: textOption('--note', { ...NOTE, absent: 'editor' }),
+		});
+		const { note: read } = await parsed(editor, []);
+		expect(read.given).toBe(false);
+		expect(await refusedBy(read(piped()))).toBe(OFF_TERMINAL);
 	});
 });

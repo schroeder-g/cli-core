@@ -1,0 +1,5 @@
+---
+'@four7/cli-core': minor
+---
+
+`textOption` takes `absent`, what a left-out flag does. `'editor'` refuses at the parse when the run's own streams are off a terminal, so the leaf's usage prints above `Error: --note is needed off a terminal: --note <text>, or --note - to read it from stdin`, exit 2, and on a terminal opens the editor once the text is read; help shows the flag's default as `[the editor, on a terminal]`. `'when-read'` opens the editor once the text is read, and refuses then off a terminal, as every text option did before. `'required'` opens no editor: a left-out flag is Optique's `Missing option` error, exit 2, and under `--json` its JSON. The default stays `'when-read'`, so an option written without `absent` behaves as it did. A parse outside a program run has no run to judge, so `'editor'` leaves the terminal to be judged once the text is read. A program that wrapped `textOption` in `withDefault` to refuse at the parse, judging the process's terminal, writes `absent: 'editor'` instead, and one that built a required text over `option` writes `absent: 'required'`. `optionalTextOption` takes no `absent`, since it is `undefined` when left out.
