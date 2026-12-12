@@ -55,7 +55,7 @@ export interface RoutesWrite {
 
 const FILE = 'routes.gen.ts';
 
-const SOURCES = new Bun.Glob('**/*.{ts,tsx}');
+const SOURCES = '**/*.{ts,tsx}';
 
 const quoted = (text: string): string => JSON.stringify(text);
 
@@ -117,7 +117,7 @@ const aliasesOf = (parser: CommandParser<never>): readonly string[] => {
 
 /** Each command the modules under `dir` export, keyed by identity. */
 async function exportsUnder(dir: string) {
-	const paths = [...SOURCES.scanSync({ cwd: dir })]
+	const paths = [...new Bun.Glob(SOURCES).scanSync({ cwd: dir })]
 		.filter(isSource)
 		.sort();
 	const exported = new Map<object, Export[]>();
