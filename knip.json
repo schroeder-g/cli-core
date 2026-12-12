@@ -12,6 +12,7 @@
 		"src/testing/index.ts",
 		"src/git/index.ts",
 		"src/routes/index.ts",
+		"src/routes/bin.ts",
 		"src/**/__tests__/**",
 		"tools/**/__tests__/**"
 	],
