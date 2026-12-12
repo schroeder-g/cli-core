@@ -9,6 +9,7 @@ import {
 	stdin,
 	terminal,
 } from '../../testing/index.ts';
+import { object, option, string } from '../../args/index.ts';
 import { builders } from '../builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
@@ -381,6 +382,60 @@ describe('the program run', () => {
 			['completion', 'zsh', 'infra', 'u'],
 			['infra', 'down'],
 		]);
+	});
+
+	test("reads a help flag as the value of a lazy group's option once the group loads, and loads the config", async () => {
+		const { leaf: own, group, program } = commands(config).over();
+		const titled = program({
+			name: 'tt',
+			commands: [
+				{
+					manifest: {
+						name: 'notes',
+						description: 'Notes.',
+						leaves: { add: 'Add a note.' },
+					},
+					load: () =>
+						group({
+							name: 'notes',
+							description: 'Notes.',
+							commands: [
+								own({
+									name: 'add',
+									description: 'Add a note.',
+									args: object({
+										title: option(
+											'--title',
+											string({ metavar: 'TITLE' }),
+										),
+									}),
+									plan: ({ title }) => ({
+										readOnly: true,
+										run: ctx => {
+											ctx.out(`added ${title}`);
+											return 0;
+										},
+									}),
+								}),
+							],
+						}),
+				},
+			],
+			session: () => ({ context: base => base }),
+		});
+		const loads: (string | undefined)[] = [];
+		const ran = await runCaptured(
+			titled.run,
+			['notes', 'add', '--title', '-h'],
+			{
+				load: path => {
+					loads.push(path);
+					return hermetic(config)(path);
+				},
+			},
+		);
+		expect(ran).toEqual({ code: 0, stdout: 'added -h\n', stderr: '' });
+		expect(loads).toStrictEqual([undefined]);
 	});
 
 	test('builds the context only for a leaf about to plan', async () => {

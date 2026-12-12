@@ -363,8 +363,6 @@ interface Loaded<C extends Context> {
 interface Compiled<C extends Context, T> {
 	readonly spec: ProgramSpec<C, T>;
 	readonly config: Config<T>;
-	/** The argv as the placeholders read it, before any group loads. */
-	readonly reader: ArgvReader;
 	/** The top-level commands, each lazy group a placeholder. */
 	readonly commands: readonly CommandParser<C>[];
 	/** The tree for `argv`, each lazy group it needs loaded. */
@@ -722,8 +720,7 @@ async function runWith<C extends Context, T>(
 		readonly root: () => string;
 	},
 ): Promise<number> {
-	const { spec, config, reader, commands, load, builderLeaf } =
-		compiled;
+	const { spec, config, commands, load, builderLeaf } = compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const prompts = lineReader(stdin, stderr);
@@ -767,9 +764,6 @@ async function runWith<C extends Context, T>(
 		colors: opts.stdout === undefined ? undefined : writers.colour.out,
 		stdout: writeOut,
 		stderr: writeErr,
-		contexts: reader.wantsHelp(argv)
-			? []
-			: [config.context, ...(session.contexts ?? [])],
 		contextOptions: { load: loadConfig },
 	};
 
@@ -838,14 +832,20 @@ async function runWith<C extends Context, T>(
 		if (json) writeOut(errorJson(error, detail));
 	};
 
+	// Help is judged by the tree the run parses, so a lazy group's own
+	// option takes a help flag as its value.
 	const parse = async (
 		program: Program<C>,
+		read: ArgvReader,
 		opened: readonly string[],
 	) => {
 		const held: string[] = [];
 		try {
 			return await runAsync(program, {
 				...options,
+				contexts: read.wantsHelp(argv)
+					? []
+					: [config.context, ...(session.contexts ?? [])],
 				aboveError: 'none',
 				stderr: line => held.push(line),
 			});
@@ -913,7 +913,7 @@ async function runWith<C extends Context, T>(
 			: undefined;
 		if (screen !== undefined) return await opening(screen, read);
 		if (namesGroup(placed, path)) return await usage(program, path);
-		const value = await parse(program, placed.path);
+		const value = await parse(program, read, placed.path);
 		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
@@ -1050,11 +1050,7 @@ function defineProgram<C extends Context, T>(
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T> = {},
 	): Promise<number> =>
-		runWith(
-			{ spec, config, reader, commands, load, builderLeaf },
-			argv,
-			opts,
-		);
+		runWith({ spec, config, commands, load, builderLeaf }, argv, opts);
 
 	return { build, run, needs, reader, groupNames };
 }
