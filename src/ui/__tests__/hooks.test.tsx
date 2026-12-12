@@ -5,6 +5,7 @@ import { Text, useInput } from 'ink';
 import { again, drive, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
 import { useHelp } from '../hooks/useHelp.ts';
+import { STOP } from '../keys.ts';
 import { useScreen } from '../hooks/useScreen.ts';
 import { presentView } from '../screen.ts';
 import type { Exit } from '../screen.ts';
@@ -28,6 +29,28 @@ function Rows({ onEnd }: { readonly onEnd: (how: string) => void }) {
 }
 
 const rows = () => Promise.resolve(Rows);
+
+/**
+ * Two rows whose `onKey` records each key it is handed, the Enter key
+ * by name, and stops the write at s, ending with what it recorded.
+ */
+function Recorded({
+	onEnd,
+}: {
+	readonly onEnd: (seen: readonly string[]) => void;
+}) {
+	const seen: string[] = [];
+	const { index } = useScreen(2, {
+		onQuit: () => onEnd(seen),
+		onKey: (input, key, at) => {
+			seen.push(`${key.return ? 'enter' : input} on ${at}`);
+			if (input !== 's') return;
+			onEnd(seen);
+			return STOP;
+		},
+	});
+	return <Text>{`row ${index}`}</Text>;
+}
 
 /** The ? list toggled by t, x ending with whether it is open. */
 function Toggled({
@@ -86,6 +109,25 @@ describe('useScreen', () => {
 	test('quits on a q after a move in the same write', async () => {
 		const { result } = await driveRows([shown('row 0', 'jq')]);
 		expect(result).toBe('quit');
+	});
+});
+
+describe('useScreen with an onKey that stops', () => {
+	test('leaves the keys of the write after the one onKey answered STOP for unread', async () => {
+		const { result } = await drive(
+			open((stdin, stdout) =>
+				presentView({
+					io: { stdin, stdout, stderr: stdout },
+					refusal: 'needs a terminal',
+					view: () => Promise.resolve(Recorded),
+					props: (exit: Exit<readonly string[]>) => ({
+						onEnd: (seen: readonly string[]) => exit.done(seen),
+					}),
+				}),
+			),
+			[shown('row 0', 'aj\rsb')],
+		);
+		expect(result).toEqual(['a on 0', 'enter on 1', 's on 1']);
 	});
 });
 
