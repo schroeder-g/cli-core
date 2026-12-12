@@ -2,17 +2,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { defineTraits } from '@optique/core/extension';
 import { message, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
-import {
-	map,
-	optional,
-	WithDefaultError,
-	withDefault,
-} from '@optique/core/modifiers';
+import { map, multiple, optional } from '@optique/core/modifiers';
 import type { FluentParser } from '@optique/core/modifiers';
 import type { NonEmptyString } from '@optique/core/nonempty';
-import { option } from '@optique/core/primitives';
+import { argument, option } from '@optique/core/primitives';
 import type { OptionName } from '@optique/core/usage';
 import { string } from '@optique/core/valueparser';
 import type { ValueParserResult } from '@optique/core/valueparser';
@@ -79,16 +75,47 @@ export interface TextOptions {
 	readonly absent?: TextAbsence;
 }
 
-const offTerminal = (flag: OptionName): string =>
-	`${flag} is needed off a terminal: ${flag} <text>, or ${flag} - to read it from stdin`;
+export interface TextArgumentOptions {
+	readonly metavar: NonEmptyString;
+	readonly description: Message;
+	/** As a text option's, for its words. */
+	readonly absent?: TextAbsence;
+	/** `'one'` word, the default, or the `'rest'` of the words. */
+	readonly words?: 'one' | 'rest';
+	/** As a text option's. */
+	readonly suffix?: string;
+}
+
+/** What a text is called in its refusals, and its editor's file. */
+interface Naming {
+	readonly name: string;
+	readonly neededOffTerminal: string;
+	readonly file: string;
+}
+
+const flagNaming = (flag: OptionName, suffix: string): Naming => ({
+	name: flag,
+	neededOffTerminal: `${flag} is needed off a terminal: ${flag} <text>, or ${flag} - to read it from stdin`,
+	file: `${flag.replace(/^-+/, '')}${suffix}`,
+});
+
+const argumentNaming = (metavar: string, suffix: string): Naming => ({
+	name: metavar,
+	neededOffTerminal: `${metavar} is needed off a terminal: the text, or - to read it from stdin`,
+	file: `${
+		metavar
+			.toLowerCase()
+			.replace(/[^\p{L}\p{N}]+/gu, '-')
+			.replace(/^-|-$/g, '') || 'text'
+	}${suffix}`,
+});
 
 async function edited(
-	flag: OptionName,
-	suffix: string,
+	{ name, file: fileName }: Naming,
 	env: Environment,
 ): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), 'text-'));
-	const file = join(dir, `${flag.replace(/^-+/, '')}${suffix}`);
+	const file = join(dir, fileName);
 
 	// Ctrl-C is the editor's; the run outlives it to remove the file.
 	const ignoreInterrupt = () => {};
@@ -105,11 +132,11 @@ async function edited(
 		).exited;
 		if (code !== 0)
 			throw new Refusal(
-				`${editor} exited ${code}, so no ${flag} was written`,
+				`${editor} exited ${code}, so no ${name} was written`,
 			);
 		const written = await readFile(file, 'utf8');
 		if (written.trim() === '')
-			throw new Refusal(`${flag} is empty: ${editor} saved no text`);
+			throw new Refusal(`${name} is empty: ${editor} saved no text`);
 		return written;
 	} finally {
 		process.off('SIGINT', ignoreInterrupt);
@@ -124,20 +151,20 @@ const onTerminal = ({
 	stdin.isTTY === true && stdout.isTTY === true;
 
 const readerOf =
-	(flag: OptionName, suffix: string) =>
+	(named: Naming) =>
 	(given: string | typeof IN_EDITOR): TextReader =>
 		Object.assign(
 			async (source: TextSource) => {
 				if (given === IN_EDITOR && !onTerminal(source))
-					throw new Refusal(offTerminal(flag));
+					throw new Refusal(named.neededOffTerminal);
 				const read = (
 					given === IN_EDITOR
-						? await edited(flag, suffix, source.env ?? process.env)
+						? await edited(named, source.env ?? process.env)
 						: given === FROM_STDIN
-							? await stdinOnce(source.stdin, `${flag} -`)
+							? await stdinOnce(source.stdin, `${named.name} -`)
 							: given
 				).trim();
-				if (read === '') throw new Refusal(`${flag} is empty`);
+				if (read === '') throw new Refusal(`${named.name} is empty`);
 				return read;
 			},
 			{ given: given !== IN_EDITOR },
@@ -148,40 +175,58 @@ const flagged = (
 	{ description, metavar = DEFAULT_TEXT_METAVAR }: TextOptions,
 ) => option(flag, string({ metavar }), { description });
 
+/** `read`, refused at a run's parse off the run's terminal where absent. */
+function editorOnTerminal<S>(
+	read: FluentParser<'sync', TextReader, S>,
+	named: Naming,
+): FluentParser<'sync', TextReader, S> {
+	const judged = overriding(read, {
+		complete: (state, exec) => {
+			const result = read.complete(state, exec);
+			const streams = runStreamsIn(state);
+			if (
+				!result.success
+				|| result.value.given
+				|| streams === undefined
+				|| onTerminal(streams)
+			)
+				return result;
+			return {
+				success: false,
+				error: message`${text(named.neededOffTerminal)}`,
+			};
+		},
+		getDocFragments: (state, upper) => {
+			const page = read.getDocFragments(state, upper);
+			return overriding(page, {
+				fragments: page.fragments.map(fragment =>
+					fragment.type === 'entry'
+						? { ...fragment, default: EDITOR_DEFAULT }
+						: fragment,
+				),
+			});
+		},
+	});
+	// Without it, Optique hands a mapped field's state no annotations.
+	defineTraits(judged, { inheritsAnnotations: true });
+	return judged;
+}
+
 /**
  * `given`, or where its words are absent, the editor's reader as
- * `absent` asks; a run's parse judges the terminal by the run's
- * streams.
+ * `absent` asks.
  */
 function whenAbsent<S>(
 	given: FluentParser<'sync', TextReader, S>,
 	absent: TextAbsence,
-	inEditor: () => TextReader,
-	neededOffTerminal: string,
+	named: Naming,
 ): FluentParser<'sync', TextReader, unknown> {
 	if (absent === 'required') return given;
-	if (absent === 'when-read')
-		return map(optional(given), read => read ?? inEditor());
-	const editing = withDefault(given, inEditor, {
-		message: EDITOR_DEFAULT,
-	});
-	const refusing = withDefault(
-		given,
-		() => {
-			throw new WithDefaultError(message`${text(neededOffTerminal)}`);
-		},
-		{ message: EDITOR_DEFAULT },
+	const read = map(
+		optional(given),
+		reader => reader ?? readerOf(named)(IN_EDITOR),
 	);
-	return overriding(editing, {
-		complete: (state, exec) => {
-			const streams = runStreamsIn(state);
-			return (
-				streams === undefined || onTerminal(streams)
-					? editing
-					: refusing
-			).complete(state, exec);
-		},
-	});
+	return absent === 'editor' ? editorOnTerminal(read, named) : read;
 }
 
 /**
@@ -193,12 +238,12 @@ export const textOption = (
 	flag: OptionName,
 	options: TextOptions,
 ): FluentParser<'sync', TextReader, unknown> => {
-	const reader = readerOf(flag, options.suffix ?? '');
+	const named = flagNaming(flag, options.suffix ?? '');
+	const reader = readerOf(named);
 	return whenAbsent(
 		map(flagged(flag, options), given => reader(given)),
 		options.absent ?? ABSENT_BY_DEFAULT,
-		() => reader(IN_EDITOR),
-		offTerminal(flag),
+		named,
 	);
 };
 
@@ -210,8 +255,29 @@ export const optionalTextOption = (
 	flag: OptionName,
 	options: Omit<TextOptions, 'absent'>,
 ): FluentParser<'sync', TextReader | undefined, TextState> => {
-	const reader = readerOf(flag, options.suffix ?? '');
+	const reader = readerOf(flagNaming(flag, options.suffix ?? ''));
 	return map(optional(flagged(flag, options)), given =>
 		given === undefined ? undefined : reader(given),
 	);
+};
+
+/**
+ * A positional text, read as `textOption` reads its flag's: one word,
+ * or the rest of the words joined by spaces, `-` alone reading stdin.
+ */
+export const textArgument = ({
+	metavar,
+	description,
+	absent = ABSENT_BY_DEFAULT,
+	words = 'one',
+	suffix = '',
+}: TextArgumentOptions): FluentParser<'sync', TextReader, unknown> => {
+	const named = argumentNaming(metavar, suffix);
+	const reader = readerOf(named);
+	const word = argument(string({ metavar }), { description });
+	const given: FluentParser<'sync', TextReader, unknown> =
+		words === 'one'
+			? map(word, read => reader(read))
+			: map(multiple(word, { min: 1 }), read => reader(read.join(' ')));
+	return whenAbsent(given, absent, named);
 };
