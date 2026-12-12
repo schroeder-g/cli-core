@@ -1,6 +1,8 @@
 import type { LogLevel } from '@logtape/logtape';
 import type { Usage } from '@optique/core/usage';
 
+import { landedAt } from './landed.ts';
+
 export const DRY_RUN_OPTION = '--dry-run';
 
 export const CONFIG_OPTION = '--config';
@@ -159,18 +161,8 @@ export function argvReader(
 		return found;
 	};
 
-	const landed = (argv: readonly string[]): string[] => {
-		const found: string[] = [];
-		for (let i = 0; i < argv.length; i++) {
-			const token = argv[i] ?? '';
-			if (token === '--') {
-				found.push(...argv.slice(i, i + 2));
-				i++;
-			} else if (valued.has(token)) i++;
-			else if (!isOption(token)) found.push(token);
-		}
-		return found;
-	};
+	const landed = (argv: readonly string[]): string[] =>
+		landedAt(argv, valued).map(at => argv[at] ?? '');
 
 	const flagsHelp = (argv: readonly string[]): boolean => {
 		for (let i = 0; i < argv.length; i++) {

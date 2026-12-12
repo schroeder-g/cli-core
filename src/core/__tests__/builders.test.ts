@@ -167,12 +167,14 @@ describe('where words land', () => {
 					metavar: 'SPEC',
 					word: 'alpha',
 					quoted: false,
+					at: 1,
 				},
 				{
 					group: ['spec', 'task'],
 					metavar: 'TASK',
 					word: 'T02',
 					quoted: false,
+					at: 3,
 				},
 			],
 			read: 5,
@@ -180,7 +182,9 @@ describe('where words land', () => {
 		expect(landing(commands, ['spec', 'show'])).toEqual({
 			command: show,
 			path: ['spec', 'show'],
-			operands: [{ group: ['spec'], metavar: 'SPEC', quoted: false }],
+			operands: [
+				{ group: ['spec'], metavar: 'SPEC', quoted: false, at: 1 },
+			],
 			read: 2,
 		});
 		expect(landing(commands, ['spec', '--', 'show', 'show'])).toEqual({
@@ -192,6 +196,7 @@ describe('where words land', () => {
 					metavar: 'SPEC',
 					word: 'show',
 					quoted: true,
+					at: 1,
 				},
 			],
 			read: 4,

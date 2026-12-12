@@ -17,6 +17,7 @@ export * from './core/plan.ts';
 export * from './core/program.ts';
 export * from './core/prompt.ts';
 export { manifestAt } from './core/routes.ts';
+export type { Pending, Settled } from './core/resolve.ts';
 export * from './core/store.ts';
 export * from './core/stdin.ts';
 export * from './core/streams.ts';

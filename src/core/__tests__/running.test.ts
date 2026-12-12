@@ -286,6 +286,7 @@ describe('the running program a screen gets', () => {
 		);
 		expect(built.result).toBe(3);
 		expect(built.screen).toContain('hello yes=true in session');
+		expect(built.screen).not.toContain('→ rn');
 		const cancelled = await drive(
 			open((stdin, stderr) =>
 				acting(running => running.builder()).run([], {

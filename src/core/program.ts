@@ -82,8 +82,10 @@ import type {
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
 import { Refusal, UsageError } from './errors.ts';
+import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
+import { landedAt } from './landed.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { assertRoutes, routed } from './routes.ts';
@@ -95,6 +97,8 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
+import { flushCompleted, invocationOf, reading } from './resolve.ts';
+import type { WordsRead } from './resolve.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -187,6 +191,11 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly session: SessionFactory<C, T>;
 	/** How its completion requests run: their budget and warm work. */
 	readonly completion?: CompletionSpec;
+	/**
+	 * The line a run its resolvers completed writes to stderr once,
+	 * before anything else; `→ <name> <words>` by default.
+	 */
+	readonly completed?: (words: readonly string[]) => string;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -825,11 +834,105 @@ async function performed<C extends Context>(
 	return 0;
 }
 
+/**
+ * `tree`'s parse of the run, Optique's error held until `misused` has
+ * written the usage above it.
+ */
+async function parsedBy<C extends Context>(
+	tree: Loaded<C>,
+	options: RunOptions,
+	misused: (error: string) => Promise<void>,
+) {
+	const held: string[] = [];
+	try {
+		return await runAsync(tree.program, {
+			contexts: [],
+			...options,
+			aboveError: 'none',
+			stderr: line => isUsage(line) || held.push(line),
+		});
+	} catch (error) {
+		if (error instanceof Exit && error.code === REFUSED)
+			await misused(parseError(held));
+		throw error;
+	} finally {
+		for (const line of held) options.stderr?.(line);
+	}
+}
+
+/** The line `spec` writes before a run its resolvers completed. */
+const completedLine = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	words: readonly string[],
+): string =>
+	spec.completed?.(words) ?? `→ ${spec.name} ${shellLine(words)}`;
+
+/**
+ * A run's invocation of `argv`, and the line writers over its streams,
+ * which write its completed line first when one is due.
+ */
+function announcing<C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+	reentered: Reentered<C> | undefined,
+) {
+	const { stdout, stderr } = streamsOf(opts);
+	const invocation = invocationOf(
+		spec.name,
+		argv,
+		words => stderr.write(`${completedLine(spec, words)}\n`),
+		reentered?.completes,
+	);
+	return {
+		invocation,
+		writers: writersOver(
+			{ stdout, stderr },
+			opts.env ?? process.env,
+			() => flushCompleted(invocation),
+		),
+	};
+}
+
+/**
+ * How a run over `commands` reads its words: whether a `--` ends the
+ * options, quoting no operand, and where an operand left out goes.
+ */
+function wordsRead<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	valued: ReadonlySet<string>,
+): WordsRead {
+	const landedIn = (argv: readonly string[]) => {
+		const at = landedAt(argv, valued);
+		const words = at.map(index => argv[index] ?? '');
+		return { at, words, landed: landing(commands, words) };
+	};
+
+	return {
+		ended: argv => {
+			const { words, landed } = landedIn(argv);
+			const quotes = landed.operands.filter(({ quoted }) => quoted);
+			return words.filter(word => word === '--').length > quotes.length;
+		},
+		operandAt: (argv, name) => {
+			const { at, landed } = landedIn(argv);
+			const left = landed.operands.find(
+				({ group, word }) =>
+					group.at(-1) === name && word === undefined,
+			);
+			const named = left === undefined ? undefined : at[left.at - 1];
+			return named === undefined ? undefined : named + 1;
+		},
+	};
+}
+
 /** What a run the builder or a screen starts again carries over. */
 interface Reentered<C extends Context> {
 	readonly loaded?: Loaded<C>;
 	readonly session: Session<C>;
 	readonly root: () => string;
+	/** Whether the run prints its completed line, which no one typed. */
+	readonly completes?: boolean;
 }
 
 /**
@@ -871,7 +974,12 @@ async function runIn<C extends Context, T>(
 	const prompts = lineReader(stdin, stderr);
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
-	const writers = writersOver({ stdout, stderr }, env);
+	const { invocation, writers } = announcing(
+		spec,
+		argv,
+		opts,
+		reentered,
+	);
 	const { out: writeOut, err: writeErr } = writers;
 
 	// One load serves the configured flags and the session, so neither
@@ -925,6 +1033,7 @@ async function runIn<C extends Context, T>(
 			stdout,
 			stderr,
 			...writers,
+			invocation,
 			prompt: question => prompts.prompt(question),
 			...past.context(),
 		});
@@ -938,6 +1047,7 @@ async function runIn<C extends Context, T>(
 		path: readonly string[],
 	) => {
 		contextOf();
+		flushCompleted(invocation);
 		const assembled = await openBuilder(
 			spec.name,
 			loaded.program,
@@ -955,10 +1065,8 @@ async function runIn<C extends Context, T>(
 
 	// Globals alone off a terminal, or a group and nothing more: the
 	// help goes to stderr, exit 2.
-	const usage = async (tree: Loaded<C>, path: readonly string[]) => {
-		await helpPage(options, tree, path, writeErr);
-		return REFUSED;
-	};
+	const usage = (tree: Loaded<C>, path: readonly string[]) =>
+		helpPage(options, tree, path, writeErr).then(() => REFUSED);
 
 	// The usage above an error is the one its help page opens with: the
 	// root's synopsis, or the opened command's own grammar. Optique would
@@ -976,33 +1084,25 @@ async function runIn<C extends Context, T>(
 
 	// Help is judged by the tree the run parses, so a lazy group's own
 	// option takes a help flag as its value.
-	const parse = async (
+	const parse = (
 		tree: Loaded<C>,
 		read: ArgvReader,
 		opened: readonly string[],
-	) => {
-		const held: string[] = [];
-		try {
-			return await runAsync(tree.program, {
-				...options,
-				contexts: read.wantsHelp(argv)
-					? []
-					: [
+	) =>
+		parsedBy(
+			tree,
+			read.wantsHelp(argv)
+				? options
+				: {
+						...options,
+						contexts: [
 							config.context,
 							streamsContext({ stdin, stdout, stderr }),
 							...(session.contexts ?? []),
 						],
-				aboveError: 'none',
-				stderr: line => isUsage(line) || held.push(line),
-			});
-		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED)
-				await misused(tree, opened, parseError(held));
-			throw error;
-		} finally {
-			for (const line of held) writeErr(line);
-		}
-	};
+					},
+			error => misused(tree, opened, error),
+		);
 
 	const tree = (next: readonly string[], terminal = false) =>
 		opts.program === undefined
@@ -1012,6 +1112,7 @@ async function runIn<C extends Context, T>(
 	// No parse precedes a screen, so its config is read lexically.
 	const opening = (screen: Screen<C>, read: ArgvReader) => {
 		loadConfig({ config: configFromArgv(argv) });
+		flushCompleted(invocation);
 		return screen(
 			contextOf(),
 			runningOf({
@@ -1025,7 +1126,7 @@ async function runIn<C extends Context, T>(
 						compiled,
 						[...read.optionTokens(argv), ...next],
 						opts,
-						{ session, root },
+						{ session, root, completes: true },
 					),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
@@ -1044,7 +1145,9 @@ async function runIn<C extends Context, T>(
 		const program = closedBy(loaded.program, closingOf(spec));
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
-		const read = argvReader(valuedOptions(program.usage), spec.globals);
+		const valued = valuedOptions(program.usage);
+		const read = argvReader(valued, spec.globals);
+		reading(invocation, wordsRead(loaded.commands, valued));
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);

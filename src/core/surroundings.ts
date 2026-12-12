@@ -130,6 +130,20 @@ function boundedBy(
 }
 
 /**
+ * Surroundings over `env` and `cwd` with no deadline, ended by
+ * `signal`.
+ */
+export function surroundingsUntil(
+	frame: Pick<Frame, 'env' | 'cwd'>,
+	signal: AbortSignal,
+): Surroundings {
+	const { around, end } = boundedBy(frame, Number.POSITIVE_INFINITY);
+	if (signal.aborted) end();
+	else signal.addEventListener('abort', end, { once: true });
+	return around;
+}
+
+/**
  * Runs `act` with its suggesters in the run's surroundings: a
  * completion request's share one deadline, its warm work started first;
  * any other run's each count their budget from their call.

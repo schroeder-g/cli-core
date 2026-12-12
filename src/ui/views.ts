@@ -1,5 +1,10 @@
 import { Failure } from '../core/errors.ts';
-import { checklistView, logViewer, presentView } from './screen.ts';
+import {
+	checklistView,
+	logViewer,
+	pickView,
+	presentView,
+} from './screen.ts';
 import type {
 	CoreViews,
 	LazyView,
@@ -9,7 +14,7 @@ import type {
 	Views,
 } from './screen.ts';
 
-const CORE_VIEWS: CoreViews = { checklistView, logViewer };
+const CORE_VIEWS: CoreViews = { checklistView, logViewer, pickView };
 
 /** The `present` over cli-core's own views and a program's `views`. */
 export function presenter<V extends Views>(

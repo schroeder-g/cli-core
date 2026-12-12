@@ -2,18 +2,23 @@ import { PassThrough } from 'node:stream';
 
 import type { ComponentType, ReactElement } from 'react';
 
+import type { Offer } from '../args/offers.ts';
+import type { Awaitable, Context, Resolver } from '../core/command.ts';
 import { Failure, Refusal } from '../core/errors.ts';
+import { shellLine } from '../core/plan.ts';
 import type {
 	InputStream,
 	OutputStream,
 	Streams,
 } from '../core/streams.ts';
 import { interactive, rawModeCapable } from '../core/terminal.ts';
+import { visibleText } from '../core/text.ts';
 import type {
 	ChecklistItem,
 	ChecklistViewProps,
 } from './ChecklistView.tsx';
 import type { LogViewerProps } from './LogViewer.tsx';
+import type { Kept, PickRow, PickViewProps } from './PickView.tsx';
 import {
 	MOUSE_OFF,
 	MOUSE_ON,
@@ -308,6 +313,96 @@ export function checklistView(): Promise<
 export const logViewer: LazyView<LogViewerProps> = () =>
 	import('./LogViewer.tsx').then(module => module.LogViewer);
 
+/** cli-core's pick screen, `PickView`, as a view to present. */
+export const pickView: LazyView<PickViewProps> = () =>
+	import('./PickView.tsx').then(module => module.PickView);
+
+/** What a picker offers, and how it shows and judges it. */
+export interface PickerSpec<C extends Context = Context> {
+	/** The words to pick from, asked under the pick's signal. */
+	readonly choices: (
+		ctx: C,
+		signal: AbortSignal,
+	) => Awaitable<Iterable<string | Offer>>;
+	/** What a word is, as `which <noun>` asks for it. */
+	readonly noun: string;
+	readonly header?: readonly string[];
+	readonly align?: readonly ('left' | 'right')[];
+	/** The words a query keeps; by default those holding it, case aside. */
+	readonly keptBy?: (
+		query: string,
+		ctx: C,
+		signal: AbortSignal,
+	) => Awaitable<Kept>;
+	/** The title; by default the program and the run's words so far. */
+	readonly title?: (ctx: C) => string;
+	/** What the title is over; `which <noun>` by default. */
+	readonly sub?: string;
+}
+
+const rowOf = (offer: string | Offer): PickRow => {
+	const { word, description, cells } =
+		typeof offer === 'string' ? { word: offer } : offer;
+	return {
+		word,
+		cells:
+			cells
+			?? (description === undefined ? [word] : [word, description]),
+	};
+};
+
+/**
+ * A resolver picking one of `spec`'s words on a terminal, a pick
+ * completing the run and esc cancelling it; off one, or with no words,
+ * it refuses `which <noun>: ` and the words, or `none`.
+ */
+export function picker<C extends Context>(
+	spec: PickerSpec<C>,
+): Resolver<C> {
+	return async ctx => {
+		const ended = new AbortController();
+		try {
+			const rows = Array.from(
+				await spec.choices(ctx, ended.signal),
+				rowOf,
+			);
+			const which = `which ${spec.noun}`;
+			if (rows.length === 0) throw new Refusal(`${which}: none`);
+			const refusal = `${which}: ${rows.map(({ word }) => visibleText(word)).join(', ')}`;
+			assertTerminal(ctx, refusal);
+			const { keptBy } = spec;
+			const word = await presentView({
+				io: ctx,
+				refusal,
+				view: pickView,
+				props: (exit: Exit<string | undefined>) => ({
+					title:
+						spec.title?.(ctx)
+						?? shellLine([
+							ctx.invocation.program,
+							...ctx.invocation.words,
+						]),
+					sub: spec.sub ?? which,
+					header: spec.header,
+					align: spec.align,
+					rows,
+					keptBy:
+						keptBy === undefined
+							? undefined
+							: (query: string) => keptBy(query, ctx, ended.signal),
+					onPick: (picked: string) => exit.done(picked),
+					onCancel: () => exit.done(undefined),
+				}),
+				onStderr: true,
+				presentation: { alternate: true },
+			});
+			return word === undefined ? undefined : { word, completes: true };
+		} finally {
+			ended.abort();
+		}
+	};
+}
+
 /** Views by name, each loaded when a screen presents it by its name. */
 export type Views = Readonly<Record<string, LazyView<never>>>;
 
@@ -319,6 +414,7 @@ export type PropsOf<V> =
 export interface CoreViews {
 	readonly checklistView: LazyView<ChecklistViewProps<ChecklistItem>>;
 	readonly logViewer: LazyView<LogViewerProps>;
+	readonly pickView: LazyView<PickViewProps>;
 }
 
 /** A view of the registry `V` to draw, by its name. */

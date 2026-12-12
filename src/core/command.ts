@@ -5,6 +5,7 @@ import type { Mode, Parser } from '@optique/core/parser';
 import type { ValueParser } from '@optique/core/valueparser';
 
 import type { Plan } from './plan.ts';
+import type { Settled } from './resolve.ts';
 import type { Streams } from './streams.ts';
 import type { Environment } from './xdg.ts';
 
@@ -43,6 +44,8 @@ export interface Context extends Streams {
 	 * or empty.
 	 */
 	readonly colour: { readonly out: boolean; readonly err: boolean };
+	/** The run's words as completed so far, a resolved word spliced in. */
+	readonly invocation: Invocation;
 	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**
@@ -51,6 +54,46 @@ export interface Context extends Streams {
 	 */
 	prompt(question: string): Promise<string>;
 }
+
+/** The run's words, from its first after the program's name. */
+export interface Invocation {
+	/** The program's name, as usage spells it. */
+	readonly program: string;
+	readonly words: readonly string[];
+	/**
+	 * Inserts `words` at `at`; `completes` marks the run for its
+	 * completed line.
+	 */
+	splice(
+		at: number,
+		words: readonly string[],
+		completes: boolean,
+	): void;
+}
+
+/** What a resolver is asked for: the metavar it fills and the words. */
+export interface Wanted {
+	readonly metavar: string;
+	readonly words: readonly string[];
+}
+
+/**
+ * A word a resolver supplies; `completes` prints the completed line, as
+ * a pick does and an inference does not.
+ */
+export interface Resolution {
+	readonly word: string;
+	readonly completes: boolean;
+}
+
+/**
+ * Supplies a word the user left out; `undefined` cancels the run, which
+ * exits 0 and prints nothing.
+ */
+export type Resolver<C extends Context = Context> = (
+	ctx: C,
+	wanted: Wanted,
+) => Promise<Resolution | undefined>;
 
 /**
  * The refusals a tolerant leaf's run went on past, by their messages:
@@ -212,7 +255,8 @@ export interface LeafSpec<
 	 */
 	readonly footer?: string | readonly string[];
 	readonly args: Parser<M, T, unknown>;
-	readonly plan: Planner<T, C>;
+	/** Gets what `args` parsed, each word left out resolved. */
+	readonly plan: Planner<Settled<T>, C>;
 	/**
 	 * Runs past a root that cannot be found and a config file that
 	 * fails, reading what it went on past as `ctx.tolerated`.
@@ -301,7 +345,7 @@ export interface GroupSpec<C extends Context> {
 }
 
 /** The word an operand group reads between its name and its verbs. */
-export interface OperandSpec<V> {
+export interface OperandSpec<V, C extends Context = Context> {
 	/** Its name in usage and help, `SPEC` say. */
 	readonly metavar: NonEmptyString;
 	/**
@@ -311,6 +355,11 @@ export interface OperandSpec<V> {
 	readonly value: ValueParser<Mode, V>;
 	/** The line beside the operand on help pages. */
 	readonly description?: string;
+	/**
+	 * Supplies the word when it is left out, before a verb plans, spliced
+	 * after the group's name.
+	 */
+	readonly resolve?: Resolver<C>;
 }
 
 /** An operand as its group's verbs plan over it; neither when untyped. */
@@ -333,7 +382,7 @@ export interface OperandGroupSpec<
 	GroupSpec<C>,
 	'name' | 'description' | 'footer' | 'aliases'
 > {
-	readonly operand: OperandSpec<V>;
+	readonly operand: OperandSpec<V, C>;
 	/** One verb or more, in help's order, as a group's commands are. */
 	readonly commands: readonly Member<D>[];
 	/** The context the verbs get, over the run's and the operand. */
