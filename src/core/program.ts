@@ -78,7 +78,7 @@ import type {
 	Tolerated,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
-import { Failure, Refusal } from './errors.ts';
+import { Failure, Refusal, UsageError } from './errors.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
@@ -422,15 +422,31 @@ const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
 	return footerOf(prose(spec.footer), doc(`Exit codes: ${exits}.`));
 };
 
+/** A refusal's reason after `label`, then its detail indented. */
+const reportUnder =
+	(label: string) =>
+	(
+		{ message, detail }: Pick<RefusalReport, 'message' | 'detail'>,
+		write: (line: string) => void,
+	) => {
+		write(visibleText(`${label}${message}`, VISIBLE_SPACING));
+		for (const line of detail.flatMap(text => text.split('\n')))
+			write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
+	};
+
 /** The default report of a refusal: its reason, then its detail. */
-const writeRefusal = (
-	{ message, detail }: RefusalReport,
-	write: (line: string) => void,
-) => {
-	write(visibleText(`error: ${message}`, VISIBLE_SPACING));
-	for (const line of detail.flatMap(text => text.split('\n')))
-		write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
-};
+const writeRefusal = reportUnder('error: ');
+
+/** A usage error's report, under its usage, as Optique labels one. */
+const writeUsageError = reportUnder('Error: ');
+
+/** A refusal as `--json` answers it on stdout. */
+const errorJson = (message: string, detail: readonly string[] = []) =>
+	JSON.stringify(
+		detail.length === 0
+			? { error: message }
+			: { error: message, detail },
+	);
 
 /** Whether `argv` has `--json` before any `--`, and `spec` declares it. */
 const asksJson = <C extends Context, T>(
@@ -458,14 +474,7 @@ const refused = <C extends Context, T>(
 	},
 ) => {
 	(spec.refusal ?? writeRefusal)({ message, detail, code }, write.err);
-	if (json)
-		write.out(
-			JSON.stringify(
-				detail.length === 0
-					? { error: message }
-					: { error: message, detail },
-			),
-		);
+	if (json) write.out(errorJson(message, detail));
 	return code;
 };
 
@@ -683,6 +692,23 @@ function tolerance<T>(
 }
 
 /**
+ * Plans over `ctx`, then runs the plan or the action, or describes the
+ * action under a dry run it does not answer itself.
+ */
+async function performed<C extends Context>(
+	{ plan, dryRun }: Command<C> & Pick<Asked, 'dryRun'>,
+	ctx: C,
+	write: (line: string) => void,
+): Promise<number> {
+	const result = await plan(ctx);
+	if (!isAction(result)) return runPlan(result, ctx);
+	if (!dryRun || result.readOnly === true || result.dryRun === 'self')
+		return result.run(ctx);
+	for (const line of result.describe(ctx.root)) write(line);
+	return 0;
+}
+
+/**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
  */
@@ -802,6 +828,16 @@ async function runWith<C extends Context, T>(
 	// root's synopsis, or the opened command's own grammar. Optique would
 	// put the root's full grammar there, so the error is held until the
 	// usage is out.
+	const misused = async (
+		program: Program<C>,
+		opened: readonly string[],
+		error: string,
+		detail?: readonly string[],
+	) => {
+		await usageLine(options, program, opened, writeErr);
+		if (json) writeOut(errorJson(error, detail));
+	};
+
 	const parse = async (
 		program: Program<C>,
 		opened: readonly string[],
@@ -814,10 +850,8 @@ async function runWith<C extends Context, T>(
 				stderr: line => held.push(line),
 			});
 		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED) {
-				await usageLine(options, program, opened, writeErr);
-				if (json) writeOut(JSON.stringify({ error: parseError(held) }));
-			}
+			if (error instanceof Exit && error.code === REFUSED)
+				await misused(program, opened, parseError(held));
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
@@ -885,19 +919,19 @@ async function runWith<C extends Context, T>(
 			await configureLogging(value.level, writeErr);
 		if ('builder' in value)
 			return await reenter(loaded, read, value.builder);
-		const ctx = contextOf(value);
-		const result = await value.plan(ctx);
-		if (isAction(result)) {
-			if (
-				!value.dryRun
-				|| result.readOnly === true
-				|| result.dryRun === 'self'
-			)
-				return await result.run(ctx);
-			for (const line of result.describe(ctx.root)) writeOut(line);
-			return 0;
-		}
-		return await runPlan(result, ctx);
+		return await performed(value, contextOf(value), writeOut).catch(
+			async (error: unknown) => {
+				if (!(error instanceof UsageError)) throw error;
+				await misused(
+					program,
+					placed.path,
+					error.message,
+					error.detail,
+				);
+				writeUsageError(error, writeErr);
+				return error.exitCode;
+			},
+		);
 	} catch (error) {
 		if (!(error instanceof Refusal)) return exitCode(error);
 		return refused(error, spec, json, { out: writeOut, err: writeErr });
