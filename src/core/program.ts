@@ -93,6 +93,7 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
+import { invocationOf, reading } from './resolve.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -843,6 +844,45 @@ async function performed<C extends Context>(
 	return 0;
 }
 
+/**
+ * `tree`'s parse of the run, Optique's error held until `misused` has
+ * written the usage above it.
+ */
+async function parsedBy<C extends Context>(
+	tree: Loaded<C>,
+	options: RunOptions,
+	misused: (error: string) => Promise<void>,
+) {
+	const held: string[] = [];
+	try {
+		return await runAsync(tree.program, {
+			contexts: [],
+			...options,
+			aboveError: 'none',
+			stderr: line => isUsage(line) || held.push(line),
+		});
+	} catch (error) {
+		if (error instanceof Exit && error.code === REFUSED)
+			await misused(parseError(held));
+		throw error;
+	} finally {
+		for (const line of held) options.stderr?.(line);
+	}
+}
+
+/** Whether a `--` in `argv` ends the options, quoting no operand. */
+const endsOptions = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	read: ArgvReader,
+	argv: readonly string[],
+): boolean => {
+	const words = read.landed(argv);
+	const quotes = landing(commands, words).operands.filter(
+		({ quoted }) => quoted,
+	);
+	return words.filter(word => word === '--').length > quotes.length;
+};
+
 /** What a run the builder or a screen starts again carries over. */
 interface Reentered<C extends Context> {
 	readonly loaded?: Loaded<C>;
@@ -891,6 +931,7 @@ async function runIn<C extends Context, T>(
 	const cwd = opts.cwd ?? process.cwd();
 	const writers = writersOver({ stdout, stderr }, env);
 	const { out: writeOut, err: writeErr } = writers;
+	const invocation = invocationOf(spec.name, argv, () => {});
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
@@ -943,6 +984,7 @@ async function runIn<C extends Context, T>(
 			stdout,
 			stderr,
 			...writers,
+			invocation,
 			prompt: question => prompts.prompt(question),
 			...past.context(),
 		});
@@ -994,33 +1036,25 @@ async function runIn<C extends Context, T>(
 
 	// Help is judged by the tree the run parses, so a lazy group's own
 	// option takes a help flag as its value.
-	const parse = async (
+	const parse = (
 		tree: Loaded<C>,
 		read: ArgvReader,
 		opened: readonly string[],
-	) => {
-		const held: string[] = [];
-		try {
-			return await runAsync(tree.program, {
-				...options,
-				contexts: read.wantsHelp(argv)
-					? []
-					: [
+	) =>
+		parsedBy(
+			tree,
+			read.wantsHelp(argv)
+				? options
+				: {
+						...options,
+						contexts: [
 							config.context,
 							streamsContext({ stdin, stdout, stderr }),
 							...(session.contexts ?? []),
 						],
-				aboveError: 'none',
-				stderr: line => isUsage(line) || held.push(line),
-			});
-		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED)
-				await misused(tree, opened, parseError(held));
-			throw error;
-		} finally {
-			for (const line of held) writeErr(line);
-		}
-	};
+					},
+			error => misused(tree, opened, error),
+		);
 
 	const tree = (next: readonly string[], terminal = false) =>
 		opts.program === undefined
@@ -1063,6 +1097,9 @@ async function runIn<C extends Context, T>(
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage), spec.globals);
+		reading(invocation, () =>
+			endsOptions(loaded.commands, read, invocation.words),
+		);
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);

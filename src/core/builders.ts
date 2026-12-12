@@ -28,6 +28,7 @@ import type {
 } from './command.ts';
 import { Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
+import { settled } from './resolve.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -271,7 +272,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		const built = command(
 			spec.name,
 			map(section(FLAGS_SECTION, args), (value): Command<C> => ({
-				plan: ctx => plan(value, ctx),
+				plan: async ctx => plan(await settled(value, ctx), ctx),
 			})),
 			{
 				description: doc(spec.description),

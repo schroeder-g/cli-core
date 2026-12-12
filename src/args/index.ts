@@ -36,3 +36,4 @@ export * from './copy.ts';
 export * from './options.ts';
 export * from './text.ts';
 export * from './offers.ts';
+export * from './picked.ts';

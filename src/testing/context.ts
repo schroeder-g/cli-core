@@ -1,11 +1,12 @@
 import type { Context } from '../core/command.ts';
+import { invocationOf } from '../core/resolve.ts';
 import { writersOver } from '../core/writers.ts';
 import { capture, stdin } from './streams.ts';
 
 /**
- * A base context at `root`, off a terminal, over an empty environment,
- * that expects no prompt; its line writers and colours follow the
- * streams and env it is given.
+ * A base context at `root`, off a terminal, over an empty environment
+ * and no words, that expects no prompt; its line writers and colours
+ * follow the streams and env it is given.
  */
 export const testContext = (
 	root: string,
@@ -21,6 +22,7 @@ export const testContext = (
 		stdin: stdin({ tty: false }),
 		stdout: capture(),
 		stderr: capture(),
+		invocation: invocationOf('', [], () => {}),
 		prompt: () => Promise.reject(new Error('no prompt expected')),
 		...overrides,
 	};
