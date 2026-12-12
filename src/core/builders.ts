@@ -1,4 +1,5 @@
 import { object, or } from '@optique/core/constructs';
+import { lineBreak, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
 import type {
@@ -9,6 +10,7 @@ import type {
 } from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
 
+import { copyOf } from '../args/copy.ts';
 import { doc, prose } from './command.ts';
 import type {
 	BareLeafSpec,
@@ -52,20 +54,20 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
+/** `footer` as help closes a page on it, its lines kept as laid out. */
+const footerMessage = (
+	footer: string | readonly string[] | undefined,
+): Message =>
+	typeof footer === 'string' || footer === undefined
+		? (prose(footer) ?? NO_FOOTER)
+		: footer.flatMap((line, at) =>
+				at === 0 ? [text(line)] : [lineBreak(), text(line)],
+			);
+
 /** One planner for every program's unbuilt leaves, so each is known. */
 const notBuilt = () => {
 	throw new Refusal('not built yet');
 };
-
-/**
- * `value` copied by its property descriptors: a spread drops the
- * non-enumerable properties Optique keeps on parsers and doc fragments.
- */
-export const copyOf = <V extends object>(value: V): V =>
-	Object.create(
-		Object.getPrototypeOf(value),
-		Object.getOwnPropertyDescriptors(value),
-	);
 
 /** Every word that names `parser`: its name, then its aliases. */
 const namesOf = (parser: CommandParser<never>) => {
@@ -207,7 +209,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			})),
 			{
 				description: doc(spec.description),
-				footer: prose(spec.footer) ?? NO_FOOTER,
+				footer: footerMessage(spec.footer),
 			},
 		);
 		if (plan === notBuilt) UNBUILT.add(built);
@@ -223,14 +225,16 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		screen,
 		aliases = [],
 	}: GroupSpec<C>): CommandParser<C> => {
-		const [first, second, ...rest] = commands;
+		const [first, ...rest] = commands;
+		if (first === undefined)
+			throw new Error(`${name} holds no command`);
 		const [alias, ...more] = aliases;
 		const parsed = command(
 			name,
-			section(COMMANDS_SECTION, or(first, second, ...rest)),
+			section(COMMANDS_SECTION, or(first, ...rest)),
 			{
 				description: doc(description),
-				footer: prose(footer) ?? NO_FOOTER,
+				footer: footerMessage(footer),
 				usageLine: synopsis,
 				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},
@@ -244,18 +248,14 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	const lazyGroup = (
 		manifest: GroupManifest,
 		plan: Planner<unknown, C>,
-	): CommandParser<C> => {
-		const [first, second, ...rest] = Object.entries(
-			manifest.leaves,
-		).map(([name, description]) => leaf({ name, description, plan }));
-		if (first === undefined || second === undefined)
-			throw new Error(`${manifest.name} names fewer than two leaves`);
-		return group({
+	): CommandParser<C> =>
+		group({
 			name: manifest.name,
 			description: manifest.description,
-			commands: [first, second, ...rest],
+			commands: Object.entries(manifest.leaves).map(
+				([name, description]) => leaf({ name, description, plan }),
+			),
 		});
-	};
 
 	return { leaf, group, lazyGroup, notBuilt };
 }

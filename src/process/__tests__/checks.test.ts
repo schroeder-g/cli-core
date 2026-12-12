@@ -266,6 +266,41 @@ describe('checkOutcomes', () => {
 			{ name: 'after', ok: true, detail: 'ran' },
 		]);
 	});
+
+	test('fails a check that throws with the fix it declares', async () => {
+		const stdout = capture();
+		await runChecks(
+			[
+				{
+					name: 'probe',
+					fix: 'install the probe',
+					run: () => Promise.reject(new Error('not found')),
+				},
+			],
+			stdout,
+		);
+		expect(lines(stdout.text())[0]).toBe(
+			'✗ probe not found — install the probe',
+		);
+		expect(
+			await checkOutcomes([
+				{
+					name: 'probe',
+					fix: 'install the probe',
+					run: () => {
+						throw new Error('not found');
+					},
+				},
+			]),
+		).toEqual([
+			{
+				name: 'probe',
+				ok: false,
+				detail: 'not found',
+				fix: 'install the probe',
+			},
+		]);
+	});
 });
 
 describe('loggedCheck', () => {

@@ -28,6 +28,19 @@ export class Refusal extends Error {
 	}
 }
 
+/**
+ * A refusal written as Optique writes a parse error: the usage atop the
+ * leaf's help page, then `Error: <reason>`; exit 2.
+ */
+export class UsageError extends Refusal {
+	constructor(
+		reason: string,
+		{ detail }: Pick<RefusalOptions, 'detail'> = {},
+	) {
+		super(reason, { detail });
+	}
+}
+
 /** A failure the program detected itself, such as a busy port: exit 1. */
 export class Failure extends Error {
 	override readonly name = 'Failure';

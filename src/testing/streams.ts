@@ -1,6 +1,10 @@
 import { PassThrough, Writable } from 'node:stream';
 
-import type { InputStream, OutputStream } from '../core/streams.ts';
+import type {
+	InputStream,
+	OutputStream,
+	Streams,
+} from '../core/streams.ts';
 
 export interface Captured extends OutputStream {
 	readonly text: () => string;
@@ -68,4 +72,43 @@ export function stdin(opts: {
 	for (const line of opts.lines ?? []) stream.write(`${line}\n`);
 	stream.end();
 	return Object.assign(stream, { isTTY: opts.tty });
+}
+
+/** One of a run's three streams, by name. */
+export type StreamName = keyof Streams;
+
+/** Each stream alone off a terminal, in turn. */
+export const OFF_TERMINAL: readonly StreamName[] = [
+	'stdin',
+	'stdout',
+	'stderr',
+];
+
+/** What `terminalStreams` puts off the terminal, and its screens' size. */
+export interface TerminalStreamsOptions {
+	/** The streams off a terminal: stdin ended, an output captured. */
+	readonly piped?: readonly StreamName[];
+	readonly size?: Partial<TerminalSize>;
+}
+
+/**
+ * The three streams on a terminal a screen can use, `size` in cells,
+ * but for those `piped` names; every output keeps what it was written.
+ */
+export function terminalStreams({
+	piped = [],
+	size,
+}: TerminalStreamsOptions = {}): {
+	readonly stdin: InputStream;
+	readonly stdout: Captured & Partial<TerminalSize>;
+	readonly stderr: Captured & Partial<TerminalSize>;
+} {
+	const output = (name: StreamName) =>
+		piped.includes(name) ? capture() : screen(size);
+
+	return {
+		stdin: piped.includes('stdin') ? stdin({ tty: false }) : terminal(),
+		stdout: output('stdout'),
+		stderr: output('stderr'),
+	};
 }

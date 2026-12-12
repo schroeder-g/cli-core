@@ -24,6 +24,7 @@ import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 
+import { copyOf } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
 import { form, place } from '../builder/fields.ts';
 import type { Place } from '../builder/fields.ts';
@@ -58,7 +59,6 @@ import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import {
 	builders,
 	commandAt,
-	copyOf,
 	isBuilt,
 	isGroup,
 	isTolerant,
@@ -67,7 +67,6 @@ import {
 } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
-	Action,
 	Awaitable,
 	Command,
 	CommandBuilders,
@@ -79,15 +78,15 @@ import type {
 	Tolerated,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
-import { Failure, Refusal } from './errors.ts';
+import { Failure, Refusal, UsageError } from './errors.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
-import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
 import { interactive } from './terminal.ts';
 import { visibleText } from './text.ts';
+import { writersOver } from './writers.ts';
 import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
@@ -364,8 +363,6 @@ interface Loaded<C extends Context> {
 interface Compiled<C extends Context, T> {
 	readonly spec: ProgramSpec<C, T>;
 	readonly config: Config<T>;
-	/** The argv as the placeholders read it, before any group loads. */
-	readonly reader: ArgvReader;
 	/** The top-level commands, each lazy group a placeholder. */
 	readonly commands: readonly CommandParser<C>[];
 	/** The tree for `argv`, each lazy group it needs loaded. */
@@ -423,15 +420,31 @@ const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
 	return footerOf(prose(spec.footer), doc(`Exit codes: ${exits}.`));
 };
 
+/** A refusal's reason after `label`, then its detail indented. */
+const reportUnder =
+	(label: string) =>
+	(
+		{ message, detail }: Pick<RefusalReport, 'message' | 'detail'>,
+		write: (line: string) => void,
+	) => {
+		write(visibleText(`${label}${message}`, VISIBLE_SPACING));
+		for (const line of detail.flatMap(text => text.split('\n')))
+			write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
+	};
+
 /** The default report of a refusal: its reason, then its detail. */
-const writeRefusal = (
-	{ message, detail }: RefusalReport,
-	write: (line: string) => void,
-) => {
-	write(visibleText(`error: ${message}`, VISIBLE_SPACING));
-	for (const line of detail.flatMap(text => text.split('\n')))
-		write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
-};
+const writeRefusal = reportUnder('error: ');
+
+/** A usage error's report, under its usage, as Optique labels one. */
+const writeUsageError = reportUnder('Error: ');
+
+/** A refusal as `--json` answers it on stdout. */
+const errorJson = (message: string, detail: readonly string[] = []) =>
+	JSON.stringify(
+		detail.length === 0
+			? { error: message }
+			: { error: message, detail },
+	);
 
 /** Whether `argv` has `--json` before any `--`, and `spec` declares it. */
 const asksJson = <C extends Context, T>(
@@ -459,14 +472,7 @@ const refused = <C extends Context, T>(
 	},
 ) => {
 	(spec.refusal ?? writeRefusal)({ message, detail, code }, write.err);
-	if (json)
-		write.out(
-			JSON.stringify(
-				detail.length === 0
-					? { error: message }
-					: { error: message, detail },
-			),
-		);
+	if (json) write.out(errorJson(message, detail));
 	return code;
 };
 
@@ -493,12 +499,6 @@ function closedBy<C extends Context>(
 		},
 	});
 }
-
-/** Whether `action` runs, rather than being described, under `dryRun`. */
-const runsUnder = (
-	dryRun: boolean,
-	{ readOnly, dryRun: answers }: Action<never>,
-) => !dryRun || readOnly === true || answers === 'self';
 
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
@@ -690,6 +690,23 @@ function tolerance<T>(
 }
 
 /**
+ * Plans over `ctx`, then runs the plan or the action, or describes the
+ * action under a dry run it does not answer itself.
+ */
+async function performed<C extends Context>(
+	{ plan, dryRun }: Command<C> & Pick<Asked, 'dryRun'>,
+	ctx: C,
+	write: (line: string) => void,
+): Promise<number> {
+	const result = await plan(ctx);
+	if (!isAction(result)) return runPlan(result, ctx);
+	if (!dryRun || result.readOnly === true || result.dryRun === 'self')
+		return result.run(ctx);
+	for (const line of result.describe(ctx.root)) write(line);
+	return 0;
+}
+
+/**
  * One run of `argv`; the builder's argv runs again under the
  * program and the session it was assembled in.
  */
@@ -703,15 +720,14 @@ async function runWith<C extends Context, T>(
 		readonly root: () => string;
 	},
 ): Promise<number> {
-	const { spec, config, reader, commands, load, builderLeaf } =
-		compiled;
+	const { spec, config, commands, load, builderLeaf } = compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
-	const writeOut = lineWriter(stdout);
-	const writeErr = lineWriter(stderr);
 	const prompts = lineReader(stdin, stderr);
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
+	const writers = writersOver({ stdout, stderr }, env);
+	const { out: writeOut, err: writeErr } = writers;
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
@@ -745,15 +761,9 @@ async function runWith<C extends Context, T>(
 		...sharedOptions(spec),
 		args: argv,
 		// Optique reads NO_COLOR only for the process's own stdout.
-		colors:
-			opts.stdout === undefined
-				? undefined
-				: stdout.isTTY === true && !env.NO_COLOR,
+		colors: opts.stdout === undefined ? undefined : writers.colour.out,
 		stdout: writeOut,
 		stderr: writeErr,
-		contexts: reader.wantsHelp(argv)
-			? []
-			: [config.context, ...(session.contexts ?? [])],
 		contextOptions: { load: loadConfig },
 	};
 
@@ -769,6 +779,7 @@ async function runWith<C extends Context, T>(
 			stdin,
 			stdout,
 			stderr,
+			...writers,
 			prompt: question => prompts.prompt(question),
 			...past.context(),
 		});
@@ -786,22 +797,14 @@ async function runWith<C extends Context, T>(
 			spec.name,
 			loaded.program,
 			[...path],
-			{
-				stdin,
-				stdout,
-				stderr,
-			},
+			{ stdin, stdout, stderr },
 		);
 		if (assembled === undefined) return 0;
 		return runWith(
 			compiled,
 			[...read.optionTokens(argv), ...assembled],
 			opts,
-			{
-				loaded,
-				session,
-				root,
-			},
+			{ loaded, session, root },
 		);
 	};
 
@@ -819,22 +822,36 @@ async function runWith<C extends Context, T>(
 	// root's synopsis, or the opened command's own grammar. Optique would
 	// put the root's full grammar there, so the error is held until the
 	// usage is out.
+	const misused = async (
+		program: Program<C>,
+		opened: readonly string[],
+		error: string,
+		detail?: readonly string[],
+	) => {
+		await usageLine(options, program, opened, writeErr);
+		if (json) writeOut(errorJson(error, detail));
+	};
+
+	// Help is judged by the tree the run parses, so a lazy group's own
+	// option takes a help flag as its value.
 	const parse = async (
 		program: Program<C>,
+		read: ArgvReader,
 		opened: readonly string[],
 	) => {
 		const held: string[] = [];
 		try {
 			return await runAsync(program, {
 				...options,
+				contexts: read.wantsHelp(argv)
+					? []
+					: [config.context, ...(session.contexts ?? [])],
 				aboveError: 'none',
 				stderr: line => held.push(line),
 			});
 		} catch (error) {
-			if (error instanceof Exit && error.code === REFUSED) {
-				await usageLine(options, program, opened, writeErr);
-				if (json) writeOut(JSON.stringify({ error: parseError(held) }));
-			}
+			if (error instanceof Exit && error.code === REFUSED)
+				await misused(program, opened, parseError(held));
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
@@ -862,10 +879,7 @@ async function runWith<C extends Context, T>(
 						compiled,
 						[...read.optionTokens(argv), ...next],
 						opts,
-						{
-							session,
-							root,
-						},
+						{ session, root },
 					),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
@@ -899,20 +913,25 @@ async function runWith<C extends Context, T>(
 			: undefined;
 		if (screen !== undefined) return await opening(screen, read);
 		if (namesGroup(placed, path)) return await usage(program, path);
-		const value = await parse(program, placed.path);
+		const value = await parse(program, read, placed.path);
 		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
 		if ('builder' in value)
 			return await reenter(loaded, read, value.builder);
-		const ctx = contextOf(value);
-		const result = await value.plan(ctx);
-		if (isAction(result)) {
-			if (runsUnder(value.dryRun, result)) return await result.run(ctx);
-			for (const line of result.describe(ctx.root)) writeOut(line);
-			return 0;
-		}
-		return await runPlan(result, ctx);
+		return await performed(value, contextOf(value), writeOut).catch(
+			async (error: unknown) => {
+				if (!(error instanceof UsageError)) throw error;
+				await misused(
+					program,
+					placed.path,
+					error.message,
+					error.detail,
+				);
+				writeUsageError(error, writeErr);
+				return error.exitCode;
+			},
+		);
 	} catch (error) {
 		if (!(error instanceof Refusal)) return exitCode(error);
 		return refused(error, spec, json, { out: writeOut, err: writeErr });
@@ -1031,11 +1050,7 @@ function defineProgram<C extends Context, T>(
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T> = {},
 	): Promise<number> =>
-		runWith(
-			{ spec, config, reader, commands, load, builderLeaf },
-			argv,
-			opts,
-		);
+		runWith({ spec, config, commands, load, builderLeaf }, argv, opts);
 
 	return { build, run, needs, reader, groupNames };
 }

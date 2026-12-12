@@ -32,6 +32,15 @@ export interface Context extends Streams {
 	 * the program declares `--yes`.
 	 */
 	readonly yes: boolean;
+	/** Writes one line to stdout, the stream the run was given. */
+	readonly out: (line: string) => void;
+	/** Writes one line to stderr, the stream the run was given. */
+	readonly err: (line: string) => void;
+	/**
+	 * Whether each stream takes colour: a terminal, and `NO_COLOR` unset
+	 * or empty.
+	 */
+	readonly colour: { readonly out: boolean; readonly err: boolean };
 	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**
@@ -58,22 +67,40 @@ export interface Tolerated {
 	};
 }
 
+interface ActionBase<C extends Context> {
+	run(ctx: C): Awaitable<number>;
+}
+
+/** An action that writes nothing, so `--dry-run` runs it as ever. */
+interface Reading<C extends Context> extends ActionBase<C> {
+	readonly readOnly: true;
+	readonly dryRun?: 'describe' | 'self';
+	describe?(root: string): string[];
+}
+
+/** An action that reads `ctx.dryRun` and answers its own preview. */
+interface Previewing<C extends Context> extends ActionBase<C> {
+	readonly dryRun: 'self';
+	readonly readOnly?: boolean;
+	describe?(root: string): string[];
+}
+
+/** An action whose `describe()` `--dry-run` prints in place of a run. */
+interface Describing<C extends Context> extends ActionBase<C> {
+	readonly readOnly?: boolean;
+	readonly dryRun?: 'describe';
+	describe(root: string): string[];
+}
+
 /**
  * A command that is no sequence of steps. `--dry-run` prints
- * `describe()` instead of running it, unless it is `readOnly`, which
- * writes nothing, or answers its dry run itself.
+ * `describe()` instead of running it, unless it is `readOnly` or its
+ * `dryRun` is `'self'`, where it runs and needs no `describe`.
  */
-export interface Action<C extends Context = Context> {
-	describe(root: string): string[];
-	run(ctx: C): Awaitable<number>;
-	readonly readOnly?: boolean;
-	/**
-	 * Who answers `--dry-run`: `'describe'`, the default, prints
-	 * `describe()`; `'self'` runs the action, which reads `ctx.dryRun`
-	 * and answers its own preview.
-	 */
-	readonly dryRun?: 'describe' | 'self';
-}
+export type Action<C extends Context = Context> =
+	| Reading<C>
+	| Previewing<C>
+	| Describing<C>;
 
 export type Planner<T, C extends Context = Context> = (
 	value: T,
@@ -133,8 +160,11 @@ export interface LeafSpec<
 > {
 	readonly name: string;
 	readonly description: string;
-	/** Text closing this leaf's help page, above the program's footer. */
-	readonly footer?: string;
+	/**
+	 * Text closing this leaf's help page, above the program's footer; an
+	 * array keeps its lines as they are laid out.
+	 */
+	readonly footer?: string | readonly string[];
 	readonly args: Parser<M, T, unknown>;
 	readonly plan: Planner<T, C>;
 	/**
@@ -157,13 +187,6 @@ export interface LeafBuilder<C extends Context> {
 	): Parser<M, Command<C>, unknown>;
 	(spec: BareLeafSpec<C>): Parser<'sync', Command<C>, unknown>;
 }
-
-/** Two commands or more, as a group holds them, in help's order. */
-export type GroupMembers<C extends Context> = readonly [
-	CommandParser<C>,
-	CommandParser<C>,
-	...CommandParser<C>[],
-];
 
 /**
  * The program a screen was opened in, as the screen reaches it: each
@@ -213,9 +236,13 @@ export type Screen<C extends Context = Context> = (
 export interface GroupSpec<C extends Context> {
 	readonly name: string;
 	readonly description: string;
-	/** Text closing this group's help page, above the program's footer. */
-	readonly footer?: string;
-	readonly commands: GroupMembers<C>;
+	/**
+	 * Text closing this group's help page, above the program's footer; an
+	 * array keeps its lines as they are laid out.
+	 */
+	readonly footer?: string | readonly string[];
+	/** One command or more, in help's order. */
+	readonly commands: readonly CommandParser<C>[];
 	readonly screen?: Screen<C>;
 	/**
 	 * Other words that name the group: each parses and runs as its name

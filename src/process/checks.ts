@@ -22,9 +22,9 @@ const TAIL_LINES = 20;
 const OUTPUT_INDENT = '    ';
 
 /**
- * How a check ended: a failure carries the fix for it, empty for a
- * check that threw, and may carry the lines of its output the report
- * shows under it.
+ * How a check ended: a failure carries the fix for it, the check's own
+ * `fix` or empty for one that threw, and may carry the lines of its
+ * output the report shows under it.
  */
 export type CheckOutcome =
 	| { readonly ok: true; readonly detail: string }
@@ -39,6 +39,8 @@ export type CheckOutcome =
 export interface Check {
 	readonly name: string;
 	run(): Awaitable<CheckOutcome>;
+	/** The fix a failure shows when `run` throws; none by default. */
+	readonly fix?: string;
 }
 
 /** A check's outcome under the check's name. */
@@ -107,16 +109,16 @@ function reportLines({ name, ...outcome }: NamedOutcome): string[] {
 	];
 }
 
-const failedWith = (error: unknown): CheckOutcome => ({
+const failedWith = (error: unknown, fix = ''): CheckOutcome => ({
 	ok: false,
 	detail: messageOf(error),
-	fix: '',
+	fix,
 });
 
 /**
  * Runs the checks at once and hands each named outcome to `each`, in
  * the order given, once those before it have ended; a check that throws
- * fails with its message and no fix. Answers every outcome in order.
+ * fails with its message and its `fix`. Answers every outcome in order.
  */
 export async function checkOutcomes(
 	checks: readonly Check[],
@@ -129,7 +131,7 @@ export async function checkOutcomes(
 			try {
 				return await check.run();
 			} catch (error) {
-				return failedWith(error);
+				return failedWith(error, check.fix);
 			}
 		},
 		(outcome, { name }) => {

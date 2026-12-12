@@ -13,7 +13,8 @@ import type {
 import { REFUSED } from '../core/exit.ts';
 import { withGlobals } from '../core/program.ts';
 import type { Program } from '../core/program.ts';
-import { capture, screen, stdin, terminal } from './streams.ts';
+import { OFF_TERMINAL, terminalStreams } from './streams.ts';
+import type { StreamName } from './streams.ts';
 
 // A home no file is ever written under, so a hermetic load finds no
 // default config file.
@@ -51,6 +52,11 @@ export function fixtureTree<C extends Context>(
 export interface CapturedRunOptions {
 	/** Whether stdin, stdout and stderr claim a terminal; none by default. */
 	readonly tty?: boolean;
+	/**
+	 * The streams off the terminal under `tty`, as `terminalStreams`
+	 * pipes them.
+	 */
+	readonly piped?: readonly StreamName[];
 }
 
 /** A captured run under way: its streams as written so far, and its end. */
@@ -68,20 +74,18 @@ export function startCaptured<O extends object>(
 	run: (argv: readonly string[], opts?: O) => Promise<number>,
 	argv: readonly string[],
 	opts: NoInfer<O>,
-	{ tty = false }: CapturedRunOptions = {},
+	{ tty = false, piped }: CapturedRunOptions = {},
 ): StartedRun {
-	const stdout = tty ? screen() : capture();
-	const stderr = tty ? screen() : capture();
-	const done = run(argv, {
-		stdin: tty ? terminal() : stdin({ tty: false }),
-		stdout,
-		stderr,
-		...opts,
-	}).then(code => ({
-		code,
-		stdout: stdout.text(),
-		stderr: stderr.text(),
-	}));
+	const { stdin, stdout, stderr } = terminalStreams({
+		piped: tty ? piped : OFF_TERMINAL,
+	});
+	const done = run(argv, { stdin, stdout, stderr, ...opts }).then(
+		code => ({
+			code,
+			stdout: stdout.text(),
+			stderr: stderr.text(),
+		}),
+	);
 	return {
 		stdout: () => stdout.text(),
 		stderr: () => stderr.text(),
