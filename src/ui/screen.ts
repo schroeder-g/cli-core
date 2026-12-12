@@ -14,6 +14,7 @@ import type {
 	ChecklistViewProps,
 } from './ChecklistView.tsx';
 import type { LogViewerProps } from './LogViewer.tsx';
+import type { PickViewProps } from './PickView.tsx';
 import {
 	MOUSE_OFF,
 	MOUSE_ON,
@@ -308,6 +309,10 @@ export function checklistView(): Promise<
 export const logViewer: LazyView<LogViewerProps> = () =>
 	import('./LogViewer.tsx').then(module => module.LogViewer);
 
+/** cli-core's pick screen, `PickView`, as a view to present. */
+export const pickView: LazyView<PickViewProps> = () =>
+	import('./PickView.tsx').then(module => module.PickView);
+
 /** Views by name, each loaded when a screen presents it by its name. */
 export type Views = Readonly<Record<string, LazyView<never>>>;
 
@@ -319,6 +324,7 @@ export type PropsOf<V> =
 export interface CoreViews {
 	readonly checklistView: LazyView<ChecklistViewProps<ChecklistItem>>;
 	readonly logViewer: LazyView<LogViewerProps>;
+	readonly pickView: LazyView<PickViewProps>;
 }
 
 /** A view of the registry `V` to draw, by its name. */
