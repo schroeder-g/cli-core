@@ -146,6 +146,21 @@ describe('a picked argument', () => {
 		expect(drawn).toEndWith('→ nt pick b\n');
 	});
 
+	test('left out under --dry-run on a terminal, is picked before the leaf plans', async () => {
+		const {
+			result,
+			screen: drawn,
+			stdout,
+		} = await onTerminal(
+			nt().run,
+			['pick', '--dry-run'],
+			[shown('which note', `a${ENTER}`)],
+		);
+		expect(result).toBe(0);
+		expect(stdout).toBe('picked a\n');
+		expect(drawn).toEndWith('→ nt pick --dry-run a\n');
+	});
+
 	test('left out on a terminal and cancelled, runs nothing and prints nothing, exit 0', async () => {
 		const {
 			result,
