@@ -133,8 +133,11 @@ export interface LeafSpec<
 > {
 	readonly name: string;
 	readonly description: string;
-	/** Text closing this leaf's help page, above the program's footer. */
-	readonly footer?: string;
+	/**
+	 * Text closing this leaf's help page, above the program's footer; an
+	 * array keeps its lines as they are laid out.
+	 */
+	readonly footer?: string | readonly string[];
 	readonly args: Parser<M, T, unknown>;
 	readonly plan: Planner<T, C>;
 	/**
@@ -213,8 +216,11 @@ export type Screen<C extends Context = Context> = (
 export interface GroupSpec<C extends Context> {
 	readonly name: string;
 	readonly description: string;
-	/** Text closing this group's help page, above the program's footer. */
-	readonly footer?: string;
+	/**
+	 * Text closing this group's help page, above the program's footer; an
+	 * array keeps its lines as they are laid out.
+	 */
+	readonly footer?: string | readonly string[];
 	readonly commands: GroupMembers<C>;
 	readonly screen?: Screen<C>;
 	/**

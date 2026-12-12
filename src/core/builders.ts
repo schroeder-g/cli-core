@@ -1,4 +1,5 @@
 import { object, or } from '@optique/core/constructs';
+import { lineBreak, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
 import type {
@@ -52,6 +53,16 @@ const GROUPS = new WeakMap<object, Built>();
 const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
+
+/** `footer` as help closes a page on it, its lines kept as laid out. */
+const footerMessage = (
+	footer: string | readonly string[] | undefined,
+): Message =>
+	typeof footer === 'string' || footer === undefined
+		? (prose(footer) ?? NO_FOOTER)
+		: footer.flatMap((line, at) =>
+				at === 0 ? [text(line)] : [lineBreak(), text(line)],
+			);
 
 /** One planner for every program's unbuilt leaves, so each is known. */
 const notBuilt = () => {
@@ -198,7 +209,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			})),
 			{
 				description: doc(spec.description),
-				footer: prose(spec.footer) ?? NO_FOOTER,
+				footer: footerMessage(spec.footer),
 			},
 		);
 		if (plan === notBuilt) UNBUILT.add(built);
@@ -221,7 +232,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			section(COMMANDS_SECTION, or(first, second, ...rest)),
 			{
 				description: doc(description),
-				footer: prose(footer) ?? NO_FOOTER,
+				footer: footerMessage(footer),
 				usageLine: synopsis,
 				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},

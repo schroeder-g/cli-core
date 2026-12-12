@@ -535,6 +535,41 @@ describe("a command's own footer", () => {
 			expect(page).not.toContain('closes its own page');
 		}
 	});
+
+	test('laid out in lines keeps each line, its indent and a blank line between', async () => {
+		const LINES = ['First, kept.', '  indented', '', 'after a blank'];
+		const lined = program({
+			name: 'ln',
+			commands: [
+				group({
+					name: 'say',
+					description: 'Say things.',
+					footer: LINES,
+					commands: [
+						leaf({
+							name: 'hush',
+							description: 'Hush.',
+							footer: LINES,
+							plan: () => ({ steps: [] }),
+						}),
+						wave,
+					],
+				}),
+				greet,
+			],
+			session: () => ({
+				context: base => ({ ...base, greeting: 'hello' }),
+			}),
+		});
+		for (const argv of [
+			['say', 'hush', '--help'],
+			['help', 'say'],
+		])
+			expect(
+				(await runCaptured(lined.run, argv, { load: hermetic(config) }))
+					.stdout,
+			).toContain(`\n\n${LINES.join('\n')}\n\nExit codes: `);
+	});
 });
 
 describe("a program's exit codes", () => {
