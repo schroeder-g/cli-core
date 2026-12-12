@@ -6,6 +6,8 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 export const COMMANDS_SECTION = 'Commands';
 /** The section the flags beside those commands are listed under. */
 export const FLAGS_SECTION = 'Flags';
+/** The section an operand group's operand is listed under, on its page. */
+export const OPERAND_SECTION = 'Operand';
 
 // Optique's group() leaves this marker off the parser it wraps, so a
 // config-bound option under one never sees the loaded config.

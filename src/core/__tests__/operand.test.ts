@@ -161,6 +161,17 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		}
 	});
 
+	/** The lines `page` lists under `heading`, up to the next blank line. */
+	const listed = (page: string, heading: string) => {
+		const lines = page.split('\n');
+		const at = lines.indexOf(`${heading}:`);
+		if (at === -1) return [];
+		const end = lines.indexOf('', at);
+		return lines
+			.slice(at + 1, end === -1 ? undefined : end)
+			.map(line => line.trim().split(/ {2,}/)[0]);
+	};
+
 	/** The page every argv prints, which must be one, opening on `usage`. */
 	const pageOf = async (
 		argvs: readonly (readonly string[])[],
@@ -193,11 +204,17 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 			],
 			`fx spec ${FLAGS} [SPEC] COMMAND [ARG...]`,
 		);
-		expect(page).toMatch(/^ {2}SPEC {2,}The spec\.$/m);
+		expect(page).toMatch(/^Operand:\n {2}SPEC {2,}The spec\.$/m);
+		expect(listed(page, 'Commands')).toEqual([
+			'show',
+			'status',
+			'task',
+			'notes',
+		]);
 	});
 
-	test("keeps each operand an ancestor reads after the ancestor's name, on a help page and above a usage error", async () => {
-		await pageOf(
+	test("keeps each operand an ancestor reads after the ancestor's name, on a help page and above a usage error, and lists it on the ancestor's page alone", async () => {
+		const task = await pageOf(
 			[
 				['spec', 'task', '--help'],
 				['spec', 'alpha', 'task', '-h'],
@@ -207,13 +224,17 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 			],
 			`fx spec [SPEC] task ${FLAGS} [TASK] COMMAND [ARG...]`,
 		);
-		await pageOf(
+		expect(listed(task, 'Operand')).toEqual(['TASK']);
+		expect(task).not.toMatch(/^ {2}SPEC /m);
+		const claim = await pageOf(
 			[
 				['spec', 'alpha', 'task', 'T02', 'claim', '-h'],
 				['help', 'spec', 'task', 'claim'],
 			],
 			`fx spec [SPEC] task [TASK] claim --owner OWNER ${FLAGS}`,
 		);
+		expect(claim).not.toMatch(/^ {2}(SPEC|TASK) /m);
+		expect(claim).not.toContain('Operand:');
 		const { code, stderr } = await run([
 			'spec',
 			'alpha',
@@ -238,6 +259,8 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 			`Usage: fx spec [SPEC] notes ${FLAGS} COMMAND [ARG...]`,
 		);
 		expect(stderr).toContain('  add ');
+		expect(stderr).not.toContain('Operand:');
+		expect(stderr).not.toMatch(/^ {2}SPEC /m);
 	});
 
 	test('refuses help at a word past it that names nothing, under its usage', async () => {
