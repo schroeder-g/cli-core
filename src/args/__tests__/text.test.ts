@@ -329,18 +329,24 @@ describe('a text option, absent, in a run', () => {
 		expect(JSON.parse(json.stdout)).toEqual({ error: missing });
 	});
 
-	test("'when-read', the default, parses absent off a terminal and refuses only once read", async () => {
-		for (const leafName of ['later', 'plain']) {
-			const run = await runCaptured(nt.run, [leafName], opts);
-			expect(run).toEqual({
-				code: 2,
-				stdout: '',
-				stderr: `error: ${neededOffTerminal}\n`,
-			});
-			expect(
-				await runCaptured(nt.run, [leafName], opts, { tty: true }),
-			).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
-		}
+	test("'when-read' parses absent off a terminal and refuses only once read", async () => {
+		expect(await runCaptured(nt.run, ['later'], opts)).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: `error: ${neededOffTerminal}\n`,
+		});
+		expect(
+			await runCaptured(nt.run, ['later'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+	});
+
+	test("'editor' is the default", async () => {
+		expect(await runCaptured(nt.run, ['plain'], opts)).toEqual(
+			await usageError(nt.run, ['plain'], neededOffTerminal, opts),
+		);
+		expect(
+			await runCaptured(nt.run, ['plain'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
 	});
 
 	test("'editor', parsed outside a run, leaves the terminal to be judged when the text is read", async () => {
@@ -458,7 +464,7 @@ describe('textArgument in a run', () => {
 				name: 'note',
 				description: 'Note.',
 				args: object({
-					text: textOption('--text', NOTE),
+					text: textOption('--text', { ...NOTE, absent: 'when-read' }),
 					note: textArgument({
 						metavar: 'NOTE',
 						description: message`The note.`,

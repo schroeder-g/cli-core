@@ -29,7 +29,7 @@ const FALLBACK_EDITOR = 'vi';
 
 const IN_EDITOR = Symbol('in the editor');
 
-const ABSENT_BY_DEFAULT: TextAbsence = 'when-read';
+const ABSENT_BY_DEFAULT: TextAbsence = 'editor';
 
 const EDITOR_DEFAULT = message`${text('the editor, on a terminal')}`;
 
@@ -68,8 +68,8 @@ export interface TextOptions {
 	 */
 	readonly suffix?: string;
 	/**
-	 * When the flag is absent: `'editor'` refuses at the parse off a
-	 * terminal, `'when-read'`, the default, refuses only once read, and
+	 * When the flag is absent: `'editor'`, the default, refuses at the
+	 * parse off a terminal, `'when-read'` refuses only once read, and
 	 * `'required'` opens no editor and is Optique's missing option.
 	 */
 	readonly absent?: TextAbsence;
