@@ -65,6 +65,7 @@ import {
 	isTolerant,
 	landing,
 	membersOf,
+	scopeOf,
 	screenAt,
 	standIn,
 } from './builders.ts';
@@ -453,6 +454,32 @@ const screenOf = <C extends Context>(
 	const screen = screenAt(commands, words);
 	return screen === undefined ? undefined : { screen, words };
 };
+
+/**
+ * `argv` with the alone verb of the operand group its words name put
+ * after the operand typed, which is all they hold past the group's
+ * name; none for any other argv.
+ */
+function aloneOf<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	valued: ReadonlySet<string>,
+	argv: readonly string[],
+): string[] | undefined {
+	const at = landedAt(argv, valued);
+	const words = at.map(index => argv[index] ?? '');
+	const { command, path, operands, read } = landing(commands, words);
+	const alone = scopeOf(command)?.spec.alone;
+	const typed = operands.at(-1);
+	if (
+		alone === undefined
+		|| read !== words.length
+		|| typed?.word === undefined
+		|| typed.group.length !== path.length
+	)
+		return undefined;
+	const after = (at.at(-1) ?? argv.length - 1) + 1;
+	return [...argv.slice(0, after), alone, ...argv.slice(after)];
+}
 
 /**
  * Whether globals alone open the builder: on a terminal, unless a dry
@@ -1279,6 +1306,9 @@ async function runIn<C extends Context, T>(
 				loaded.commands,
 				shown.words,
 			).catch(refusedUsage(closed, opened));
+		const alone = aloneOf(loaded.commands, valued, argv);
+		if (alone !== undefined)
+			return await runIn(compiled, alone, opts, reentered);
 		if (namesGroup(loaded.commands, placed, path))
 			return await usage(closed, path);
 		const value = await parse(closed, read, opened);

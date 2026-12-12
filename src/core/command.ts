@@ -396,6 +396,11 @@ export interface OperandGroupSpec<
 	readonly over: (ctx: C, operand: Operand<V>) => D;
 	/** What the group opens named alone, its operand or none after it. */
 	readonly screen?: Screen<D>;
+	/**
+	 * The verb a run of its name and operand alone runs where no screen
+	 * opens: off a terminal, or under a dry run.
+	 */
+	readonly alone?: string;
 }
 
 /** The command builders over one program's context. */

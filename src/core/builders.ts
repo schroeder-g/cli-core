@@ -424,6 +424,14 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		spec: OperandGroupSpec<C, V, D>,
 	): CommandParser<C> => {
 		const commands = standingIn(spec.name, spec.commands);
+		const { alone } = spec;
+		if (
+			alone !== undefined
+			&& !spec.commands.some(member => names(member, alone))
+		)
+			throw new Error(
+				`${spec.name}'s alone, ${alone}, names none of its commands`,
+			);
 		const { parser, slot } = operandsOf({ ...spec, commands });
 		return named(spec, parser, {
 			commands,

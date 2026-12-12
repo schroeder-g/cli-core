@@ -234,6 +234,37 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
+	test('runs its alone verb where its operand is all its words hold and no screen opens: off a terminal, or under a dry run', async () => {
+		for (const [argv, long, tty] of [
+			[['spec', 'alpha'], ['spec', 'alpha', 'show'], false],
+			[
+				['-q', 'spec', '--', 'show'],
+				['spec', '--', 'show', 'show'],
+				false,
+			],
+			[
+				['spec', 'alpha', '--dry-run'],
+				['spec', 'alpha', '--dry-run', 'show'],
+				true,
+			],
+		] as const) {
+			const ran = await run(argv, {}, { tty });
+			expect({ argv, ...ran }).toEqual({ argv, ...(await run(long)) });
+			expect(ran.code).toBe(0);
+		}
+	});
+
+	test('lists itself, alone verb or not, where no operand follows its name, and lists a group past it', async () => {
+		for (const argv of [['spec'], ['spec', 'beta', 'task', 'T02']]) {
+			const { code, stdout } = await run(argv);
+			expect({ argv, code, stdout }).toEqual({
+				argv,
+				code: 2,
+				stdout: '',
+			});
+		}
+	});
+
 	/** The lines `page` lists under `heading`, up to the next blank line. */
 	const listed = (page: string, heading: string) => {
 		const lines = page.split('\n');
@@ -485,6 +516,7 @@ function noteProgram(
 			}),
 		],
 		over: (ctx, note) => ({ ...ctx, note }),
+		alone: 'show',
 		screen: ctx => {
 			ctx.out(JSON.stringify(ctx.note));
 			return 0;
@@ -562,6 +594,23 @@ describe('an operand left out, with a resolver', () => {
 			{ metavar: 'NAME', words: ['note', '1', 'show'] },
 		]);
 	});
+
+	test.each([false, true])(
+		'runs its alone verb past a typed operand, its group routed: %p',
+		async routed => {
+			const { resolver } = answering(picked('a'));
+			expect(
+				await runNotes(noteProgram(resolver, resolver, routed), [
+					'note',
+					'2',
+				]),
+			).toEqual({
+				code: 0,
+				stdout: '{"word":"2","value":2} a after note 2 show a\n',
+				stderr: '→ nt note 2 show a\n',
+			});
+		},
+	);
 
 	test('typed asks no resolver', async () => {
 		const { asked, resolver } = answering(picked('a'));
@@ -703,4 +752,24 @@ describe('a screen past an operand', () => {
 			),
 		);
 	});
+});
+
+test('an operand group throws as it is built when its alone verb names none of its commands', () => {
+	const { leaf, operandGroup } = commands(config).over();
+	expect(() =>
+		operandGroup({
+			name: 'note',
+			description: 'Read one note.',
+			operand: { metavar: 'NOTE', value: string() },
+			commands: [
+				leaf({
+					name: 'show',
+					description: 'Show it.',
+					plan: () => ({ steps: [] }),
+				}),
+			],
+			over: ctx => ctx,
+			alone: 'list',
+		}),
+	).toThrow("note's alone, list, names none of its commands");
 });

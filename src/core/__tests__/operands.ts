@@ -192,6 +192,7 @@ export function operandProgram(mode: Mode = 'sync') {
 				}),
 			],
 			over: (ctx, typed) => ({ ...ctx, spec: typed }),
+			alone: 'show',
 			screen: (ctx, program) =>
 				screenOf('spec')(ctx as TaskContext, program),
 		}),
