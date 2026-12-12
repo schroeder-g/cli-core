@@ -13,7 +13,7 @@ const INHERITS_ANNOTATIONS = Symbol.for(
 	'@optique/core/inheritParentAnnotations',
 );
 
-const COMMAND_SLOT: UsageTerm = {
+const COMMAND_SLOT = {
 	type: 'sequence',
 	terms: [
 		{ type: 'argument', metavar: 'COMMAND' },
@@ -28,7 +28,7 @@ const COMMAND_SLOT: UsageTerm = {
 			],
 		},
 	],
-};
+} as const satisfies UsageTerm;
 
 /** `parser`, its entries listed under `label` in help. */
 export function section<M extends Mode, T, S>(
@@ -57,13 +57,29 @@ const isCommands = (term: UsageTerm): boolean =>
 		alternative => alternative[0]?.type === 'command',
 	);
 
+const holdsCommands = (term: UsageTerm): boolean =>
+	term.type === 'sequence' && term.terms.some(isCommands);
+
 /**
  * A group's usage with its commands folded into `COMMAND [ARG...]`
  * after the flags: the synopsis names what kind of word comes next and
- * leaves each command's grammar to its own help. A usage naming no
+ * leaves each command's grammar to its own help. An operand sequenced
+ * before the commands stays before `COMMAND`. A usage naming no
  * commands is returned as it is.
  */
 export function synopsis(usage: Usage): Usage {
-	const flags = usage.filter(term => !isCommands(term));
-	return flags.length === usage.length ? usage : synopsisOver(flags);
+	const flags = usage.filter(
+		term => !isCommands(term) && !holdsCommands(term),
+	);
+	if (flags.length === usage.length) return usage;
+	const operands = usage.flatMap(term =>
+		holdsCommands(term) && term.type === 'sequence'
+			? term.terms.filter(inner => !isCommands(inner))
+			: [],
+	);
+	// One sequence, since help sorts a lone positional after the rest.
+	return [
+		...flags,
+		{ type: 'sequence', terms: [...operands, ...COMMAND_SLOT.terms] },
+	];
 }

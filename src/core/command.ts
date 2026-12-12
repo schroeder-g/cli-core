@@ -1,6 +1,8 @@
 import { message, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
+import type { NonEmptyString } from '@optique/core/nonempty';
 import type { Mode, Parser } from '@optique/core/parser';
+import type { ValueParser } from '@optique/core/valueparser';
 
 import type { Plan } from './plan.ts';
 import type { Streams } from './streams.ts';
@@ -251,10 +253,57 @@ export interface GroupSpec<C extends Context> {
 	readonly aliases?: readonly string[];
 }
 
+/** The word an operand group reads between its name and its verbs. */
+export interface OperandSpec<V> {
+	/** Its name in usage and help, `SPEC` say. */
+	readonly metavar: NonEmptyString;
+	/**
+	 * Parses the word, sync or async: a dependency's source, say, from
+	 * which a nested group's operand derives.
+	 */
+	readonly value: ValueParser<Mode, V>;
+	/** The line beside the operand on help pages. */
+	readonly description?: string;
+}
+
+/** An operand as its group's verbs plan over it; neither when untyped. */
+export interface Operand<V> {
+	/** The word typed, a quoting `--` left out. */
+	readonly word: string | undefined;
+	/** What the operand's value parsed the word to. */
+	readonly value: V | undefined;
+}
+
+/**
+ * A group that reads an optional operand between its name and its
+ * verbs, which plan and run over the context `over` gives.
+ */
+export interface OperandGroupSpec<
+	C extends Context,
+	V,
+	D extends C,
+> extends Pick<
+	GroupSpec<C>,
+	'name' | 'description' | 'footer' | 'aliases'
+> {
+	readonly operand: OperandSpec<V>;
+	/** One verb or more, in help's order. */
+	readonly commands: readonly CommandParser<D>[];
+	/** The context the verbs get, over the run's and the operand. */
+	readonly over: (ctx: C, operand: Operand<V>) => D;
+}
+
 /** The command builders over one program's context. */
 export interface CommandBuilders<C extends Context> {
 	readonly leaf: LeafBuilder<C>;
 	readonly group: (spec: GroupSpec<C>) => CommandParser<C>;
+	/**
+	 * A group whose operand comes before its verbs: a verb's name wins
+	 * over the operand, and `--` quotes the one word after it.
+	 */
+	readonly operandGroup: <V, D extends C>(
+		spec: OperandGroupSpec<C, V, D>,
+	) => CommandParser<C>;
 	/**
 	 * A group of the manifest's shape whose every leaf takes nothing and
 	 * plans through `plan`: a stand-in for one loaded later.

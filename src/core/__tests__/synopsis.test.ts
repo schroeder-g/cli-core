@@ -46,6 +46,22 @@ describe('the synopsis', () => {
 		);
 	});
 
+	test('keeps an operand sequenced before the commands before COMMAND', () => {
+		const operand: Usage[number] = {
+			type: 'optional',
+			terms: [{ type: 'argument', metavar: 'SPEC' }],
+		};
+		expect(
+			formatUsage(
+				'fx',
+				synopsis([
+					{ type: 'sequence', terms: [operand, commands] },
+					dryRun,
+				]),
+			),
+		).toBe('fx [--dry-run] [SPEC] COMMAND [ARG...]');
+	});
+
 	test('leaves a usage naming no commands as it is', () => {
 		const leaf: Usage = [
 			dryRun,

@@ -21,10 +21,12 @@ import type {
 	GroupManifest,
 	GroupSpec,
 	LeafSpec,
+	OperandGroupSpec,
 	Planner,
 	Screen,
 } from './command.ts';
 import { Refusal } from './errors.ts';
+import { operandsOf } from './operands.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -217,33 +219,50 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		return built;
 	}
 
-	const group = ({
-		name,
-		description,
-		footer,
-		commands,
-		screen,
-		aliases = [],
-	}: GroupSpec<C>): CommandParser<C> => {
-		const [first, ...rest] = commands;
-		if (first === undefined)
-			throw new Error(`${name} holds no command`);
-		const [alias, ...more] = aliases;
-		const parsed = command(
+	/**
+	 * The group `spec` names, `inner` read after its name, known by
+	 * `built`.
+	 */
+	const named = (
+		{
 			name,
-			section(COMMANDS_SECTION, or(first, ...rest)),
-			{
-				description: doc(description),
-				footer: footerMessage(footer),
-				usageLine: synopsis,
-				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
-			},
-		);
-		const built =
+			description,
+			footer,
+			aliases = [],
+		}: Pick<
+			GroupSpec<C>,
+			'name' | 'description' | 'footer' | 'aliases'
+		>,
+		inner: Parser<Mode, Command<C>, unknown>,
+		built: Built,
+	): CommandParser<C> => {
+		const [alias, ...more] = aliases;
+		const parsed = command(name, inner, {
+			description: doc(description),
+			footer: footerMessage(footer),
+			usageLine: synopsis,
+			...(alias === undefined ? {} : { aliases: [alias, ...more] }),
+		});
+		const found =
 			alias === undefined ? parsed : unoffering(parsed, aliases);
-		GROUPS.set(built, { commands, screen });
-		return built;
+		GROUPS.set(found, built);
+		return found;
 	};
+
+	const group = (spec: GroupSpec<C>): CommandParser<C> => {
+		const [first, ...rest] = spec.commands;
+		if (first === undefined)
+			throw new Error(`${spec.name} holds no command`);
+		return named(spec, section(COMMANDS_SECTION, or(first, ...rest)), {
+			commands: spec.commands,
+			screen: spec.screen,
+		});
+	};
+
+	const operandGroup = <V, D extends C>(
+		spec: OperandGroupSpec<C, V, D>,
+	): CommandParser<C> =>
+		named(spec, operandsOf(spec), { commands: spec.commands });
 
 	const lazyGroup = (
 		manifest: GroupManifest,
@@ -257,5 +276,5 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			),
 		});
 
-	return { leaf, group, lazyGroup, notBuilt };
+	return { leaf, group, operandGroup, lazyGroup, notBuilt };
 }
