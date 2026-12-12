@@ -1,7 +1,9 @@
 import { object, or } from '@optique/core/constructs';
 import { message, metavar as metavarOf } from '@optique/core/message';
 import { map, optional } from '@optique/core/modifiers';
+import type { DocFragment } from '@optique/core/doc';
 import type {
+	DocState,
 	Mode,
 	Parser,
 	ParserContext,
@@ -24,7 +26,11 @@ import type {
 } from './command.ts';
 import type { Plan } from './plan.ts';
 import { operandSpliced, resolvedWord } from './resolve.ts';
-import { COMMANDS_SECTION, section } from './synopsis.ts';
+import {
+	COMMANDS_SECTION,
+	OPERAND_SECTION,
+	section,
+} from './synopsis.ts';
 
 type AnyParser = Parser<Mode, unknown, unknown>;
 
@@ -78,8 +84,9 @@ function slotOf<V, C extends Context>(
 ): AnyParser {
 	const valued =
 		value.metavar === metavar ? value : overriding(value, { metavar });
-	const inner = optional(
-		argument(valued, { description: prose(description) }),
+	const inner = section(
+		OPERAND_SECTION,
+		optional(argument(valued, { description: prose(description) })),
 	) as AnyParser;
 
 	const atGroup = (context: ParserContext<unknown>) =>
@@ -140,16 +147,45 @@ const quietWhileQuoting = (verbs: AnyParser): AnyParser =>
 				: verbs.suggest(context, prefix),
 	} as Partial<AnyParser>);
 
+const listsOperand = (fragment: DocFragment, metavar: string) =>
+	fragment.type === 'section'
+	&& fragment.title === OPERAND_SECTION
+	&& fragment.entries.some(
+		({ term }) => term.type === 'argument' && term.metavar === metavar,
+	);
+
 /**
  * The operand and the verbs as one parser whose usage keeps the operand
- * before the verbs, where Optique's would list it after them.
+ * before the verbs, where Optique's would list it after them, and whose
+ * help lists the operand on the group's own page alone.
  */
-function orderedOver(slot: AnyParser, verbs: AnyParser): AnyParser {
+function orderedOver(
+	slot: AnyParser,
+	verbs: AnyParser,
+	metavar: string,
+): AnyParser {
 	const fields = object({ operand: slot, verb: verbs }) as AnyParser;
+	const unread = fieldOf(fields.initialState, 'verb');
+
+	const pastVerb = (state: DocState<unknown>) =>
+		state.kind === 'available'
+		&& fieldOf(state.state, 'verb') !== unread;
+
 	return overriding(fields, {
 		usage: [
 			{ type: 'sequence', terms: [...slot.usage, ...verbs.usage] },
 		],
+		getDocFragments: (state, defaultValue) => {
+			const docs = fields.getDocFragments(state, defaultValue);
+			return pastVerb(state)
+				? {
+						...docs,
+						fragments: docs.fragments.filter(
+							fragment => !listsOperand(fragment, metavar),
+						),
+					}
+				: docs;
+		},
 		complete: (state, exec) =>
 			then(fields.complete(state, exec), result => {
 				if (!result.success) return result;
@@ -237,6 +273,7 @@ export function operandsOf<C extends Context, V, D extends C>(
 		orderedOver(
 			slot,
 			quietWhileQuoting(section(COMMANDS_SECTION, or(first, ...rest))),
+			operand.metavar,
 		),
 		(read): Command<C> => {
 			const { operand: value, verb, word } = read as Read<V, D>;
