@@ -46,10 +46,10 @@ const saying = (name: string) =>
 
 /**
  * A program whose root and `dev` group open `opened` with the handle
- * on the run, and whose `infra` group loads lazily, counting its loads.
+ * on the run, and whose `infra` group is a route, counting its loads.
  */
 const programOver = (opened: Screen<Shown>) => {
-	const loads: (readonly string[])[] = [];
+	const loads: string[] = [];
 	const defined = program({
 		name: 'rn',
 		globals: { yes: true },
@@ -75,25 +75,28 @@ const programOver = (opened: Screen<Shown>) => {
 				],
 			}),
 			{
-				manifest: {
-					name: 'infra',
-					description: 'Loaded on demand.',
-					leaves: { up: 'Bring it up.', down: 'Take it down.' },
-				},
-				load: words => {
-					loads.push(words);
-					return group({
-						name: 'infra',
-						description: 'Loaded on demand.',
-						commands: [
-							saying('up'),
-							leaf({
-								name: 'down',
-								description: 'Take it down.',
-								plan: notBuilt,
-							}),
-						],
-					});
+				name: 'infra',
+				description: 'Loaded on demand.',
+				group: {
+					members: [
+						{ name: 'up', description: 'Say up.' },
+						{ name: 'down', description: 'Take it down.' },
+					],
+					whole: () => {
+						loads.push('infra');
+						return group({
+							name: 'infra',
+							description: 'Loaded on demand.',
+							commands: [
+								saying('up'),
+								leaf({
+									name: 'down',
+									description: 'Take it down.',
+									plan: notBuilt,
+								}),
+							],
+						});
+					},
 				},
 			},
 		],
@@ -168,10 +171,7 @@ describe('the running program a screen gets', () => {
 				code: 3,
 				stdout: 'up yes=true in session\n',
 			});
-		expect(loads).toEqual([
-			['infra', 'up'],
-			['infra', 'up'],
-		]);
+		expect(loads).toEqual(['infra', 'infra']);
 		expect(
 			await onTerminal(
 				acting(running => running.run(['dev', 'hello'])),

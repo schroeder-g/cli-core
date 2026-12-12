@@ -42,7 +42,6 @@ import { presenter } from '../ui/views.ts';
 import {
 	argvReader,
 	BASE_LEVEL,
-	COMPLETION,
 	CONFIG_OPTION,
 	configFromArgv,
 	DRY_RUN_OPTION,
@@ -62,32 +61,35 @@ import {
 	commandAt,
 	isBuilt,
 	isGroup,
+	isRoute,
 	isTolerant,
 	landing,
 	membersOf,
 	screenAt,
+	standIn,
 } from './builders.ts';
 import type { Landing } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
-	Awaitable,
 	Command,
 	CommandBuilders,
 	CommandParser,
 	Context,
-	GroupManifest,
+	Member,
 	RunningProgram,
 	Screen,
 	Tolerated,
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
-import { Failure, Refusal, UsageError } from './errors.ts';
+import { Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { landedAt } from './landed.ts';
-import { configureLogging, log } from './logging.ts';
+import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
+import { assertRoutes, routed } from './routes.ts';
+import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
 import {
 	asksCompletion,
@@ -120,21 +122,6 @@ const VISIBLE_SPACING = ['\n', '\t'];
 const ERROR_LABEL = /^Error: /;
 
 const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
-
-/**
- * A group loaded only for an argv that opens on it: help and
- * completion show its manifest until then.
- */
-export interface LazyGroup<C extends Context> {
-	readonly manifest: GroupManifest;
-	/**
-	 * The group, for a run of `words` as `reader` reads them, `help` or
-	 * `completion SHELL` included; a program may load less for them.
-	 */
-	readonly load: (
-		words: readonly string[],
-	) => Awaitable<CommandParser<C>>;
-}
 
 /** A refusal as the program reports it: its reason, detail and code. */
 export interface RefusalReport {
@@ -179,10 +166,10 @@ export interface ProgramSpec<C extends Context, T> {
 		write: (line: string) => void,
 	) => void;
 	/**
-	 * The top-level commands, in help's order; a lazy group stands in
-	 * place.
+	 * The top-level commands, in help's order; a route stands in until
+	 * the words name it.
 	 */
-	readonly commands: readonly (CommandParser<C> | LazyGroup<C>)[];
+	readonly commands: readonly Member<C>[];
 	/** The leaf that opens the builder. */
 	readonly builder?: string;
 	/**
@@ -327,10 +314,6 @@ export type Program<C extends Context> = FluentParser<
 	Record<string | symbol, unknown>
 >;
 
-const isLazy = <C extends Context>(
-	member: CommandParser<C> | LazyGroup<C>,
-): member is LazyGroup<C> => 'manifest' in member;
-
 // The first pass hands the context what it parsed, or a partial value
 // when it stopped short; only `--config` is read from it.
 const configPath = (parsed: unknown): string | undefined => {
@@ -381,12 +364,19 @@ const unquoted = (argv: readonly string[], count: number): string[] => {
 /** A program: its tree, its run and what routing reads of an argv. */
 export interface DefinedProgram<C extends Context, T> {
 	/**
-	 * The tree and the builder's leaf under the globals, each lazy group
-	 * `loaded` names in place of its placeholder.
+	 * The tree and the builder's leaf under the globals, each route a
+	 * stand-in.
 	 */
-	readonly build: (
-		loaded?: ReadonlyMap<LazyGroup<C>, CommandParser<C>>,
-	) => Program<C>;
+	readonly build: () => Program<C>;
+	/**
+	 * The tree a run of `argv` parses: each route its words name
+	 * loaded, and under `i GROUP…`, or globals alone on a terminal that
+	 * open the builder, every command under the group it opens at.
+	 */
+	readonly tree: (
+		argv: readonly string[],
+		onTerminal?: boolean,
+	) => Promise<Program<C>>;
 	/**
 	 * The one entry for the flag path, the builder and the tests: parses
 	 * `argv`, then prints, runs or describes what the leaf planned.
@@ -395,17 +385,7 @@ export interface DefinedProgram<C extends Context, T> {
 		argv: readonly string[],
 		opts?: RunProgramOptions<C, T>,
 	) => Promise<number>;
-	/**
-	 * Whether the run needs `group` loaded: the arguments or a completion
-	 * name it, or the builder opens, on its leaf or on globals alone on a
-	 * terminal, with no dry run and no program `screen`.
-	 */
-	readonly needs: (
-		argv: readonly string[],
-		group: string,
-		onTerminal?: boolean,
-	) => boolean;
-	/** The argv as the placeholders read it, before any group loads. */
+	/** The argv as the stand-ins read it, before any route loads. */
 	readonly reader: ArgvReader;
 	/** The groups' names, as the builder's leaf completes them. */
 	readonly groupNames: readonly string[];
@@ -421,9 +401,9 @@ interface Loaded<C extends Context> {
 interface Compiled<C extends Context, T> {
 	readonly spec: ProgramSpec<C, T>;
 	readonly config: Config<T>;
-	/** The top-level commands, each lazy group a placeholder. */
+	/** The top-level commands, each route a stand-in. */
 	readonly commands: readonly CommandParser<C>[];
-	/** The tree for `argv`, each lazy group it needs loaded. */
+	/** The tree for `argv`, each route it needs loaded. */
 	readonly load: (
 		argv: readonly string[],
 		onTerminal: boolean,
@@ -754,7 +734,9 @@ function runningOf<C extends Context>({
 		builder: async (path = []) =>
 			build(await tree([builderLeaf, ...path]), path),
 		builds: async path => {
-			const { found } = await atPath(path);
+			// Under the builder's leaf every route under the path loads.
+			const { commands } = await tree([builderLeaf, ...path]);
+			const found = commandAt(commands, path);
 			return found !== undefined && isBuilt(found);
 		},
 		asks: async path => {
@@ -1227,31 +1209,13 @@ function defineProgram<C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 ): DefinedProgram<C, T> {
 	const builderLeaf = spec.builder ?? BUILDER;
-	const { lazyGroup } = builders<C>();
+	assertRoutes(spec.commands);
 
-	// Stands in for a lazy group in help and completion; routing loads
-	// the real one before any argv that opens on it is parsed.
-	const placeholders = new Map(
-		spec.commands.filter(isLazy).map(group => [
-			group,
-			lazyGroup(group.manifest, () => {
-				throw new Failure(
-					`the ${group.manifest.name} group was not loaded for this invocation`,
-				);
-			}),
-		]),
+	// Stands in for each route in help and completion; routing loads
+	// what an argv's words name before it is parsed.
+	const commands = spec.commands.map(member =>
+		isRoute(member) ? standIn(member) : member,
 	);
-
-	const resolveAll = (
-		loaded: ReadonlyMap<LazyGroup<C>, CommandParser<C>>,
-	): CommandParser<C>[] =>
-		spec.commands.map(member =>
-			isLazy(member)
-				? (loaded.get(member) ?? placeholders.get(member)!)
-				: member,
-		);
-
-	const commands = resolveAll(new Map());
 
 	const groupNames = commands.filter(isGroup).map(nameOf);
 
@@ -1277,51 +1241,59 @@ function defineProgram<C extends Context, T>(
 					),
 				];
 
-	const build = (
-		loaded: ReadonlyMap<LazyGroup<C>, CommandParser<C>> = new Map(),
-	): Program<C> => {
-		const [first, ...rest] = resolveAll(loaded);
+	const over = (members: readonly CommandParser<C>[]): Program<C> => {
+		const [first, ...rest] = members;
 		if (first === undefined)
 			throw new Error(`${spec.name} declares no command`);
 		return withGlobals<C>(or(first, ...rest, ...builder), spec.globals);
 	};
 
+	const build = () => over(commands);
+
 	const reader = argvReader(valuedOptions(build().usage), spec.globals);
 
-	const needs = (
+	/** What `argv`'s words ask of the commands they name, and the words. */
+	const routing = (
 		argv: readonly string[],
-		group: string,
-		onTerminal = false,
-	): boolean => {
-		const [head, second] = reader.words(argv);
-		if (head === COMPLETION)
-			return needs(argv.slice(argv.indexOf(COMPLETION) + 2), group);
-		if (head === undefined)
-			return (
-				spec.screen === undefined
-				&& opensBuilder(reader, argv, onTerminal)
-			);
-		return (
-			head === group
-			|| head === builderLeaf
-			|| (head === HELP && second === group)
-		);
+		onTerminal: boolean,
+	): {
+		readonly purpose: Purpose;
+		readonly words: readonly string[];
+	} => {
+		if (asksCompletion(argv)) {
+			const words = reader.landed(argv.slice(2));
+			return {
+				purpose: 'complete',
+				words: words[0] === HELP ? words.slice(1) : words,
+			};
+		}
+		const words = reader.landed(argv);
+		const [head] = words;
+		if (head === HELP)
+			return { purpose: 'help', words: words.slice(1) };
+		if (reader.wantsHelp(argv)) return { purpose: 'help', words };
+		if (head === builderLeaf)
+			return { purpose: 'build', words: words.slice(1) };
+		if (
+			head === undefined
+			&& spec.screen === undefined
+			&& opensBuilder(reader, argv, onTerminal)
+		)
+			return { purpose: 'build', words };
+		return { purpose: 'run', words };
 	};
 
 	const load = async (argv: readonly string[], onTerminal: boolean) => {
-		const wanted = spec.commands
-			.filter(isLazy)
-			.filter(group => needs(argv, group.manifest.name, onTerminal));
-		const loaded = new Map(
-			await Promise.all(
-				wanted.map(async group => {
-					log.debug('loading {group}', { group: group.manifest.name });
-					return [group, await group.load(reader.words(argv))] as const;
-				}),
-			),
-		);
-		return { program: build(loaded), commands: resolveAll(loaded) };
+		const { purpose, words } = routing(argv, onTerminal);
+		const loaded = await routed(spec.commands, words, {
+			purpose,
+			above: [],
+		});
+		return { program: over(loaded), commands: loaded };
 	};
+
+	const tree = async (argv: readonly string[], onTerminal = false) =>
+		(await load(argv, onTerminal)).program;
 
 	const run = (
 		argv: readonly string[],
@@ -1329,7 +1301,7 @@ function defineProgram<C extends Context, T>(
 	): Promise<number> =>
 		runWith({ spec, config, commands, load, builderLeaf }, argv, opts);
 
-	return { build, run, needs, reader, groupNames };
+	return { build, tree, run, reader, groupNames };
 }
 
 /** No views of a program's own: cli-core's alone. */

@@ -16,6 +16,7 @@ import type {
 	Action,
 	Awaitable,
 	Command,
+	CommandParser,
 	Context,
 	Operand,
 	OperandGroupSpec,
@@ -224,7 +225,9 @@ function plannedOver<C extends Context, V, D extends C>(
  * its verbs, which plans over the context its `over` gives.
  */
 export function operandsOf<C extends Context, V, D extends C>(
-	spec: OperandGroupSpec<C, V, D>,
+	spec: OperandGroupSpec<C, V, D> & {
+		readonly commands: readonly CommandParser<D>[];
+	},
 ): Parser<Mode, Command<C>, unknown> {
 	const { name, operand, commands } = spec;
 	const [first, ...rest] = commands;
