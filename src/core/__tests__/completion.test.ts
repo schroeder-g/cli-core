@@ -166,25 +166,28 @@ describe('a completion request', () => {
 			completion: { warm: [place] },
 			commands: [
 				{
-					manifest: {
-						name: 'lazy',
-						description: 'Loaded on demand.',
-						leaves: { pick: 'Pick one.' },
-					},
-					load: () => {
-						happened.push('load');
-						return group({
-							name: 'lazy',
-							description: 'Loaded on demand.',
-							commands: [
-								pickLeaf(placing),
-								leaf({
-									name: 'other',
-									description: 'Other.',
-									plan: nothing,
-								}),
-							],
-						});
+					name: 'lazy',
+					description: 'Loaded on demand.',
+					group: {
+						whole: () => {
+							happened.push('load');
+							return group({
+								name: 'lazy',
+								description: 'Loaded on demand.',
+								commands: [
+									pickLeaf(placing),
+									leaf({
+										name: 'other',
+										description: 'Other.',
+										plan: nothing,
+									}),
+								],
+							});
+						},
+						members: [
+							{ name: 'pick', description: 'Pick one.' },
+							{ name: 'other', description: 'Other.' },
+						],
 					},
 				},
 				leaf({ name: 'other', description: 'Other.', plan: nothing }),

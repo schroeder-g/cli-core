@@ -146,12 +146,15 @@ const greeter = program({
 			},
 		}),
 		{
-			manifest: {
-				name: 'later',
-				description: 'Loaded when asked.',
-				leaves: { up: 'Up.', down: 'Down.' },
+			name: 'later',
+			description: 'Loaded when asked.',
+			group: {
+				whole: () => later,
+				members: [
+					{ name: 'up', description: 'Up.' },
+					{ name: 'down', description: 'Down.' },
+				],
 			},
-			load: () => later,
 		},
 	],
 	session: run => ({

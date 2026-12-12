@@ -10,6 +10,7 @@ import type {
 } from '@optique/core/parser';
 import { command } from '@optique/core/primitives';
 import type { NonEmptyString } from '@optique/core/nonempty';
+import { string } from '@optique/core/valueparser';
 
 import { copyOf } from '../args/copy.ts';
 import { doc, nameOf, prose } from './command.ts';
@@ -19,14 +20,16 @@ import type {
 	CommandBuilders,
 	CommandParser,
 	Context,
-	GroupManifest,
 	GroupSpec,
 	LeafSpec,
+	Member,
 	OperandGroupSpec,
+	OperandManifest,
 	Planner,
+	Route,
 	Screen,
 } from './command.ts';
-import { Refusal } from './errors.ts';
+import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import {
 	COMMANDS_SECTION,
@@ -49,6 +52,22 @@ interface Built {
 	readonly commands: readonly CommandParser<never>[];
 	readonly screen?: Screen<never>;
 	readonly operand?: NonEmptyString;
+	/** Its commands as declared, each route in place of its stand-in. */
+	readonly declared: readonly Member<never>[];
+	/** The same group over other commands, a route's loaded say. */
+	readonly remake: (
+		commands: readonly CommandParser<never>[],
+	) => CommandParser<never>;
+	readonly footer?: string | readonly string[];
+	readonly operandDescription?: string;
+}
+
+/** What a group was declared with, as routing and its manifest read it. */
+export interface Declared {
+	readonly members: readonly Member<never>[];
+	readonly remake: Built['remake'];
+	readonly footer?: string | readonly string[];
+	readonly operand?: OperandManifest;
 }
 
 /** Where words land among a program's commands. */
@@ -104,6 +123,50 @@ const namesOf = (parser: CommandParser<never>) => {
 	return term?.type === 'command'
 		? [term.name, ...(term.aliases ?? [])]
 		: [];
+};
+
+/** Whether `member` is a route, not a built command. */
+export const isRoute = <C extends Context>(
+	member: Member<C>,
+): member is Route<C> => !('parse' in member);
+
+/** Whether `word` names `member`, by its name or an alias. */
+export const names = (member: Member<never>, word: string): boolean =>
+	isRoute(member)
+		? member.name === word || (member.aliases ?? []).includes(word)
+		: namesOf(member).includes(word);
+
+/** Throws unless `route` loads something: a command, or its group. */
+export const assertLoads = (
+	route: Route<never>,
+	above: readonly string[] = [],
+): void => {
+	if (route.load === undefined && route.group === undefined)
+		throw new Error(
+			`${[...above, route.name].join(' ')} has nothing to load`,
+		);
+};
+
+/**
+ * What the group `parser` was declared with; none for a leaf, or a
+ * parser no group() built.
+ */
+export const declaredOf = (parser: object): Declared | undefined => {
+	const built = GROUPS.get(parser);
+	return built === undefined
+		? undefined
+		: {
+				members: built.declared,
+				remake: built.remake,
+				footer: built.footer,
+				operand:
+					built.operand === undefined
+						? undefined
+						: {
+								metavar: built.operand,
+								description: built.operandDescription,
+							},
+			};
 };
 
 /** Whether `parser` is a group, which the builder can open at. */
@@ -314,34 +377,100 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	};
 
 	const group = (spec: GroupSpec<C>): CommandParser<C> => {
-		const [first, ...rest] = spec.commands;
+		const commands = standingIn(spec.name, spec.commands);
+		const [first, ...rest] = commands;
 		if (first === undefined)
 			throw new Error(`${spec.name} holds no command`);
 		return named(spec, section(COMMANDS_SECTION, or(first, ...rest)), {
-			commands: spec.commands,
+			commands,
 			screen: spec.screen,
+			declared: spec.commands,
+			remake: built =>
+				group({
+					...spec,
+					commands: built as readonly CommandParser<C>[],
+				}),
+			footer: spec.footer,
 		});
 	};
 
 	const operandGroup = <V, D extends C>(
 		spec: OperandGroupSpec<C, V, D>,
-	): CommandParser<C> =>
-		named(spec, operandsOf(spec), {
-			commands: spec.commands,
+	): CommandParser<C> => {
+		const commands = standingIn(spec.name, spec.commands);
+		return named(spec, operandsOf({ ...spec, commands }), {
+			commands,
 			operand: spec.operand.metavar,
+			declared: spec.commands,
+			remake: built =>
+				operandGroup({
+					...spec,
+					commands: built as readonly CommandParser<D>[],
+				}),
+			footer: spec.footer,
+			operandDescription: spec.operand.description,
 		});
+	};
 
-	const lazyGroup = (
-		manifest: GroupManifest,
-		plan: Planner<unknown, C>,
-	): CommandParser<C> =>
-		group({
-			name: manifest.name,
-			description: manifest.description,
-			commands: Object.entries(manifest.leaves).map(
-				([name, description]) => leaf({ name, description, plan }),
-			),
-		});
+	return { leaf, group, operandGroup, notBuilt };
+}
 
-	return { leaf, group, operandGroup, lazyGroup, notBuilt };
+/** `members`, each route in place as its stand-in. */
+function standingIn<C extends Context>(
+	name: string,
+	members: readonly Member<C>[],
+): CommandParser<C>[] {
+	return members.map(member => {
+		if (!isRoute(member)) return member;
+		assertLoads(member as Route<never>, [name]);
+		return standIn(member);
+	});
+}
+
+/** Plans a stand-in that ran, which routing never lets happen. */
+const unloaded = (name: string) => () => {
+	throw new Failure(`${name} was not loaded for this run`);
+};
+
+/**
+ * The command `route` stands for, as help and completion show it: a
+ * leaf that takes nothing, or a group of `commands`, its members'
+ * stand-ins by default, its operand read as any word.
+ */
+export function standIn<C extends Context>(
+	route: Route<C>,
+	commands?: readonly CommandParser<C>[],
+): CommandParser<C> {
+	const { group, operandGroup } = builders<C>();
+	const { name, description, aliases = [] } = route;
+	if (route.group === undefined) {
+		const [alias, ...more] = aliases;
+		return command(
+			name,
+			map(section(FLAGS_SECTION, NO_ARGS), (): Command<C> => ({
+				plan: unloaded(name),
+			})),
+			{
+				description: doc(description),
+				footer: NO_FOOTER,
+				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
+			},
+		);
+	}
+	const { operand, footer, members } = route.group;
+	const held = commands ?? members.map(member => standIn(member));
+	return operand === undefined
+		? group({ name, description, footer, aliases, commands: held })
+		: operandGroup({
+				name,
+				description,
+				footer,
+				aliases,
+				commands: held,
+				operand: {
+					...operand,
+					value: string({ metavar: operand.metavar }),
+				},
+				over: ctx => ctx,
+			});
 }

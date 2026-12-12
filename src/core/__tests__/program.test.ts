@@ -16,7 +16,7 @@ import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
 import { commands } from '../program.ts';
 import type { Session } from '../program.ts';
-import { config, fixture, LAZY, run } from './fixture.ts';
+import { config, fixture, LOADS, run } from './fixture.ts';
 
 const SECRET_VALUE = 'hunter2';
 
@@ -326,13 +326,13 @@ describe('the program run', () => {
 		expect(stdout).not.toMatch(/^--dry-run\b/m);
 	});
 
-	test('loads a lazy group only for an argv that opens on it', async () => {
+	test('loads a routed group for a run through it, and shows its manifest for help on it', async () => {
 		const loads = (text: string) =>
 			text.split('loading infra').length - 1;
 
 		expect(loads((await run(['-vv', 'dev', '--help'])).stderr)).toBe(0);
 		const help = await run(['-vv', 'infra', '--help']);
-		expect(loads(help.stderr)).toBe(1);
+		expect(loads(help.stderr)).toBe(0);
 		expect(help.stdout).toMatch(groupLine('up'));
 		expect(help.stdout).not.toContain('--env');
 		expect(
@@ -346,91 +346,41 @@ describe('the program run', () => {
 		).toBe(1);
 	});
 
-	test("a lazy group loads for the run's command words, which it may read to load less", async () => {
-		const asked: (readonly string[])[] = [];
-		const { leaf: own, group, program } = commands(config).over();
-
-		const nothing = () => ({ steps: [] });
-
-		const recorded = program({
-			name: 'rc',
-			commands: [
-				{
-					manifest: LAZY,
-					load: words => {
-						asked.push(words);
-						return group({
-							name: LAZY.name,
-							description: LAZY.description,
-							commands: [
-								own({
-									name: 'up',
-									description: LAZY.leaves.up,
-									plan: nothing,
-								}),
-								own({
-									name: 'down',
-									description: LAZY.leaves.down,
-									plan: nothing,
-								}),
-							],
-						});
-					},
-				},
-				own({ name: 'other', description: 'Other.', plan: nothing }),
-			],
-			session: () => ({ context: base => base }),
-		});
-		for (const argv of [
-			['-q', 'infra', 'up'],
-			['help', 'infra'],
-			['completion', 'zsh', 'infra', 'u'],
-			['--dry-run', '--config', 'fx.toml', 'infra', 'down'],
-		])
-			await runCaptured(recorded.run, argv, { load: hermetic(config) });
-		expect(asked).toEqual([
-			['infra', 'up'],
-			['help', 'infra'],
-			['completion', 'zsh', 'infra', 'u'],
-			['infra', 'down'],
-		]);
-	});
-
-	test("reads a help flag as the value of a lazy group's option once the group loads, and loads the config", async () => {
+	test("reads a help flag as the value of a routed leaf's option once it loads, and loads the config", async () => {
 		const { leaf: own, group, program } = commands(config).over();
 		const titled = program({
 			name: 'tt',
 			commands: [
 				{
-					manifest: {
-						name: 'notes',
-						description: 'Notes.',
-						leaves: { add: 'Add a note.' },
+					name: 'notes',
+					description: 'Notes.',
+					group: {
+						members: [{ name: 'add', description: 'Add a note.' }],
+						whole: () =>
+							group({
+								name: 'notes',
+								description: 'Notes.',
+								commands: [
+									own({
+										name: 'add',
+										description: 'Add a note.',
+										args: object({
+											title: option(
+												'--title',
+												string({ metavar: 'TITLE' }),
+											),
+										}),
+										plan: ({ title }) => ({
+											readOnly: true,
+											run: ctx => {
+												ctx.out(`added ${title}`);
+												return 0;
+											},
+										}),
+									}),
+								],
+							}),
 					},
-					load: () =>
-						group({
-							name: 'notes',
-							description: 'Notes.',
-							commands: [
-								own({
-									name: 'add',
-									description: 'Add a note.',
-									args: object({
-										title: option(
-											'--title',
-											string({ metavar: 'TITLE' }),
-										),
-									}),
-									plan: ({ title }) => ({
-										readOnly: true,
-										run: ctx => {
-											ctx.out(`added ${title}`);
-											return 0;
-										},
-									}),
-								}),
-							],
-						}),
 				},
 			],
 			session: () => ({ context: base => base }),
@@ -499,8 +449,12 @@ describe('the program run', () => {
 		clearTimeout(ending);
 		expect(code).toBe(2);
 		expect(stderr.text()).toStartWith('Fixes things.\nUsage: fx ');
-		expect(fixture.needs([], 'infra', true)).toBe(true);
-		expect(fixture.needs(['--dry-run'], 'infra', true)).toBe(false);
+		LOADS.length = 0;
+		await fixture.tree([], true);
+		expect(LOADS).toEqual(['infra']);
+		LOADS.length = 0;
+		await fixture.tree(['--dry-run'], true);
+		expect(LOADS).toEqual([]);
 	});
 
 	test('opens no screen and no builder unless stdin, stdout and stderr are all terminals', async () => {

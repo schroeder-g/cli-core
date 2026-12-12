@@ -15,5 +15,10 @@
 		"capitalizeDescriptions": false,
 		"addDefaultToDescription": false
 	},
-	"ignorePatterns": ["**/*.md", "dist/**", ".changeset/**"]
+	"ignorePatterns": [
+		"**/*.md",
+		"dist/**",
+		".changeset/**",
+		"**/routes.gen.ts"
+	]
 }

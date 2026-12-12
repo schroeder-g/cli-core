@@ -5,7 +5,7 @@ import { membersOf } from '../builders.ts';
 import { commands } from '../program.ts';
 import { config } from './fixture.ts';
 
-const { leaf, group, lazyGroup, program } = commands(config).over();
+const { leaf, group, program } = commands(config).over();
 
 const only = leaf({
 	name: 'only',
@@ -61,11 +61,12 @@ describe('a group of one command', () => {
 		expect(refused.stderr).toContain('Usage: gr lone');
 	});
 
-	test('stands in for a lazy group whose manifest names one leaf', () => {
-		const stand = lazyGroup(
-			{ name: 'lazy', description: 'Lazy.', leaves: { up: 'Up.' } },
-			() => ({ steps: [] }),
-		);
+	test('holds one route, which stands in until it is named', () => {
+		const stand = group({
+			name: 'lazy',
+			description: 'Lazy.',
+			commands: [{ name: 'up', description: 'Up.', load: () => only }],
+		});
 		expect(membersOf(stand)).toHaveLength(1);
 	});
 });
@@ -76,12 +77,17 @@ describe('a group of no command', () => {
 			group({ name: 'empty', description: 'Empty.', commands: [] }),
 		).toThrow('empty holds no command');
 		expect(() =>
-			lazyGroup(
-				{ name: 'void', description: 'Void.', leaves: {} },
-				() => ({
-					steps: [],
-				}),
-			),
+			program({
+				name: 'gr',
+				commands: [
+					{
+						name: 'void',
+						description: 'Void.',
+						group: { whole: () => lone, members: [] },
+					},
+				],
+				session: () => ({ context: base => base }),
+			}),
 		).toThrow('void holds no command');
 	});
 });
