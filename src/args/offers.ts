@@ -4,7 +4,7 @@ import type { Suggestion } from '@optique/core/parser';
 import type { ValueParser } from '@optique/core/valueparser';
 
 import type { Awaitable } from '../core/command.ts';
-import { suggesting } from '../core/surroundings.ts';
+import { askedFlags, suggesting } from '../core/surroundings.ts';
 import type { Surroundings } from '../core/surroundings.ts';
 import { visibleText } from '../core/text.ts';
 import {
@@ -79,6 +79,7 @@ export function offering(
 	source: OfferSource,
 ): (prefix: string) => AsyncIterable<Suggestion> {
 	return async function* (prefix) {
+		if (askedFlags()) return;
 		const { around, end } = suggesting();
 		try {
 			yield* await answeredWithin(

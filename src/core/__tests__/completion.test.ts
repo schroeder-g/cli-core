@@ -3,11 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { or } from '@optique/core/constructs';
+import { object, or } from '@optique/core/constructs';
 import { fluent } from '@optique/core/modifiers';
 import type { Parser, ParserContext } from '@optique/core/parser';
+import { argument } from '@optique/core/primitives';
 
 import { copyOf } from '../../args/copy.ts';
+import { choiceWord } from '../../args/offers.ts';
 import type { OfferRequest, OfferSource } from '../../args/offers.ts';
 import { candidates } from '../../testing/index.ts';
 import { builders } from '../builders.ts';
@@ -84,15 +86,41 @@ describe('a completion request', () => {
 	test('gives every suggester one deadline, its start plus the budget', async () => {
 		const { asked, source } = recording();
 		const startedAt = Date.now() - 20;
-		await completing(
-			picking(source, { completion: { budget: BUDGET } }),
-			['pick', ''],
-			{ startedAt },
-		);
+		const { program } = commands(config).over();
+		const pair = program({
+			name: 'nt',
+			completion: { budget: BUDGET },
+			commands: [
+				leaf({
+					name: 'pair',
+					description: 'Pair two.',
+					args: object({
+						first: argument(choiceWord(source)),
+						second: argument(choiceWord(source)),
+					}),
+					plan: nothing,
+				}),
+				leaf({ name: 'other', description: 'Other.', plan: nothing }),
+			],
+			session: () => ({ context: base => base }),
+		});
+		await completing(pair, ['pair', ''], { startedAt });
 		expect(asked.length).toBe(2);
 		for (const around of asked)
 			expect(around.deadline).toBe(startedAt + BUDGET);
 		expect(asked[0]?.signal).toBe(asked[1]?.signal);
+	});
+
+	test('asks a source once, though its empty slot is then completed with the flags', async () => {
+		for (const word of ['', '-']) {
+			const { asked, source } = recording();
+			const { stdout } = await completing(picking(source), [
+				'pick',
+				word,
+			]);
+			expect(asked.map(({ prefix }) => prefix)).toEqual([word]);
+			expect(names(stdout)).toContain('--dry-run');
+		}
 	});
 
 	test('counts its budget from the start it is given, 130 ms by default', async () => {

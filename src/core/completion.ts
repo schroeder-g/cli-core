@@ -8,7 +8,7 @@ import type {
 } from '@optique/core/parser';
 
 import { overriding } from '../args/copy.ts';
-import { requestDeadline } from './surroundings.ts';
+import { askingFlags, requestDeadline } from './surroundings.ts';
 
 const LONG = '--';
 
@@ -102,7 +102,9 @@ export function offeringFlags<M extends Mode, T, S>(
 					yield* suggestions;
 					if (!wantsFlags(context, prefix, suggestions)) return;
 					yield* unseen(
-						[...(inner.suggest(context, LONG) as Iterable<Suggestion>)],
+						askingFlags(() => [
+							...(inner.suggest(context, LONG) as Iterable<Suggestion>),
+						]),
 						suggestions,
 					);
 				}
@@ -116,8 +118,8 @@ export function offeringFlags<M extends Mode, T, S>(
 					yield* suggestions;
 					if (!wantsFlags(context, prefix, suggestions)) return;
 					yield* unseen(
-						await Array.fromAsync(
-							bounded(inner.suggest(context, LONG)),
+						await askingFlags(() =>
+							Array.fromAsync(bounded(inner.suggest(context, LONG))),
 						),
 						suggestions,
 					);
