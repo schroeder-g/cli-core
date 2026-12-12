@@ -32,6 +32,15 @@ export interface Context extends Streams {
 	 * the program declares `--yes`.
 	 */
 	readonly yes: boolean;
+	/** Writes one line to stdout, the stream the run was given. */
+	readonly out: (line: string) => void;
+	/** Writes one line to stderr, the stream the run was given. */
+	readonly err: (line: string) => void;
+	/**
+	 * Whether each stream takes colour: a terminal, and `NO_COLOR` unset
+	 * or empty.
+	 */
+	readonly colour: { readonly out: boolean; readonly err: boolean };
 	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**

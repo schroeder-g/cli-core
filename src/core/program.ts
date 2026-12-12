@@ -83,10 +83,10 @@ import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
 import { lineReader } from './prompt.ts';
-import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
 import { interactive } from './terminal.ts';
 import { visibleText } from './text.ts';
+import { writersOver } from './writers.ts';
 import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
@@ -700,11 +700,11 @@ async function runWith<C extends Context, T>(
 		compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
-	const writeOut = lineWriter(stdout);
-	const writeErr = lineWriter(stderr);
 	const prompts = lineReader(stdin, stderr);
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
+	const writers = writersOver({ stdout, stderr }, env);
+	const { out: writeOut, err: writeErr } = writers;
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
@@ -738,10 +738,7 @@ async function runWith<C extends Context, T>(
 		...sharedOptions(spec),
 		args: argv,
 		// Optique reads NO_COLOR only for the process's own stdout.
-		colors:
-			opts.stdout === undefined
-				? undefined
-				: stdout.isTTY === true && !env.NO_COLOR,
+		colors: opts.stdout === undefined ? undefined : writers.colour.out,
 		stdout: writeOut,
 		stderr: writeErr,
 		contexts: reader.wantsHelp(argv)
@@ -762,6 +759,7 @@ async function runWith<C extends Context, T>(
 			stdin,
 			stdout,
 			stderr,
+			...writers,
 			prompt: question => prompts.prompt(question),
 			...past.context(),
 		});
