@@ -66,6 +66,19 @@ describe('runCaptured', () => {
 		});
 		expect(on.stdout).toBe('true true true\n');
 	});
+
+	test('takes the streams piped names off the terminal under tty', async () => {
+		const piped = await runCaptured(
+			fixture.run,
+			['terminals'],
+			options,
+			{
+				tty: true,
+				piped: ['stdin', 'stderr'],
+			},
+		);
+		expect(piped.stdout).toBe('false true false\n');
+	});
 });
 
 describe('startCaptured', () => {
