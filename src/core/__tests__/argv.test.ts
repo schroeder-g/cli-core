@@ -15,7 +15,7 @@ const ENTER = '\r';
 
 const DOWN = '\u001b[B';
 
-const { words, optionTokens, bare, plainWords, wantsHelp } =
+const { words, landed, optionTokens, bare, plainWords, wantsHelp } =
 	fixture.reader;
 
 /** A loader that records each path it is asked for and reads none. */
@@ -39,6 +39,37 @@ describe('words', () => {
 		expect(words(argv)).toEqual(['dev', 'start']);
 		expect(plainWords(argv)).toEqual([]);
 		expect(plainWords(['-q', 'dev'])).toEqual(['dev']);
+	});
+});
+
+describe('landed', () => {
+	test('the command words, each -- kept with the word it quotes', () => {
+		const argv = [
+			'-q',
+			'spec',
+			'--',
+			'--weird',
+			'dev',
+			'-s',
+			'nowhere',
+			'start',
+			'--fresh',
+		];
+		expect(landed(argv)).toEqual([
+			'spec',
+			'--',
+			'--weird',
+			'dev',
+			'start',
+		]);
+		expect(words(argv)).toEqual(['spec', 'dev', 'start']);
+		expect(landed(['spec', '--'])).toEqual(['spec', '--']);
+		expect(landed(['spec', '--', '-s', 'x'])).toEqual([
+			'spec',
+			'--',
+			'-s',
+			'x',
+		]);
 	});
 });
 

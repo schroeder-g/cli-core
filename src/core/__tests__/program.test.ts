@@ -245,6 +245,18 @@ describe('the program run', () => {
 		}
 	});
 
+	test('help for a command that does not exist prints the usage of the command it reached, then the error', async () => {
+		const usageOf = (text: string) => text.split('\n\n')[0];
+
+		const { code, stderr, stdout } = await run(['help', 'dev', 'frob']);
+		const help = await run(['help', 'dev']);
+		expect(code).toBe(2);
+		expect(stdout).toBe('');
+		expect(stderr).toBe(
+			`${usageOf(help.stdout)}\nError: Unexpected option or subcommand: \`frob\`.\n`,
+		);
+	});
+
 	test('a bare group prints its own help, and globals alone the root usage', async () => {
 		for (const argv of [['dev'], ['-q', 'dev']]) {
 			const { code, stdout, stderr } = await run(argv);

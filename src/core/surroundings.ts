@@ -69,6 +69,8 @@ interface RunSurroundings extends Omit<Frame, 'request'> {
 
 const frames = new AsyncLocalStorage<Frame>();
 
+const flagsAlone = new AsyncLocalStorage<true>();
+
 /**
  * Whether `argv` asks a shell's completions, as Optique reads it: the
  * completion command first, a shell, then the words to complete.
@@ -167,6 +169,13 @@ export const suggesting = (): Bounded => {
 	const frame = frames.getStore() ?? outside();
 	return ownCall(frame, Date.now() + frame.budget);
 };
+
+/** `ask`, in which the sources `offering` reads offer nothing. */
+export const askingFlags = <T>(ask: () => T): T =>
+	flagsAlone.run(true, ask);
+
+/** Whether only flags are asked, as `askingFlags` asks them. */
+export const askedFlags = (): boolean => flagsAlone.getStore() === true;
 
 /** The completion request's deadline, while one is under way. */
 export const requestDeadline = (): number | undefined =>

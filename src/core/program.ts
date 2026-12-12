@@ -30,6 +30,7 @@ import { form, place } from '../builder/fields.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './completion.ts';
+import { pageAcross, unplaced } from './operand-help.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -62,9 +63,11 @@ import {
 	isBuilt,
 	isGroup,
 	isTolerant,
+	landing,
 	membersOf,
 	screenAt,
 } from './builders.ts';
+import type { Landing } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
 	Awaitable,
@@ -327,11 +330,44 @@ const configPath = (parsed: unknown): string | undefined => {
 	return typeof path === 'string' ? path : undefined;
 };
 
-const namesGroup = (
-	{ path: opened, levels }: Place,
+/**
+ * Whether `path`'s words name a group and nothing more: as its help
+ * page `placed` them, or past an operand group, which no page places,
+ * as they land.
+ */
+const namesGroup = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	placed: Place | undefined,
 	path: readonly string[],
-): boolean =>
-	path.length > 0 && opened.length === path.length && levels.length > 0;
+): boolean => {
+	if (path.length === 0) return false;
+	if (placed !== undefined)
+		return (
+			placed.path.length === path.length && placed.levels.length > 0
+		);
+	const { command, read } = landing(commands, path);
+	return (
+		read === path.length
+		&& command !== undefined
+		&& membersOf(command) !== undefined
+	);
+};
+
+/**
+ * `argv` less its first `count` `--`, each with the word it quotes as
+ * an operand, so a help flag past them still asks for help.
+ */
+const unquoted = (argv: readonly string[], count: number): string[] => {
+	const kept: string[] = [];
+	let left = count;
+	for (let i = 0; i < argv.length; i++) {
+		if (left > 0 && argv[i] === '--') {
+			left--;
+			i++;
+		} else kept.push(argv[i] ?? '');
+	}
+	return kept;
+};
 
 /** A program: its tree, its run and what routing reads of an argv. */
 export interface DefinedProgram<C extends Context, T> {
@@ -389,7 +425,8 @@ interface Compiled<C extends Context, T> {
 
 /**
  * The screen `argv` opens: that of the group its words name alone, at
- * any depth, with no dry run and no listing asked.
+ * any depth but past no operand group, with no dry run and no listing
+ * asked.
  */
 const screenOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -400,6 +437,7 @@ const screenOf = <C extends Context>(
 	path.length > 0
 	&& !read.optionTokens(argv).includes(DRY_RUN_OPTION)
 	&& !read.wantsHelp(argv)
+	&& landing(commands, path).operands.length === 0
 		? screenAt(commands, path)
 		: undefined;
 
@@ -489,6 +527,24 @@ const refused = <C extends Context, T>(
 	return code;
 };
 
+// What `help` names is judged without parsing it, so the usage above an
+// error is that of the command its words reach.
+const reached = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	read: ArgvReader,
+	argv: readonly string[],
+	placed: { readonly path: readonly string[] } | undefined,
+	landed: Landing<C>,
+) =>
+	read.words(argv)[0] === HELP
+		? landing(commands, read.landed(argv).slice(1)).path
+		: (placed?.path ?? landed.path);
+
+// Optique writes its own usage above an invalid help command whatever
+// aboveError says; the run writes the usage it reached instead.
+const isUsage = (line: string) =>
+	stripVTControlCharacters(line).startsWith('Usage:');
+
 /** Optique's parse error, as it wrote it, plain and unlabelled. */
 const parseError = (lines: readonly string[]) =>
 	stripVTControlCharacters(lines.join('\n'))
@@ -544,13 +600,22 @@ const sharedOptions = <C extends Context, T>(
 	},
 });
 
-/** The help page at `path` as `help` prints it, with no context. */
+/**
+ * The help page at `path` in `tree` as `help` prints it, with no
+ * context; one past an operand group keeps each operand after its
+ * group's name.
+ */
 async function helpPage<C extends Context>(
 	options: RunOptions,
-	program: Program<C>,
+	{ program, commands }: Loaded<C>,
 	path: readonly string[],
 	write: (line: string) => void,
 ) {
+	const landed = landing(commands, path);
+	if (landed.operands.length > 0) {
+		write(await pageAcross(options, program, landed));
+		return;
+	}
 	try {
 		await runAsync(program, {
 			...options,
@@ -569,17 +634,74 @@ async function helpPage<C extends Context>(
  */
 async function usageLine<C extends Context>(
 	options: RunOptions,
-	program: Program<C>,
+	tree: Loaded<C>,
 	path: readonly string[],
 	write: (line: string) => void,
 ) {
 	let page = '';
-	await helpPage(options, program, path, line => {
+	await helpPage(options, tree, path, line => {
 		page += line;
 	});
 	const lines = (page.split(PARAGRAPH_BREAK)[0] ?? '').split('\n');
 	const usage = lines.findIndex(line => line.includes(USAGE_LABEL));
 	write(lines.slice(Math.max(usage, 0)).join('\n'));
+}
+
+/**
+ * Help asked past an operand group: where its words land, and the
+ * words.
+ */
+interface HelpAcross<C extends Context> {
+	readonly at: Landing<C>;
+	readonly words: readonly string[];
+}
+
+/**
+ * The help `argv` asks past an operand group, a help flag after a `--`
+ * that quotes an operand asking it too; none for any other argv.
+ */
+function helpPastOperands<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	read: ArgvReader,
+	argv: readonly string[],
+): HelpAcross<C> | undefined {
+	const words = read.landed(argv);
+	const quotes = landing(commands, words).operands.filter(
+		({ quoted }) => quoted,
+	).length;
+	if (!read.wantsHelp(unquoted(argv, quotes))) return undefined;
+	const asked = words[0] === HELP ? words.slice(1) : words;
+	const at = landing(commands, asked);
+	return at.operands.length > 0 ? { at, words: asked } : undefined;
+}
+
+/**
+ * Help past an operand group, which reads no operand's value: its page
+ * is cli-core's, and a word it cannot place is refused as Optique's is.
+ */
+async function helpAcross<C extends Context>(
+	options: RunOptions,
+	tree: Loaded<C>,
+	{ at: { command, path, read }, words }: HelpAcross<C>,
+	write: {
+		readonly json: boolean;
+		readonly out: (line: string) => void;
+		readonly err: (line: string) => void;
+	},
+): Promise<number> {
+	const word = words[read];
+	if (
+		word === undefined
+		|| (command !== undefined && membersOf(command) === undefined)
+	) {
+		await helpPage(options, tree, path, write.out);
+		return 0;
+	}
+	const error = unplaced(options, word);
+	await usageLine(options, tree, path, write.err);
+	if (write.json) write.out(errorJson(parseError([error])));
+	write.err(error);
+	return REFUSED;
 }
 
 /** The program a screen opened by one run reaches. */
@@ -613,8 +735,10 @@ function runningOf<C extends Context>({
 		return { program, found: commandAt(commands, path) };
 	};
 
-	const page = async (path: readonly string[]) =>
-		closedBy((await tree([HELP, ...path])).program, closing);
+	const page = async (path: readonly string[]) => {
+		const loaded = await tree([HELP, ...path]);
+		return { ...loaded, program: closedBy(loaded.program, closing) };
+	};
 
 	return {
 		run: again,
@@ -849,11 +973,8 @@ async function runIn<C extends Context, T>(
 
 	// Globals alone off a terminal, or a group and nothing more: the
 	// help goes to stderr, exit 2.
-	const usage = async (
-		program: Program<C>,
-		path: readonly string[],
-	) => {
-		await helpPage(options, program, path, writeErr);
+	const usage = async (tree: Loaded<C>, path: readonly string[]) => {
+		await helpPage(options, tree, path, writeErr);
 		return REFUSED;
 	};
 
@@ -862,25 +983,25 @@ async function runIn<C extends Context, T>(
 	// put the root's full grammar there, so the error is held until the
 	// usage is out.
 	const misused = async (
-		program: Program<C>,
+		tree: Loaded<C>,
 		opened: readonly string[],
 		error: string,
 		detail?: readonly string[],
 	) => {
-		await usageLine(options, program, opened, writeErr);
+		await usageLine(options, tree, opened, writeErr);
 		if (json) writeOut(errorJson(error, detail));
 	};
 
 	// Help is judged by the tree the run parses, so a lazy group's own
 	// option takes a help flag as its value.
 	const parse = async (
-		program: Program<C>,
+		tree: Loaded<C>,
 		read: ArgvReader,
 		opened: readonly string[],
 	) => {
 		const held: string[] = [];
 		try {
-			return await runAsync(program, {
+			return await runAsync(tree.program, {
 				...options,
 				contexts: read.wantsHelp(argv)
 					? []
@@ -890,11 +1011,11 @@ async function runIn<C extends Context, T>(
 							...(session.contexts ?? []),
 						],
 				aboveError: 'none',
-				stderr: line => held.push(line),
+				stderr: line => isUsage(line) || held.push(line),
 			});
 		} catch (error) {
 			if (error instanceof Exit && error.code === REFUSED)
-				await misused(program, opened, parseError(held));
+				await misused(tree, opened, parseError(held));
 			throw error;
 		} finally {
 			for (const line of held) writeErr(line);
@@ -939,24 +1060,39 @@ async function runIn<C extends Context, T>(
 	try {
 		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
 		const program = closedBy(loaded.program, closingOf(spec));
+		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage), spec.globals);
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
-				return await usage(program, []);
+				return await usage(closed, []);
 			return spec.screen === undefined
 				? await reenter(loaded, read, [])
 				: await opening(spec.screen, read);
 		}
-		const placed = await place(program, read.words(argv));
-		tolerant = isTolerant(commandAt(loaded.commands, placed.path));
+		const helping = helpPastOperands(loaded.commands, read, argv);
+		if (helping !== undefined)
+			return await helpAcross(options, closed, helping, {
+				json,
+				out: writeOut,
+				err: writeErr,
+			});
+		const landed = landing(loaded.commands, read.landed(argv));
+		// Optique's page past an operand group would parse the operand.
+		const placed =
+			landed.operands.length > 0
+				? undefined
+				: await place(program, read.words(argv));
+		const opened = reached(loaded.commands, read, argv, placed, landed);
+		tolerant = isTolerant(commandAt(loaded.commands, opened));
 		const path = read.plainWords(argv);
 		const screen = onTerminal
 			? screenOf(loaded.commands, read, argv, path)
 			: undefined;
 		if (screen !== undefined) return await opening(screen, read);
-		if (namesGroup(placed, path)) return await usage(program, path);
-		const value = await parse(program, read, placed.path);
+		if (namesGroup(loaded.commands, placed, path))
+			return await usage(closed, path);
+		const value = await parse(closed, read, opened);
 		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
@@ -965,12 +1101,7 @@ async function runIn<C extends Context, T>(
 		return await performed(value, contextOf(value), writeOut).catch(
 			async (error: unknown) => {
 				if (!(error instanceof UsageError)) throw error;
-				await misused(
-					program,
-					placed.path,
-					error.message,
-					error.detail,
-				);
+				await misused(closed, opened, error.message, error.detail);
 				writeUsageError(error, writeErr);
 				return error.exitCode;
 			},
