@@ -225,11 +225,13 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		screen,
 		aliases = [],
 	}: GroupSpec<C>): CommandParser<C> => {
-		const [first, second, ...rest] = commands;
+		const [first, ...rest] = commands;
+		if (first === undefined)
+			throw new Error(`${name} holds no command`);
 		const [alias, ...more] = aliases;
 		const parsed = command(
 			name,
-			section(COMMANDS_SECTION, or(first, second, ...rest)),
+			section(COMMANDS_SECTION, or(first, ...rest)),
 			{
 				description: doc(description),
 				footer: footerMessage(footer),
@@ -246,18 +248,14 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	const lazyGroup = (
 		manifest: GroupManifest,
 		plan: Planner<unknown, C>,
-	): CommandParser<C> => {
-		const [first, second, ...rest] = Object.entries(
-			manifest.leaves,
-		).map(([name, description]) => leaf({ name, description, plan }));
-		if (first === undefined || second === undefined)
-			throw new Error(`${manifest.name} names fewer than two leaves`);
-		return group({
+	): CommandParser<C> =>
+		group({
 			name: manifest.name,
 			description: manifest.description,
-			commands: [first, second, ...rest],
+			commands: Object.entries(manifest.leaves).map(
+				([name, description]) => leaf({ name, description, plan }),
+			),
 		});
-	};
 
 	return { leaf, group, lazyGroup, notBuilt };
 }

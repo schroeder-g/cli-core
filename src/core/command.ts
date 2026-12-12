@@ -179,13 +179,6 @@ export interface LeafBuilder<C extends Context> {
 	(spec: BareLeafSpec<C>): Parser<'sync', Command<C>, unknown>;
 }
 
-/** Two commands or more, as a group holds them, in help's order. */
-export type GroupMembers<C extends Context> = readonly [
-	CommandParser<C>,
-	CommandParser<C>,
-	...CommandParser<C>[],
-];
-
 /**
  * The program a screen was opened in, as the screen reaches it: each
  * path is a command's words, from the root.
@@ -239,7 +232,8 @@ export interface GroupSpec<C extends Context> {
 	 * array keeps its lines as they are laid out.
 	 */
 	readonly footer?: string | readonly string[];
-	readonly commands: GroupMembers<C>;
+	/** One command or more, in help's order. */
+	readonly commands: readonly CommandParser<C>[];
 	readonly screen?: Screen<C>;
 	/**
 	 * Other words that name the group: each parses and runs as its name
