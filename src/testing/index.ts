@@ -10,3 +10,4 @@ export * from './refusals.ts';
 export * from './git.ts';
 export * from './listeners.ts';
 export * from './manifest.ts';
+export * from './surrounded.ts';

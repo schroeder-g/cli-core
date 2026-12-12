@@ -17,6 +17,15 @@ import type {
 
 import type { Awaitable } from '../core/command.ts';
 import { Refusal } from '../core/errors.ts';
+import {
+	currentRun,
+	parsing,
+	suggesting,
+} from '../core/surroundings.ts';
+import type { Surroundings } from '../core/surroundings.ts';
+import { answeredWithin, offerable } from './answered.ts';
+import { offering } from './offers.ts';
+import type { Offer } from './offers.ts';
 
 const DEFAULT_SEPARATOR = ',';
 
@@ -31,13 +40,8 @@ const LIST = { fallback: '', type: 'unit' } as const;
 
 const DURATION = /^(\d+)([smhd])$/;
 
-const MOST_OFFERED = 200;
-
-const LONGEST_OFFERED = 200;
-
-// One word a terminal draws, every character visible.
-const OFFERABLE =
-	/^[^\s\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]+$/u;
+// What keys a list's names read outside any run.
+const OUTSIDE_ANY_RUN = {};
 
 // ECMAScript's date-time string format, the one Date reads the same on
 // every engine; any other text Date may read as a year it guesses.
@@ -51,13 +55,20 @@ const UNIT_MS: Readonly<Record<string, number>> = {
 	d: 86_400_000,
 };
 
-/** The names a list completes against and judges, read when asked. */
-export type KnownNames = () => readonly string[];
+/**
+ * The names a list completes against and judges, read in the run's
+ * surroundings when first asked in the run.
+ */
+export type KnownNames = (around: Surroundings) => readonly string[];
 
-/** `KnownNames` answered later; `signal` aborts at the deadline. */
+/**
+ * `KnownNames` answered later, each name bare or an `Offer` with its
+ * description; `signal` aborts at the deadline.
+ */
 export type AsyncKnownNames = (
 	signal: AbortSignal,
-) => Awaitable<readonly string[]>;
+	around: Surroundings,
+) => Awaitable<readonly (string | Offer)[]>;
 
 /** What one name names, as a refusal spells it. */
 export interface Noun {
@@ -134,17 +145,23 @@ const verdict = (unknown: readonly string[], noun: Noun): string =>
 // Help reads `choices`, so a source that throws, as one reading a
 // project outside it does, must leave the list knowing nothing rather
 // than break help.
-const once = (known: KnownNames): KnownNames => {
-	let read: readonly string[] | undefined;
+const oncePerRun = (known: KnownNames): (() => readonly string[]) => {
+	const read = new WeakMap<object, readonly string[]>();
 	return () => {
-		if (read === undefined) {
+		const run = currentRun() ?? OUTSIDE_ANY_RUN;
+		let names = read.get(run);
+		if (names === undefined) {
+			const { around, end } = suggesting();
 			try {
-				read = known();
+				names = known(around);
 			} catch {
-				read = [];
+				names = [];
+			} finally {
+				end();
 			}
+			read.set(run, names);
 		}
-		return read;
+		return names;
 	};
 };
 
@@ -175,46 +192,56 @@ function namesIn(
 	return { success: true, value };
 }
 
+const offerOf = (name: string | Offer): Offer =>
+	typeof name === 'string' ? { word: name } : name;
+
 // The names typed before the last separator are carried and left out,
 // so `api,` completes to `api,web` and never `api,api`.
 function* completionsOf(
-	known: readonly string[],
+	known: readonly Offer[],
 	prefix: string,
 	separator: string,
-): Generator<Suggestion> {
+): Generator<Offer> {
 	const at = prefix.lastIndexOf(separator);
 	const head = prefix.slice(0, at + 1);
 	const taken = head.split(separator);
 	const partial = prefix.slice(at + 1);
-	for (const name of known)
-		if (name.startsWith(partial) && !taken.includes(name))
-			yield { kind: 'literal', text: `${head}${name}` };
+	for (const { word, ...rest } of known)
+		if (word.startsWith(partial) && !taken.includes(word))
+			yield { ...rest, word: `${head}${word}` };
 }
 
-const offerable = (name: string): boolean =>
-	OFFERABLE.test(name) && Array.from(name).length <= LONGEST_OFFERED;
+const suggestionsOf = (
+	known: readonly string[],
+	prefix: string,
+	separator: string,
+): Suggestion[] =>
+	completionsOf(known.map(offerOf), prefix, separator)
+		.map(({ word }): Suggestion => ({ kind: 'literal', text: word }))
+		.toArray();
 
-/** What `known` answers within `deadline`; none past it or on a throw. */
+/**
+ * What `known` answers by the earlier of `deadline` ms on and
+ * `around`'s deadline; none past it or on a throw.
+ */
 async function answered(
 	known: AsyncKnownNames,
 	deadline: number | undefined,
-): Promise<readonly string[]> {
+	around: Surroundings,
+): Promise<readonly Offer[]> {
 	const ended = new AbortController();
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const late = new Promise<readonly string[]>(resolve => {
-		if (deadline !== undefined)
-			timer = setTimeout(() => {
-				ended.abort();
-				resolve([]);
-			}, deadline);
-	});
+	const timer =
+		deadline === undefined
+			? undefined
+			: setTimeout(() => ended.abort(), deadline);
+	const signal = AbortSignal.any([ended.signal, around.signal]);
 	try {
-		return await Promise.race([
-			Promise.resolve().then(() => known(ended.signal)),
-			late,
-		]);
-	} catch {
-		return [];
+		const names = await answeredWithin(
+			{ ...around, signal },
+			() => known(signal, around),
+			[],
+		);
+		return names.map(offerOf);
 	} finally {
 		clearTimeout(timer);
 	}
@@ -241,7 +268,7 @@ export function nameList(
 	known: KnownNames,
 	options: NameListOptions = {},
 ): ValueParser<'sync', readonly string[]> {
-	const names = once(known);
+	const names = oncePerRun(known);
 	const parts = partsOf(options);
 	return {
 		mode: 'sync',
@@ -255,22 +282,25 @@ export function nameList(
 		},
 		parse: input => namesIn(input, names, parts),
 		format: value => value.join(parts.separator),
-		suggest: prefix => completionsOf(names(), prefix, parts.separator),
+		suggest: prefix => suggestionsOf(names(), prefix, parts.separator),
 	};
 }
 
 /**
- * `nameList` over names read once, asynchronously, within `deadline`; a
- * source that fails or misses it knows none. It offers at most 200
- * names, each one printable word of at most 200 code points.
+ * `nameList` over names read asynchronously, once per completion
+ * request and once per call in any other run, by the earlier of
+ * `deadline` and the request's; a source that fails or misses it knows
+ * none. Its names are offered as `offering` offers them.
  */
 export function nameListAsync(
 	known: AsyncKnownNames,
 	options: AsyncNameListOptions = {},
 ): ValueParser<'async', readonly string[]> {
-	let read: Promise<readonly string[]> | undefined;
+	const read = (around: Surroundings) =>
+		answered(known, options.deadline, around);
 
-	const names = () => (read ??= answered(known, options.deadline));
+	const names = (around: Surroundings) =>
+		around.shared(read).catch((): readonly Offer[] => []);
 
 	const parts = partsOf(options);
 	return {
@@ -278,18 +308,22 @@ export function nameListAsync(
 		metavar: options.metavar ?? DEFAULT_NAMES_METAVAR,
 		placeholder: [],
 		parse: async input => {
-			const all = await names();
-			return namesIn(input, () => all, parts);
+			const { around, end } = parsing();
+			try {
+				const all = (await names(around)).map(({ word }) => word);
+				return namesIn(input, () => all, parts);
+			} finally {
+				end();
+			}
 		},
 		format: value => value.join(parts.separator),
-		async *suggest(prefix) {
-			const offered = completionsOf(
-				(await names()).filter(offerable),
-				prefix,
+		suggest: offering(async (_, around) =>
+			completionsOf(
+				(await names(around)).filter(({ word }) => offerable(word)),
+				around.prefix,
 				parts.separator,
-			);
-			yield* offered.take(MOST_OFFERED);
-		},
+			),
+		),
 	};
 }
 
@@ -303,14 +337,18 @@ export const scopedNameList = <M extends Mode, S>(
 	known: (
 		scope: S,
 		signal: AbortSignal,
-	) => Awaitable<readonly string[]>,
+		around: Surroundings,
+	) => Awaitable<readonly (string | Offer)[]>,
 	{ defaultScope, ...options }: ScopedNameListOptions<S>,
 ): DerivedValueParser<'async', readonly string[], S> =>
 	source.deriveAsync({
 		metavar: options.metavar ?? DEFAULT_NAMES_METAVAR,
 		defaultValue: defaultScope,
 		factory: scope =>
-			nameListAsync(signal => known(scope, signal), options),
+			nameListAsync(
+				(signal, around) => known(scope, signal, around),
+				options,
+			),
 	});
 
 /**
