@@ -1,13 +1,19 @@
+/** What `runMain` hands the program beside its arguments. */
+export interface MainRun {
+	/** The process's start, `performance.timeOrigin`, ms since the epoch. */
+	readonly startedAt: number;
+}
+
 /**
  * Runs a program as its process's entry: `program` gets `argv`, the
- * arguments after the script's by default, and the code it answers
- * becomes the process's. A reader that closes early, `prog | head`,
- * ends the process quietly with 0.
+ * arguments after the script's by default, and the process's start,
+ * and the code it answers becomes the process's. A reader that closes
+ * early, `prog | head`, ends the process quietly with 0.
  *
  * @public
  */
 export async function runMain(
-	program: (argv: readonly string[]) => Promise<number>,
+	program: (argv: readonly string[], main: MainRun) => Promise<number>,
 	argv: readonly string[] = process.argv.slice(2),
 ): Promise<void> {
 	for (const stream of [process.stdout, process.stderr])
@@ -19,5 +25,7 @@ export async function runMain(
 			throw error;
 		});
 	// exitCode, not exit(): Bun exits once the queued writes have drained.
-	process.exitCode = await program(argv);
+	process.exitCode = await program(argv, {
+		startedAt: performance.timeOrigin,
+	});
 }

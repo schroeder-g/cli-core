@@ -68,6 +68,14 @@ describe('runMain', () => {
 		expect(out.length).toBe(MEGABYTE);
 	});
 
+	test("hands the program its process's start", async () => {
+		const proc = entry(
+			'async (_argv, main) => { console.log(main.startedAt === performance.timeOrigin); return 0; }',
+		);
+		expect(await proc.exited).toBe(0);
+		expect(await new Response(proc.stdout).text()).toBe('true\n');
+	});
+
 	test('ends quietly, with 0, when its reader closes early', async () => {
 		const proc = entry(
 			`async () => {
