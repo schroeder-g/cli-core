@@ -31,4 +31,11 @@ describe('the entries a program without screens imports', () => {
 			expect(modules.filter(path => path.endsWith('.tsx'))).toEqual([]);
 		},
 	);
+
+	test('args/index.ts loads the picker its picked arguments open, its view left for a pick to load', () => {
+		const modules = loadedBy('args/index.ts');
+		for (const module of ['args/picked.ts', 'ui/screen.ts'])
+			expect(modules).toContain(join(SRC, module));
+		expect(modules).not.toContain(join(SRC, 'ui/PickView.tsx'));
+	});
 });
