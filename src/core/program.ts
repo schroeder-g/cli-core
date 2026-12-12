@@ -90,7 +90,7 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
-import { interactive } from './terminal.ts';
+import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
 import type { Environment } from './xdg.ts';
@@ -884,7 +884,11 @@ async function runIn<C extends Context, T>(
 				...options,
 				contexts: read.wantsHelp(argv)
 					? []
-					: [config.context, ...(session.contexts ?? [])],
+					: [
+							config.context,
+							streamsContext({ stdin, stdout, stderr }),
+							...(session.contexts ?? []),
+						],
 				aboveError: 'none',
 				stderr: line => held.push(line),
 			});

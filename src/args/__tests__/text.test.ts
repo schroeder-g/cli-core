@@ -9,8 +9,16 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { config } from '../../core/__tests__/fixture.ts';
+import type { Context } from '../../core/command.ts';
 import { Refusal } from '../../core/errors.ts';
+import { commands } from '../../core/program.ts';
 import type { Environment } from '../../core/xdg.ts';
+import {
+	hermetic,
+	runCaptured,
+	usageError,
+} from '../../testing/program.ts';
 import {
 	capture,
 	screen,
@@ -23,9 +31,10 @@ import {
 	object,
 	optionalTextOption,
 	parse,
+	textArgument,
 	textOption,
 } from '../index.ts';
-import type { Parser, TextSource } from '../index.ts';
+import type { Parser, TextReader, TextSource } from '../index.ts';
 
 const NOTE = { description: message`The note.` };
 
@@ -88,6 +97,15 @@ describe('textOption', () => {
 	test('parses to a reader, the text unread and an absent one not judged', async () => {
 		for (const argv of [[], ['--note', '-'], ['--note', 'inline']])
 			expect((await parsed(note, argv)).note).toBeFunction();
+	});
+
+	test('tells by given whether the flag was on the line', async () => {
+		for (const [argv, given] of [
+			[['--note', 'inline'], true],
+			[['--note', '-'], true],
+			[[], false],
+		] as const)
+			expect((await parsed(note, argv)).note.given).toBe(given);
 	});
 
 	test('refuses an empty text', async () => {
@@ -202,5 +220,314 @@ describe('optionalTextOption', () => {
 		expect(await inline?.(piped())).toBe('inline');
 		const fromStdin = (await parsed(optional, ['--note', '-'])).note;
 		expect(await fromStdin?.(piped('piped'))).toBe('piped');
+		expect(inline?.given).toBe(true);
+	});
+});
+
+describe('a text option, absent, in a run', () => {
+	const { leaf, program } = commands(config).over();
+
+	const printing = (
+		name: string,
+		read: Parser<'sync', TextReader, unknown>,
+	) =>
+		leaf({
+			name,
+			description: `Print ${name}.`,
+			args: object({ read }),
+			plan: ({ read }, ctx: Context) => ({
+				readOnly: true,
+				run: async () => {
+					ctx.out(await read(ctx));
+					return 0;
+				},
+			}),
+		});
+
+	const nt = program({
+		name: 'nt',
+		globals: { json: true },
+		commands: [
+			printing(
+				'note',
+				textOption('--text', { ...NOTE, absent: 'editor' }),
+			),
+			printing(
+				'edge',
+				textOption('--reason', { ...NOTE, absent: 'required' }),
+			),
+			printing(
+				'later',
+				textOption('--text', { ...NOTE, absent: 'when-read' }),
+			),
+			printing('plain', textOption('--text', NOTE)),
+		],
+		session: () => ({ context: base => base }),
+	});
+
+	const opts = {
+		load: hermetic(config),
+		env: { PATH: process.env.PATH, EDITOR: 'printf written >' },
+	};
+
+	const neededOffTerminal =
+		'--text is needed off a terminal: --text <text>, or --text - to read it from stdin';
+
+	test("'editor', off a terminal, refuses at the parse under the leaf's usage, exit 2", async () => {
+		expect(await runCaptured(nt.run, ['note'], opts)).toEqual(
+			await usageError(nt.run, ['note'], neededOffTerminal, opts),
+		);
+		for (const piped of [['stdin'], ['stdout']] as const) {
+			const { code, stderr } = await runCaptured(
+				nt.run,
+				['note'],
+				opts,
+				{
+					tty: true,
+					piped,
+				},
+			);
+			expect(code).toBe(2);
+			expect(stderr).toEndWith(`Error: ${neededOffTerminal}\n`);
+		}
+	});
+
+	test("'editor', on a terminal, opens the editor when the text is read", async () => {
+		expect(
+			await runCaptured(nt.run, ['note'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+	});
+
+	test("'editor' reads a given text off a terminal as any text", async () => {
+		expect(
+			await runCaptured(nt.run, ['note', '--text', 'typed'], opts),
+		).toEqual({ code: 0, stdout: 'typed\n', stderr: '' });
+	});
+
+	test("'editor' shows the editor as the flag's default in help", async () => {
+		const { code, stdout } = await runCaptured(
+			nt.run,
+			['note', '--help'],
+			opts,
+		);
+		expect(code).toBe(0);
+		expect(stdout).toMatch(
+			/--text TEXT +The note\. \[the editor, on a terminal\]/,
+		);
+	});
+
+	test("'required' opens no editor: absent is Optique's missing option, on a terminal too", async () => {
+		const missing = 'Missing option `--reason`.';
+		expect(await runCaptured(nt.run, ['edge'], opts)).toEqual(
+			await usageError(nt.run, ['edge'], missing, opts),
+		);
+		expect(
+			(await runCaptured(nt.run, ['edge'], opts, { tty: true })).code,
+		).toBe(2);
+		const json = await runCaptured(nt.run, ['--json', 'edge'], opts);
+		expect(json.code).toBe(2);
+		expect(JSON.parse(json.stdout)).toEqual({ error: missing });
+	});
+
+	test("'when-read' parses absent off a terminal and refuses only once read", async () => {
+		expect(await runCaptured(nt.run, ['later'], opts)).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: `error: ${neededOffTerminal}\n`,
+		});
+		expect(
+			await runCaptured(nt.run, ['later'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+	});
+
+	test("'editor' is the default", async () => {
+		expect(await runCaptured(nt.run, ['plain'], opts)).toEqual(
+			await usageError(nt.run, ['plain'], neededOffTerminal, opts),
+		);
+		expect(
+			await runCaptured(nt.run, ['plain'], opts, { tty: true }),
+		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
+	});
+
+	test("'editor', parsed outside a run, leaves the terminal to be judged when the text is read", async () => {
+		const editor = object({
+			note: textOption('--note', { ...NOTE, absent: 'editor' }),
+		});
+		const { note: read } = await parsed(editor, []);
+		expect(read.given).toBe(false);
+		expect(await refusedBy(read(piped()))).toBe(OFF_TERMINAL);
+	});
+});
+
+describe('textArgument', () => {
+	const NOTE_ARGUMENT = {
+		metavar: 'NOTE',
+		description: message`The note.`,
+	} as const;
+
+	const one = object({ note: textArgument(NOTE_ARGUMENT) });
+
+	const rest = object({
+		note: textArgument({ ...NOTE_ARGUMENT, words: 'rest' }),
+	});
+
+	test('takes one word, trimmed, or - for stdin', async () => {
+		const { note: inline } = await parsed(one, [' a note ']);
+		expect(inline.given).toBe(true);
+		expect(await inline(piped())).toBe('a note');
+		const { note: fromStdin } = await parsed(one, ['-']);
+		expect(await fromStdin(piped('from stdin'))).toBe('from stdin');
+	});
+
+	test('takes the rest of the words as one text, words after -- included, or - alone for stdin', async () => {
+		const { note: words } = await parsed(rest, ['two', 'words']);
+		expect(await words(piped())).toBe('two words');
+		const { note: quoted } = await parsed(rest, ['--', '-x', 'y']);
+		expect(await quoted(piped())).toBe('-x y');
+		const { note: fromStdin } = await parsed(rest, ['-']);
+		expect(await fromStdin(piped('piped'))).toBe('piped');
+		const { note: dash } = await parsed(rest, ['-', 'and']);
+		expect(await dash(piped('unread'))).toBe('- and');
+	});
+
+	test('absent, opens the editor on a file named for it once read, and refuses then off a terminal', async () => {
+		for (const parser of [one, rest]) {
+			const { note: read } = await parsed(parser, []);
+			expect(read.given).toBe(false);
+			expect(await refusedBy(read(piped()))).toBe(
+				'NOTE is needed off a terminal: the text, or - to read it from stdin',
+			);
+		}
+		const suffixed = object({
+			note: textArgument({ ...NOTE_ARGUMENT, suffix: '.md' }),
+		});
+		const { note: read } = await parsed(suffixed, []);
+		const path = await read(
+			typing({ EDITOR: `sh -c 'printf "%s\\n" "$1" > "$1"' sh` }),
+		);
+		expect(path).toEndWith('/note.md');
+		expect(await refusedBy(read(typing({ EDITOR: 'true' })))).toBe(
+			'NOTE is empty: true saved no text',
+		);
+	});
+
+	test("'required' is Optique's missing argument, one word or the rest", async () => {
+		for (const words of ['one', 'rest'] as const) {
+			const result = await parse(
+				object({
+					note: textArgument({
+						...NOTE_ARGUMENT,
+						words,
+						absent: 'required',
+					}),
+				}),
+				[],
+			);
+			expect(
+				result.success
+					? 'parsed'
+					: formatMessage(result.error, { colors: false }),
+			).toBe('Missing required argument.');
+		}
+	});
+
+	test('refuses an empty text, naming the argument', async () => {
+		const { note: read } = await parsed(one, ['  ']);
+		expect(await refusedBy(read(piped()))).toBe('NOTE is empty');
+	});
+
+	test('shares the one stdin guard with text options', async () => {
+		const both = object({
+			text: textOption('--text', NOTE),
+			note: textArgument(NOTE_ARGUMENT),
+		});
+		const { text, note: read } = await parsed(both, [
+			'--text',
+			'-',
+			'-',
+		]);
+		const source = piped('once');
+		expect(await text(source)).toBe('once');
+		expect(await refusedBy(read(source))).toBe(
+			'only one text may read stdin: NOTE - is the second',
+		);
+	});
+});
+
+describe('textArgument in a run', () => {
+	const { leaf, program } = commands(config).over();
+
+	const nt = program({
+		name: 'nt',
+		commands: [
+			leaf({
+				name: 'note',
+				description: 'Note.',
+				args: object({
+					text: textOption('--text', { ...NOTE, absent: 'when-read' }),
+					note: textArgument({
+						metavar: 'NOTE',
+						description: message`The note.`,
+						absent: 'editor',
+						words: 'rest',
+					}),
+				}),
+				plan: ({ text, note }, ctx: Context) => ({
+					readOnly: true,
+					run: async () => {
+						if (text.given) ctx.out(await text(ctx));
+						ctx.out(await note(ctx));
+						return 0;
+					},
+				}),
+			}),
+			leaf({
+				name: 'x',
+				description: 'x',
+				plan: () => ({ steps: [] }),
+			}),
+		],
+		session: () => ({ context: base => base }),
+	});
+
+	const opts = {
+		load: hermetic(config),
+		env: { PATH: process.env.PATH },
+	};
+
+	test("'editor', off a terminal, refuses at the parse under the leaf's usage", async () => {
+		expect(await runCaptured(nt.run, ['note'], opts)).toEqual(
+			await usageError(
+				nt.run,
+				['note'],
+				'NOTE is needed off a terminal: the text, or - to read it from stdin',
+				opts,
+			),
+		);
+	});
+
+	test('shows the editor as its default in help', async () => {
+		const { stdout } = await runCaptured(
+			nt.run,
+			['note', '--help'],
+			opts,
+		);
+		expect(stdout).toMatch(
+			/NOTE +The note\. \[the editor, on a terminal\]/,
+		);
+	});
+
+	test('refuses a second reader of the run’s stdin, exit 2', async () => {
+		expect(
+			await runCaptured(nt.run, ['note', '--text', '-', '-'], {
+				...opts,
+				stdin: stdin({ tty: false, lines: ['piped'] }),
+			}),
+		).toEqual({
+			code: 2,
+			stdout: 'piped\n',
+			stderr:
+				'error: only one text may read stdin: NOTE - is the second\n',
+		});
 	});
 });

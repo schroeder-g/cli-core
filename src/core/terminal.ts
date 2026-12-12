@@ -1,4 +1,9 @@
+import { getAnnotations } from '@optique/core/annotations';
+import type { SourceContext } from '@optique/core/context';
+
 import type { InputStream, Streams } from './streams.ts';
+
+const RUN_STREAMS = Symbol('the run’s streams');
 
 /**
  * Whether `stdin` is a terminal that enters raw mode, as a screen
@@ -22,3 +27,14 @@ export const interactive = (
 	&& stdout.isTTY === true
 	&& stderr.isTTY === true
 	&& (need === 'answer' || rawModeCapable(stdin));
+
+/** Hands a parse the streams of the run it parses for. */
+export const streamsContext = (streams: Streams): SourceContext => ({
+	id: RUN_STREAMS,
+	phase: 'single-pass',
+	getAnnotations: () => ({ [RUN_STREAMS]: streams }),
+});
+
+/** The streams of the run whose parse holds `state`; none outside a run. */
+export const runStreamsIn = (state: unknown): Streams | undefined =>
+	getAnnotations(state)?.[RUN_STREAMS] as Streams | undefined;
