@@ -137,14 +137,18 @@ export function invocationOf(
 	return invocation;
 }
 
-/** Tells `invocation` how its run reads a `--` among its words. */
+/** Tells `invocation` whether a `--` among its words ends the options. */
 export const reading = (
 	invocation: Invocation,
-	ended: () => boolean,
+	ended: (words: readonly string[]) => boolean,
 ): void => {
 	const run = RUNS.get(invocation);
-	if (run !== undefined) run.ended = ended;
+	if (run !== undefined) run.ended = () => ended(invocation.words);
 };
+
+/** Writes `invocation`'s completed line, if one is due. */
+export const flushCompleted = (invocation: Invocation): void =>
+	RUNS.get(invocation)?.flush();
 
 /** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>

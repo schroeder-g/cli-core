@@ -82,6 +82,7 @@ import type {
 } from './command.ts';
 import type { Config, LoadedConfig } from './config.ts';
 import { Failure, Refusal, UsageError } from './errors.ts';
+import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { configureLogging, log } from './logging.ts';
@@ -93,7 +94,7 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
-import { invocationOf, reading } from './resolve.ts';
+import { flushCompleted, invocationOf, reading } from './resolve.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
 import { writersOver } from './writers.ts';
@@ -201,6 +202,11 @@ export interface ProgramSpec<C extends Context, T> {
 	readonly session: SessionFactory<C, T>;
 	/** How its completion requests run: their budget and warm work. */
 	readonly completion?: CompletionSpec;
+	/**
+	 * The line a run its resolvers completed writes to stderr once,
+	 * before anything else; `→ <name> <words>` by default.
+	 */
+	readonly completed?: (words: readonly string[]) => string;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -870,24 +876,61 @@ async function parsedBy<C extends Context>(
 	}
 }
 
-/** Whether a `--` in `argv` ends the options, quoting no operand. */
-const endsOptions = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
+/** The line `spec` writes before a run its resolvers completed. */
+const completedLine = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	words: readonly string[],
+): string =>
+	spec.completed?.(words) ?? `→ ${spec.name} ${shellLine(words)}`;
+
+/**
+ * A run's invocation of `argv`, and the line writers over its streams,
+ * which write its completed line first when one is due.
+ */
+function announcing<C extends Context, T>(
+	spec: ProgramSpec<C, T>,
 	argv: readonly string[],
-): boolean => {
-	const words = read.landed(argv);
-	const quotes = landing(commands, words).operands.filter(
-		({ quoted }) => quoted,
+	opts: RunProgramOptions<C, T>,
+	reentered: Reentered<C> | undefined,
+) {
+	const { stdout, stderr } = streamsOf(opts);
+	const invocation = invocationOf(
+		spec.name,
+		argv,
+		words => stderr.write(`${completedLine(spec, words)}\n`),
+		reentered?.completes,
 	);
-	return words.filter(word => word === '--').length > quotes.length;
-};
+	return {
+		invocation,
+		writers: writersOver(
+			{ stdout, stderr },
+			opts.env ?? process.env,
+			() => flushCompleted(invocation),
+		),
+	};
+}
+
+/** Whether a `--` in `argv` ends the options, quoting no operand. */
+const endsOptions =
+	<C extends Context>(
+		commands: readonly CommandParser<C>[],
+		read: ArgvReader,
+	) =>
+	(argv: readonly string[]): boolean => {
+		const words = read.landed(argv);
+		const quotes = landing(commands, words).operands.filter(
+			({ quoted }) => quoted,
+		);
+		return words.filter(word => word === '--').length > quotes.length;
+	};
 
 /** What a run the builder or a screen starts again carries over. */
 interface Reentered<C extends Context> {
 	readonly loaded?: Loaded<C>;
 	readonly session: Session<C>;
 	readonly root: () => string;
+	/** Whether the run prints its completed line, which no one typed. */
+	readonly completes?: boolean;
 }
 
 /**
@@ -929,9 +972,13 @@ async function runIn<C extends Context, T>(
 	const prompts = lineReader(stdin, stderr);
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
-	const writers = writersOver({ stdout, stderr }, env);
+	const { invocation, writers } = announcing(
+		spec,
+		argv,
+		opts,
+		reentered,
+	);
 	const { out: writeOut, err: writeErr } = writers;
-	const invocation = invocationOf(spec.name, argv, () => {});
 
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
@@ -998,6 +1045,7 @@ async function runIn<C extends Context, T>(
 		path: readonly string[],
 	) => {
 		contextOf();
+		flushCompleted(invocation);
 		const assembled = await openBuilder(
 			spec.name,
 			loaded.program,
@@ -1015,10 +1063,8 @@ async function runIn<C extends Context, T>(
 
 	// Globals alone off a terminal, or a group and nothing more: the
 	// help goes to stderr, exit 2.
-	const usage = async (tree: Loaded<C>, path: readonly string[]) => {
-		await helpPage(options, tree, path, writeErr);
-		return REFUSED;
-	};
+	const usage = (tree: Loaded<C>, path: readonly string[]) =>
+		helpPage(options, tree, path, writeErr).then(() => REFUSED);
 
 	// The usage above an error is the one its help page opens with: the
 	// root's synopsis, or the opened command's own grammar. Optique would
@@ -1064,6 +1110,7 @@ async function runIn<C extends Context, T>(
 	// No parse precedes a screen, so its config is read lexically.
 	const opening = (screen: Screen<C>, read: ArgvReader) => {
 		loadConfig({ config: configFromArgv(argv) });
+		flushCompleted(invocation);
 		return screen(
 			contextOf(),
 			runningOf({
@@ -1077,7 +1124,7 @@ async function runIn<C extends Context, T>(
 						compiled,
 						[...read.optionTokens(argv), ...next],
 						opts,
-						{ session, root },
+						{ session, root, completes: true },
 					),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
@@ -1097,9 +1144,7 @@ async function runIn<C extends Context, T>(
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
 		const read = argvReader(valuedOptions(program.usage), spec.globals);
-		reading(invocation, () =>
-			endsOptions(loaded.commands, read, invocation.words),
-		);
+		reading(invocation, endsOptions(loaded.commands, read));
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);

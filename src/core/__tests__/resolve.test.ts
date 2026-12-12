@@ -9,26 +9,43 @@ import {
 	string,
 } from '../../args/index.ts';
 import {
+	drive,
 	hermetic,
+	open,
 	runCaptured,
+	shown,
 	testContext,
 	usageError,
 } from '../../testing/index.ts';
-import type { Resolution, Resolver, Wanted } from '../command.ts';
+import type {
+	Context,
+	Resolution,
+	Resolver,
+	Screen,
+	Wanted,
+} from '../command.ts';
+import { Refusal } from '../errors.ts';
 import { commands } from '../program.ts';
+import type { ProgramSpec } from '../program.ts';
 import { config } from './fixture.ts';
 
 const { leaf, group, program } = commands(config).over();
 
 const opts = { load: hermetic(config) };
 
-/** A resolver answering `answers` in turn, the wants it was asked kept. */
-const answering = (...answers: (Resolution | undefined)[]) => {
+type Answer = Resolution | undefined | ((ctx: Context) => Resolution);
+
+/**
+ * A resolver answering `answers` in turn, a function's over the run's
+ * context, the wants it was asked kept.
+ */
+const answering = (...answers: Answer[]) => {
 	const asked: Wanted[] = [];
 
-	const resolver: Resolver = async (_ctx, wanted) => {
+	const resolver: Resolver = async (ctx, wanted) => {
 		asked.push({ ...wanted, words: [...wanted.words] });
-		return answers.shift();
+		const answer = answers.shift();
+		return typeof answer === 'function' ? answer(ctx) : answer;
 	};
 
 	return { asked, resolver };
@@ -39,14 +56,27 @@ const picked = (word: string): Resolution => ({
 	completes: true,
 });
 
-/** `nt notes show [NAME] [--loud]`, `show` writing what it got. */
-const showing = (resolver: Resolver) =>
+/**
+ * `nt notes show [NAME] [--loud]`, `show` writing what it got, the
+ * notes group opening `screen`.
+ */
+const showing = (
+	resolver: Resolver,
+	{
+		screen,
+		...spec
+	}: Pick<ProgramSpec<Context, unknown>, 'completed'> & {
+		readonly screen?: Screen;
+	} = {},
+) =>
 	program({
 		name: 'nt',
+		...spec,
 		commands: [
 			group({
 				name: 'notes',
 				description: 'Keep notes.',
+				screen,
 				commands: [
 					leaf({
 						name: 'show',
@@ -196,6 +226,134 @@ describe('an argument left out', () => {
 			{ metavar: 'FIRST', words: ['notes', 'pair'] },
 			{ metavar: 'SECOND', words: ['notes', 'pair', 'a'] },
 		]);
+	});
+});
+
+describe('the completed line', () => {
+	test('is written once to stderr, before the run writes, when a resolver picked', async () => {
+		const { resolver } = answering(picked('a'));
+		expect(
+			await runCaptured(showing(resolver).run, ['notes', 'show'], opts),
+		).toEqual({
+			code: 0,
+			stdout: 'a after notes show a\n',
+			stderr: '→ nt notes show a\n',
+		});
+	});
+
+	test('is not written for a word inferred', async () => {
+		const { resolver } = answering({ word: 'a', completes: false });
+		const ran = await runCaptured(
+			showing(resolver).run,
+			['notes', 'show'],
+			opts,
+		);
+		expect(ran.stdout).toBe('a after notes show a\n');
+		expect(ran.stderr).toBe('');
+	});
+
+	test('is one line for a run two picks completed', async () => {
+		const { resolver } = answering(picked('a'), picked('-b'));
+		const ran = await runCaptured(
+			showing(resolver).run,
+			['notes', 'pair'],
+			opts,
+		);
+		expect(ran.stderr).toBe('→ nt notes pair a -- -b\n');
+	});
+
+	test('comes before a line a later resolver writes through the context', async () => {
+		const { resolver } = answering(picked('a'), ctx => {
+			ctx.err('b, from the branch');
+			return { word: 'b', completes: false };
+		});
+		const ran = await runCaptured(
+			showing(resolver).run,
+			['notes', 'pair'],
+			opts,
+		);
+		expect(ran.stderr).toBe('→ nt notes pair a\nb, from the branch\n');
+	});
+
+	test('comes before a refusal after a pick', async () => {
+		const { resolver } = answering(picked('a'), () => {
+			throw new Refusal('which second: none');
+		});
+		expect(
+			await runCaptured(showing(resolver).run, ['notes', 'pair'], opts),
+		).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: '→ nt notes pair a\nerror: which second: none\n',
+		});
+	});
+
+	test('is never written for a run cancelled after a pick', async () => {
+		const { resolver } = answering(picked('a'), undefined);
+		expect(
+			await runCaptured(showing(resolver).run, ['notes', 'pair'], opts),
+		).toEqual({ code: 0, stdout: '', stderr: '' });
+	});
+
+	test("is the spec's completed where it restyles it", async () => {
+		const { resolver } = answering(picked('a'));
+		const ran = await runCaptured(
+			showing(resolver, {
+				completed: words => `ran: ${words.join(' ')}`,
+			}).run,
+			['notes', 'show'],
+			opts,
+		);
+		expect(ran.stderr).toBe('ran: notes show a\n');
+	});
+
+	test('announces a run a screen starts again, help and all, with the globals carried over', async () => {
+		for (const [argv, line] of [
+			[['notes', 'show', 'x'], '→ nt -q notes show x\n'],
+			[['notes', 'show', '--help'], '→ nt -q notes show --help\n'],
+		] as const) {
+			const { resolver } = answering();
+			const ran = await runCaptured(
+				showing(resolver, {
+					screen: (ctx, running) => running.run(argv),
+				}).run,
+				['-q', 'notes'],
+				opts,
+				{ tty: true },
+			);
+			expect(ran.stderr).toBe(line);
+		}
+	});
+});
+
+describe('a run the builder assembled', () => {
+	test('writes no line for its words, and one for a word picked after them', async () => {
+		const { resolver } = answering(picked('a'));
+		const built = await drive(
+			open((stdin, stderr) =>
+				showing(resolver).run(['i', 'notes'], {
+					...opts,
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[
+				shown('❯ show', '\r'),
+				shown('--loud', '\r'),
+				shown('NAME', '\r'),
+				shown('--dry-run', '\r'),
+				shown('--config FILE', '\r'),
+				shown('-q, --quiet', '\r'),
+				shown('-v, --verbose', '\r'),
+				shown('Run it?', 'y'),
+			],
+			{ timeoutMs: 2000 },
+		);
+		expect(built.result).toBe(0);
+		expect(built.screen).toEndWith(
+			'→ nt notes show a\na after notes show a\n',
+		);
 	});
 });
 
