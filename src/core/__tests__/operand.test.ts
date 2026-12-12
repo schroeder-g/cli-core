@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { candidates } from '../../testing/index.ts';
 import { operandProgram, parsed, runOf } from './operands.ts';
 
 const MODES = ['sync', 'async'] as const;
@@ -243,5 +244,78 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		expect(parsed).toEqual([]);
 		await run(['spec', 'alpha', 'show']);
 		expect(parsed).toContain('alpha');
+	});
+
+	/** What a TAB after `words` offers, the meta flags left out. */
+	const offers = async (...words: readonly string[]) => {
+		const { code, stdout } = await run(['completion', 'zsh', ...words]);
+		expect(code).toBe(0);
+		return candidates(stdout)
+			.map(({ name }) => name)
+			.filter(name => name !== '-h' && name !== '--help');
+	};
+
+	test('completes its verbs and its operands at it, its verbs past an operand, and its operands alone past a --', async () => {
+		const verbs = ['show', 'status', 'task', 'notes'];
+		expect(await offers('spec', '')).toEqual([
+			...verbs,
+			'alpha',
+			'beta',
+		]);
+		expect(await offers('spec', '--dry-run', '')).toEqual([
+			...verbs,
+			'alpha',
+			'beta',
+		]);
+		expect(await offers('spec', '--', '')).toEqual(['alpha', 'beta']);
+		expect(await offers('spec', 'alpha', '')).toEqual(verbs);
+		expect(await offers('spec', 'alpha', '--dry-run', '')).toEqual(
+			verbs,
+		);
+		expect(await offers('spec', 'status', '')).toEqual([
+			'--dry-run',
+			'--config',
+			'--quiet',
+			'--verbose',
+		]);
+	});
+
+	test("completes a nested group's operands from the operand typed before it", async () => {
+		expect(await offers('spec', 'alpha', 'task', '')).toEqual([
+			'claim',
+			'log',
+			'alpha-T01',
+		]);
+		expect(await offers('spec', '--', 'beta', 'task', '')).toEqual([
+			'claim',
+			'log',
+			'beta-T01',
+		]);
+		expect(await offers('spec', 'alpha', 'task', '--', '')).toEqual([
+			'alpha-T01',
+		]);
+		expect(await offers('spec', 'alpha', 'task', 'T02', '')).toEqual([
+			'claim',
+			'log',
+		]);
+	});
+});
+
+describe('an operand group over an async source', () => {
+	const run = runOf(operandProgram('async'));
+
+	test("completes its operands in the request's surroundings, the run's variables among them", async () => {
+		const env = { FX_SPEC: 'gamma' };
+		for (const [words, offered] of [
+			[['spec', ''], 'gamma'],
+			[['spec', 'gamma', 'task', ''], 'gamma-T01'],
+		] as const) {
+			const { stdout } = await run(['completion', 'zsh', ...words], {
+				env,
+			});
+			expect(candidates(stdout).map(({ name }) => name)).toContain(
+				offered,
+			);
+		}
 	});
 });

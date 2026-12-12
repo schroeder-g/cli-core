@@ -88,6 +88,25 @@ describe('a help page', () => {
 	});
 });
 
+describe("an or's state", () => {
+	test('is an array once a member is read, and none before', () => {
+		const verbs = or(
+			command('show', object({})),
+			command('task', object({})),
+		);
+		expect(Array.isArray(verbs.initialState)).toBe(false);
+		const result = verbs.parse({
+			buffer: ['show'],
+			state: verbs.initialState,
+			optionsTerminated: false,
+			usage: verbs.usage,
+		});
+		expect(result.success && Array.isArray(result.next.state)).toBe(
+			true,
+		);
+	});
+});
+
 describe('an argument', () => {
 	test('takes the word after a --, and terminates the options as it does', () => {
 		const result = word().parse({

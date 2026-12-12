@@ -6,6 +6,7 @@ import type {
 	Parser,
 	ParserContext,
 	ParserResult,
+	Suggestion,
 } from '@optique/core/parser';
 import { argument } from '@optique/core/primitives';
 
@@ -52,6 +53,12 @@ const then = <T, U>(
 	next: (resolved: T) => U,
 ): U | Promise<U> =>
 	value instanceof Promise ? value.then(next) : next(value);
+
+/** No suggestion, as a parser of `mode` answers one. */
+const none = (
+	mode: Mode,
+): Iterable<Suggestion> | AsyncIterable<Suggestion> =>
+	mode === 'async' ? (async function* () {})() : [];
 
 const fieldOf = (state: unknown, key: string): unknown =>
 	typeof state === 'object' && state !== null
@@ -112,11 +119,24 @@ function slotOf<V>(
 		suggest: (context, prefix) =>
 			atGroup(context)
 				? inner.suggest(context, prefix)
-				: inner.mode === 'async'
-					? (async function* () {})()
-					: [],
+				: none(inner.mode),
 	} as Partial<AnyParser>);
 }
+
+/**
+ * `verbs`, offering none while a `--` waits to quote the operand. Their
+ * state is an array once a verb is read, a nested group's `--` then
+ * passed on to it.
+ */
+const quietWhileQuoting = (verbs: AnyParser): AnyParser =>
+	overriding(verbs, {
+		suggest: (context, prefix) =>
+			!Array.isArray(context.state)
+			&& context.buffer.length === 1
+			&& context.buffer[0] === '--'
+				? none(verbs.mode)
+				: verbs.suggest(context, prefix),
+	} as Partial<AnyParser>);
 
 /**
  * The operand and the verbs as one parser whose usage keeps the operand
@@ -192,7 +212,10 @@ export function operandsOf<C extends Context, V, D extends C>({
 	if (first === undefined) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
 	return map(
-		orderedOver(slot, section(COMMANDS_SECTION, or(first, ...rest))),
+		orderedOver(
+			slot,
+			quietWhileQuoting(section(COMMANDS_SECTION, or(first, ...rest))),
+		),
 		(read): Command<C> => {
 			const { operand: value, verb, word } = read as Read<V, D>;
 			return {

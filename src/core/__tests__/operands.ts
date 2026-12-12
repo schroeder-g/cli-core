@@ -49,9 +49,18 @@ const wordsOf = (
 	},
 });
 
-/** An async value of one of `SPECS`, recording each word it parses. */
+/**
+ * An async value offering `SPECS` and the run's `FX_SPEC`, recording
+ * each word it parses.
+ */
 const asyncSpec = () => {
-	const value = choiceWord(() => SPECS, { metavar: 'SPEC' });
+	const value = choiceWord(
+		(_, { env }) => [
+			...SPECS,
+			...(env.FX_SPEC === undefined ? [] : [env.FX_SPEC]),
+		],
+		{ metavar: 'SPEC' },
+	);
 	return overriding(value, {
 		parse: input => {
 			parsed.push(input);
