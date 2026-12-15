@@ -1,68 +1,69 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
-import { commandAt, scopeOf } from './builders.ts';
+import { commandAt } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
-import type { DeclaredVariable } from './config.ts';
+import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
-import type { Effects } from './effects.ts';
+import type { Effects, Write } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
-import { spares } from './operands.ts';
 import type { DefinedProgram } from './program.ts';
 
-/** One operand, argument or option of a leaf. */
+/** One operand, argument or flag; a key with nothing to say is left out. */
 export interface FieldDescription {
-	/**
-	 * An operand follows its group's name; an argument and what is
-	 * passed through follow the leaf's.
-	 */
-	readonly kind: 'operand' | 'argument' | 'option' | 'passthrough';
-	/** An option's names; none for any other kind. */
-	readonly names: readonly string[];
-	/** The value's placeholder; none for a switch. */
+	readonly kind: 'operand' | 'argument' | 'flag' | 'passthrough';
+	readonly names?: readonly string[];
 	readonly metavar?: string;
-	readonly description: string;
+	readonly description?: string;
 	readonly choices?: readonly string[];
+	/** As help prints it, so always text; never given for a secret. */
 	readonly default?: string;
 	readonly required: boolean;
+	readonly repeats?: true;
+	readonly secret?: true;
 }
 
-/** One leaf of a program's tree. */
+export interface WriteDescription {
+	readonly record: string;
+	readonly mode?: Write['mode'];
+}
+
+export interface EffectsDescription {
+	readonly reads?: readonly string[];
+	readonly writes?: readonly WriteDescription[];
+}
+
 export interface LeafDescription {
-	/** The names of the commands that lead to it, its own last. */
 	readonly path: readonly string[];
-	/** The line that runs it, each operand as `<METAVAR>`. */
+	/** Its commands and operands alone: its own fields are left out. */
 	readonly spelling: string;
-	/** As declared, with no not-built mark: `built` holds the state. */
 	readonly description: string;
 	readonly built: boolean;
-	/** Each operand on its path, then its own fields and the globals. */
 	readonly fields: readonly FieldDescription[];
-	/** What it declared; absent where it declared none. */
-	readonly effects?: Effects;
+	readonly effects?: EffectsDescription;
 }
 
-/** A program's whole tree, as `help --json` prints it. */
+/** A program's tree as `help --json` prints it. */
 export interface ProgramDescription {
 	readonly name: string;
 	readonly exits: readonly ExitMeaning[];
-	readonly variables: readonly DeclaredVariable[];
+	readonly variables: readonly VariableDescription[];
+	readonly globals: readonly FieldDescription[];
 	readonly leaves: readonly LeafDescription[];
 }
 
-/** A program with every route loaded, and what its description opens on. */
-export interface Whole extends Omit<ProgramDescription, 'leaves'> {
-	/** The tree under the globals. */
+/** A program loaded for a description. */
+export interface Whole {
+	readonly name: string;
+	readonly exits: readonly ExitMeaning[];
+	readonly variables: readonly VariableDescription[];
 	readonly program: AnyParser;
 	readonly commands: readonly CommandParser<never>[];
 }
 
-// How each program loads its whole tree, which a `DefinedProgram` does
-// not carry.
 const WHOLE = new WeakMap<object, () => Promise<Whole>>();
 
-/** Keeps `whole` as how `program` loads its every route. */
 export const declareWhole = (
 	program: object,
 	whole: () => Promise<Whole>,
@@ -70,89 +71,123 @@ export const declareWhole = (
 	WHOLE.set(program, whole);
 };
 
-const fieldOf = ({
-	kind,
-	names,
-	metavar,
-	description,
-	choices,
-	staticDefault,
-	required,
-}: Field): FieldDescription => ({
-	kind:
-		kind === 'operand' || kind === 'passthrough'
-			? kind
-			: names.length === 0
-				? 'argument'
-				: 'option',
-	names,
-	...(metavar === undefined ? {} : { metavar }),
-	description,
-	...(choices === undefined ? {} : { choices }),
-	...(staticDefault === undefined ? {} : { default: staticDefault }),
-	required,
+const kindOf = ({ kind, names }: Field): FieldDescription['kind'] => {
+	if (kind === 'operand' || kind === 'passthrough') return kind;
+	return names.length === 0 ? 'argument' : 'flag';
+};
+
+const fieldOf = (field: Field): FieldDescription => {
+	const { names, metavar, description, choices, staticDefault } = field;
+	return {
+		kind: kindOf(field),
+		...(names.length === 0 ? {} : { names }),
+		...(metavar === undefined ? {} : { metavar }),
+		...(description === '' ? {} : { description }),
+		...(choices === undefined ? {} : { choices }),
+		...(staticDefault === undefined || field.secret
+			? {}
+			: { default: staticDefault }),
+		required: field.required,
+		...(field.kind === 'multi' ? { repeats: true } : {}),
+		...(field.secret ? { secret: true } : {}),
+	};
+};
+
+const effectsDescribed = ({
+	reads,
+	writes,
+}: Effects): EffectsDescription => ({
+	...(reads === undefined ? {} : { reads }),
+	...(writes === undefined
+		? {}
+		: {
+				writes: writes.map(write =>
+					typeof write === 'string' ? { record: write } : write,
+				),
+			}),
 });
 
-/** The operands `leaf`'s path passes, one its own verb spares optional. */
-const operandsOf = (
-	commands: Whole['commands'],
-	{ path, operands }: Leaf,
-): FieldDescription[] =>
-	operands.map(({ group, metavar }) => {
-		const operand = scopeOf(commandAt(commands, group))?.spec.operand;
-		return {
-			kind: 'operand',
-			names: [],
-			metavar,
-			description: operand?.description ?? '',
-			required:
-				operand === undefined || !spares(operand, path[group.length]),
-		};
-	});
+const keyOf = ({ names, metavar }: Field): string =>
+	names.length === 0 ? (metavar ?? '') : names.join(' ');
 
-/**
- * The description of `whole` over `leaves`, each a leaf of its tree:
- * all of them, or the ones a search kept.
- */
+/** `whole` described over `leaves`: all of its tree's, or some. */
 export async function described(
-	{ program, commands, ...opening }: Whole,
+	{ name, exits, variables, program, commands }: Whole,
 	leaves: readonly Leaf[],
 ): Promise<ProgramDescription> {
+	const pages = new Map<string, Promise<Field[]>>();
+
+	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
+		const key = path.join(' ');
+		const read =
+			pages.get(key)
+			?? describe(program, path).then(({ fields }) => fields);
+		pages.set(key, read);
+		return read;
+	};
+
+	const globals = await fieldsAt([]);
+	const global = new Set(globals.map(keyOf));
+
+	// An operand is listed on its own group's page, and on no leaf's.
+	const operandAt = async ({
+		group,
+		metavar,
+	}: Leaf['operands'][number]): Promise<Field> => {
+		const listed = (await fieldsAt(group)).find(
+			field => field.names.length === 0 && field.metavar === metavar,
+		);
+		return {
+			names: [],
+			metavar,
+			description: '',
+			required: false,
+			secret: false,
+			...listed,
+			kind: 'operand',
+		};
+	};
+
 	return {
-		...opening,
+		name,
+		exits,
+		variables,
+		globals: globals.map(fieldOf),
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {
 				const found = commandAt(commands, leaf.path);
 				const effects =
 					found === undefined ? undefined : effectsOf(found);
-				const { fields } = await describe(program, leaf.path);
+				const operands = await Promise.all(
+					leaf.operands.map(operandAt),
+				);
+				const own = (await fieldsAt(leaf.path)).filter(
+					field => !global.has(keyOf(field)),
+				);
 				return {
 					path: leaf.path,
-					spelling: spelled(opening.name, leaf),
+					spelling: spelled(name, leaf),
 					description: leaf.description,
 					built: leaf.built,
-					fields: [
-						...operandsOf(commands, leaf),
-						...fields.map(fieldOf),
-					],
-					...(effects === undefined ? {} : { effects }),
+					fields: [...operands, ...own].map(fieldOf),
+					...(effects === undefined
+						? {}
+						: { effects: effectsDescribed(effects) }),
 				};
 			}),
 		),
 	};
 }
 
-/**
- * The whole tree of `program` as data: its name, exit table, variables
- * and every leaf, each route loaded once. A route that fails to load
- * rejects, naming the route.
- */
+/** `program`'s whole tree; a copy or a wrapper of one is a `TypeError`. */
 export async function describeProgram<C extends Context, T>(
 	program: DefinedProgram<C, T>,
 ): Promise<ProgramDescription> {
 	const load = WHOLE.get(program);
 	if (load === undefined)
-		throw new Error('describeProgram takes what program() answered');
+		throw new TypeError(
+			'describeProgram: not the object program() answered. A copy or a wrapper of a program cannot be described; pass the program itself.',
+		);
 	const whole = await load();
 	return described(whole, leavesOf(whole.commands));
 }

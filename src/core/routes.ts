@@ -14,12 +14,13 @@ import type {
 	Member,
 	Route,
 } from './command.ts';
-import { messageOf } from './errors.ts';
+import { messageOf, Refusal } from './errors.ts';
+import { leavesOf } from './leaves.ts';
 import { log } from './logging.ts';
 
 /**
  * What a run asks of the commands its words name: to run one, its help,
- * its completions, the builder at it, or the description of them all.
+ * its completions, the builder at it, or their description.
  */
 export type Purpose =
 	| 'run'
@@ -36,18 +37,8 @@ interface Walk {
 	readonly above: readonly string[];
 }
 
-/**
- * Whether `route` is built: a leaf not marked unbuilt, or a group
- * holding one.
- */
-const builtRoute = (route: Route<never>): boolean =>
-	route.group === undefined
-		? route.unbuilt !== true
-		: route.group.members.some(builtRoute);
-
-/** `route`'s description as help lists it, marked where it is not built. */
 const listed = (route: Route<never>): string =>
-	builtRoute(route)
+	leavesOf([route]).some(({ built }) => built)
 		? route.description
 		: `${route.description}${NOT_BUILT_MARK}`;
 
@@ -76,7 +67,8 @@ function manifestOf(route: Route<never>): GroupManifest | undefined {
 /**
  * The manifest of the group `path` names among `routes`, by names or
  * aliases, its nested groups and operand included; none for a path
- * that is empty, names nothing or ends on a leaf.
+ * that is empty, names nothing or ends on a leaf. A description that
+ * ends in `NOT_BUILT_MARK` is the only state it carries.
  */
 export function manifestAt(
 	routes: readonly Route<never>[],
@@ -124,13 +116,18 @@ const loading = async <C extends Context>(
 	const command = above.join(' ');
 	log.debug('loading {command}', { command });
 	if (purpose !== 'describe') return load();
-	// A run names the route in its own words; a description loads them all.
+	// A description loads routes its words never named, so it names each.
 	try {
 		return await load();
 	} catch (cause) {
-		throw new Error(`${command} does not load: ${messageOf(cause)}`, {
-			cause,
-		});
+		const reason = `${command} does not load: ${messageOf(cause)}`;
+		throw cause instanceof Refusal
+			? new Refusal(reason, {
+					detail: cause.detail,
+					code: cause.exitCode,
+					try: cause.try,
+				})
+			: new Error(reason, { cause });
 	}
 };
 
@@ -177,8 +174,8 @@ const remade = <C extends Context>(
 
 /**
  * `members` for a run of `words`: the member they name loaded and
- * walked into, every other route a stand-in; the builder at them and a
- * description load every command under them.
+ * walked into, every other route a stand-in; the builder at them, and
+ * a description, loads every command under them.
  */
 export function routed<C extends Context>(
 	members: readonly Member<C>[],
@@ -246,7 +243,7 @@ async function reached<C extends Context>(
 			? undefined
 			: group.members.find(inner => names(inner, word));
 	const whole =
-		walk.purpose === 'build'
+		LOADS_ALL.has(walk.purpose)
 		|| (word === undefined && walk.purpose === 'run')
 		|| (group.operand !== undefined && walk.purpose !== 'help')
 		|| (member !== undefined

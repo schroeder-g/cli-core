@@ -7,23 +7,24 @@ import { choice, string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import type { Context, Route } from '../command.ts';
+import type { Context, Operand, Route } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
-import type { FieldDescription } from '../describe.ts';
+import type { FieldDescription, LeafDescription } from '../describe.ts';
+import { Refusal } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
 import { commands } from '../program.ts';
 import { manifestAt } from '../routes.ts';
-import { fixture, run } from './fixture.ts';
+import { fixture, LOADS, nothing, run, session } from './fixture.ts';
 import { operandProgram, runOf } from './operands.ts';
 
 const ROOT_DESCRIPTION = 'The checkout a run works in.';
 
+const CONFIG_DESCRIPTION =
+	'The config file, over the default locations.';
+
 const VARIABLES = [
-	{
-		name: 'PR_CONFIG',
-		description: 'The config file, over the default location.',
-	},
+	{ name: 'PR_CONFIG', description: CONFIG_DESCRIPTION },
 	{ name: 'PR_ROOT', description: ROOT_DESCRIPTION },
 	{ name: 'PR_REMOTE' },
 ];
@@ -35,40 +36,78 @@ const EXITS = [
 
 const GLOBALS: FieldDescription[] = [
 	{
-		kind: 'option',
+		kind: 'flag',
 		names: ['--dry-run'],
 		description: 'Print what would run and run nothing.',
 		required: false,
 	},
 	{
-		kind: 'option',
+		kind: 'flag',
 		names: ['--config'],
 		metavar: 'FILE',
-		description: 'The config file, over the default locations.',
+		description: CONFIG_DESCRIPTION,
 		required: false,
 	},
 	{
-		kind: 'option',
+		kind: 'flag',
 		names: ['-q', '--quiet'],
 		description: 'Log errors only.',
 		required: false,
 	},
 	{
-		kind: 'option',
+		kind: 'flag',
 		names: ['-v', '--verbose'],
 		description: 'Be more verbose. Can be repeated.',
 		required: false,
+		repeats: true,
 	},
 ];
 
 const JSON_GLOBAL: FieldDescription = {
-	kind: 'option',
+	kind: 'flag',
 	names: ['--json'],
 	description: 'Print the result alone, as JSON.',
 	required: false,
 };
 
+const BUILDER_LEAF: LeafDescription = {
+	path: ['i'],
+	spelling: 'pr i',
+	description: 'Build a command interactively, at a group.',
+	built: true,
+	fields: [
+		{
+			kind: 'argument',
+			metavar: 'GROUP',
+			required: false,
+			repeats: true,
+		},
+	],
+};
+
+const COMPLETION_DESCRIPTION =
+	'Generate shell completion script or provide completions.';
+
+const COMPLETION_LEAF: LeafDescription = {
+	path: ['completion'],
+	spelling: 'pr completion',
+	description: COMPLETION_DESCRIPTION,
+	built: true,
+	fields: [
+		{
+			kind: 'argument',
+			metavar: 'SHELL',
+			choices: ['bash', 'zsh', 'fish', 'pwsh', 'nu'],
+			required: false,
+		},
+	],
+};
+
 const [DRY_RUN, ...AFTER_DRY_RUN] = GLOBALS;
+
+interface StageContext extends Context {
+	readonly stage: Operand<string>;
+}
 
 const prConfig = defineConfig({
 	name: 'pr',
@@ -89,52 +128,70 @@ const prConfig = defineConfig({
 	},
 });
 
-const { leaf, group, notBuilt, program } = commands(prConfig).over<
-	Context,
-	'branch'
->();
+const { leaf, group, operandGroup, notBuilt, program } = commands(
+	prConfig,
+).over<Context, 'branch'>();
 
-const nothing = () => ({ steps: [] });
+const envs = commands(prConfig).over<StageContext, 'branch'>();
 
-const session = () => ({
-	context: (base: Context) => ({ ...base, root: process.cwd() }),
-});
+const members = [
+	leaf({
+		name: 'land',
+		description: 'Land it.',
+		args: object({
+			branch: argument(string({ metavar: 'BRANCH' }), {
+				description: [{ type: 'text', text: 'The branch to land.' }],
+			}),
+			mode: withDefault(
+				option('-m', '--mode', choice(['merge', 'squash']), {
+					description: [{ type: 'text', text: 'How it lands.' }],
+				}),
+				'merge',
+			),
+			onto: optional(option('--onto', string({ metavar: 'BASE' }))),
+			token: withDefault(
+				option('--token', string({ metavar: 'TOKEN' })),
+				'hunter2',
+			),
+		}),
+		effects: { writes: ['branch'] },
+		plan: nothing,
+	}),
+	group({
+		name: 'stack',
+		description: 'Work on a stack.',
+		commands: [
+			leaf({
+				name: 'move',
+				description: 'Move it.',
+				plan: notBuilt,
+			}),
+		],
+	}),
+	operandGroup({
+		name: 'env',
+		description: 'Work in one environment.',
+		operand: {
+			metavar: 'ENV',
+			value: choice(['dev', 'prod'], { metavar: 'ENV' }),
+			description: 'The environment.',
+		},
+		commands: [
+			envs.leaf({
+				name: 'deploy',
+				description: 'Deploy to it.',
+				plan: nothing,
+			}),
+		],
+		over: (ctx, typed) => ({ ...ctx, stage: typed }),
+	}),
+];
 
 const pr = program({
 	name: 'pr',
 	globals: { json: true },
 	exits: EXITS,
-	commands: [
-		leaf({
-			name: 'land',
-			description: 'Land it.',
-			args: object({
-				branch: argument(string({ metavar: 'BRANCH' }), {
-					description: [{ type: 'text', text: 'The branch to land.' }],
-				}),
-				mode: withDefault(
-					option('-m', '--mode', choice(['merge', 'squash']), {
-						description: [{ type: 'text', text: 'How it lands.' }],
-					}),
-					'merge',
-				),
-				onto: optional(option('--onto', string({ metavar: 'BASE' }))),
-			}),
-			effects: { writes: [{ record: 'branch', mode: 'removes' }] },
-			plan: nothing,
-		}),
-		group({
-			name: 'stack',
-			description: 'Work on a stack.',
-			commands: [
-				leaf({
-					name: 'move',
-					description: 'Move it.',
-					plan: notBuilt,
-				}),
-			],
-		}),
-	],
+	commands: members,
 	session,
 });
 
@@ -144,12 +201,45 @@ const runPr = (argv: readonly string[]) =>
 const jsonOf = <V>(value: V): V =>
 	JSON.parse(JSON.stringify(value)) as V;
 
+/** A `pr` whose `stack move` route throws `thrown` as it loads. */
+const brokenBy = (thrown: Error) =>
+	program({
+		name: 'pr',
+		commands: [
+			leaf({ name: 'land', description: 'Land it.', plan: nothing }),
+			{
+				name: 'stack',
+				description: 'Work on a stack.',
+				group: {
+					members: [{ name: 'move', description: 'Move it.' }],
+					whole: () =>
+						group({
+							name: 'stack',
+							description: 'Work on a stack.',
+							commands: [
+								{
+									name: 'move',
+									description: 'Move it.',
+									load: () => {
+										throw thrown;
+									},
+								},
+							],
+						}),
+				},
+			},
+		],
+		session,
+	});
+
 describe('describeProgram', () => {
-	test('the whole tree of a program is its name, exits, variables and every leaf', async () => {
-		expect(await describeProgram(pr)).toEqual({
+	test('the whole tree of a program is its name, exits, variables, globals and every leaf', async () => {
+		const described = await describeProgram(pr);
+		expect(described).toEqual({
 			name: 'pr',
 			exits: EXITS,
 			variables: VARIABLES,
+			globals: [DRY_RUN, JSON_GLOBAL, ...AFTER_DRY_RUN],
 			leaves: [
 				{
 					path: ['land'],
@@ -158,7 +248,7 @@ describe('describeProgram', () => {
 					built: true,
 					fields: [
 						{
-							kind: 'option',
+							kind: 'flag',
 							names: ['-m', '--mode'],
 							metavar: 'TYPE',
 							description: 'How it lands.',
@@ -167,39 +257,61 @@ describe('describeProgram', () => {
 							required: false,
 						},
 						{
-							kind: 'option',
+							kind: 'flag',
 							names: ['--onto'],
 							metavar: 'BASE',
-							description: '',
 							required: false,
+						},
+						{
+							kind: 'flag',
+							names: ['--token'],
+							metavar: 'TOKEN',
+							required: false,
+							secret: true,
 						},
 						// Optique documents a leaf's options ahead of its arguments.
 						{
 							kind: 'argument',
-							names: [],
 							metavar: 'BRANCH',
 							description: 'The branch to land.',
 							required: true,
 						},
-						DRY_RUN,
-						JSON_GLOBAL,
-						...AFTER_DRY_RUN,
 					],
-					effects: { writes: [{ record: 'branch', mode: 'removes' }] },
+					effects: { writes: [{ record: 'branch' }] },
 				},
 				{
 					path: ['stack', 'move'],
 					spelling: 'pr stack move',
 					description: 'Move it.',
 					built: false,
-					fields: [DRY_RUN, JSON_GLOBAL, ...AFTER_DRY_RUN],
+					fields: [],
 				},
+				{
+					path: ['env', 'deploy'],
+					spelling: 'pr env <ENV> deploy',
+					description: 'Deploy to it.',
+					built: true,
+					fields: [
+						{
+							kind: 'operand',
+							metavar: 'ENV',
+							description: 'The environment.',
+							choices: ['dev', 'prod'],
+							required: false,
+						},
+					],
+				},
+				BUILDER_LEAF,
+				COMPLETION_LEAF,
 			],
 		});
+		expect(JSON.stringify(described)).not.toContain('hunter2');
 	});
 
 	test('the whole tree loads every route once and reads each leaf from what it loaded', async () => {
+		LOADS.length = 0;
 		const described = await describeProgram(fixture);
+		expect(LOADS).toEqual(['infra']);
 		expect(described.name).toBe('fx');
 		expect(described.exits).toEqual(EXIT_CODES);
 		expect(
@@ -226,19 +338,27 @@ describe('describeProgram', () => {
 					writes: [{ record: 'service', mode: 'replaces' }],
 				},
 			],
-			['fx dev stop', { writes: ['service'] }],
+			['fx dev stop', { writes: [{ record: 'service' }] }],
 			['fx doctor', { reads: ['config', 'service'] }],
+			['fx i', undefined],
+			['fx completion', undefined],
 		]);
+		expect(described.globals).toEqual(GLOBALS);
 		expect(described.leaves[0]?.fields).toEqual([
 			{
-				kind: 'option',
+				kind: 'flag',
 				names: ['-e', '--env'],
 				metavar: 'ENV',
-				description: '',
 				required: true,
 			},
-			...GLOBALS,
 		]);
+	});
+
+	test('the whole tree lists completion as the root page does', async () => {
+		const { stdout } = await runPr(['--help']);
+		expect(stdout).toMatch(
+			new RegExp(`^ +completion +${COMPLETION_DESCRIPTION}$`, 'm'),
+		);
 	});
 
 	test('the whole tree prints as one JSON object for help --json where the program declares no --json', async () => {
@@ -250,12 +370,17 @@ describe('describeProgram', () => {
 		);
 	});
 
-	test('the whole tree prints for help --json where the program declares --json too', async () => {
-		const { code, stdout } = await runPr(['help', '--json']);
-		expect(code).toBe(0);
-		expect(JSON.parse(stdout)).toEqual(
-			jsonOf(await describeProgram(pr)),
-		);
+	test('the whole tree prints for help --json where the program declares --json too, a global before it or after', async () => {
+		const whole = jsonOf(await describeProgram(pr));
+		for (const argv of [
+			['help', '--json'],
+			['-v', 'help', '--json'],
+			['help', '--json', '--config', 'none.toml'],
+		]) {
+			const { code, stdout } = await runPr(argv);
+			expect(code).toBe(0);
+			expect(JSON.parse(stdout)).toEqual(whole);
+		}
 	});
 
 	test('the whole tree is cut to the leaves of the command help <command path> --json names', async () => {
@@ -282,33 +407,40 @@ describe('describeProgram', () => {
 				leaves: whole.leaves.filter(({ path }) => path[0] === 'spec'),
 			}),
 		);
-
-		const operandsOf = (spelling: string) =>
+		expect(
 			described.leaves
-				.find(found => found.spelling === spelling)
-				?.fields.filter(({ kind }) => kind === 'operand');
-
-		expect(operandsOf('fx spec <SPEC> task <TASK> log')).toEqual([
+				.find(found => found.spelling.endsWith('log'))
+				?.fields.filter(({ kind }) => kind === 'operand'),
+		).toEqual([
 			{
 				kind: 'operand',
-				names: [],
 				metavar: 'SPEC',
 				description: 'The spec.',
-				required: true,
+				required: false,
 			},
 			{
 				kind: 'operand',
-				names: [],
 				metavar: 'TASK',
 				description: 'The task.',
 				required: false,
 			},
 		]);
-		expect(
-			operandsOf('fx spec <SPEC> task <TASK> claim')?.map(
-				({ required }) => required,
+	});
+
+	test('the whole tree is cut to one leaf by help <leaf> --json, which loads no route off its path', async () => {
+		LOADS.length = 0;
+		const { code, stdout } = await run(['help', 'doctor', '--json']);
+		expect(code).toBe(0);
+		expect(LOADS).toEqual([]);
+		const { leaves } = JSON.parse(stdout) as { leaves: unknown[] };
+		expect(leaves).toEqual(
+			jsonOf(
+				(await describeProgram(fixture)).leaves.filter(
+					({ path }) => path[0] === 'doctor',
+				),
 			),
-		).toEqual([true, true]);
+		);
+		expect(leaves).toHaveLength(1);
 	});
 
 	test('the whole tree is left to help as it was for a path that names no command', async () => {
@@ -316,56 +448,74 @@ describe('describeProgram', () => {
 		expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
 	});
 
-	test('the whole tree is not asked by a --json after --, or by a leaf run', async () => {
-		const quoted = await runPr(['help', '--', '--json']);
-		expect(quoted.stdout).not.toStartWith('{');
+	test('the whole tree is not asked by a --json after --, as an option value, beside an unknown option, or by a leaf run', async () => {
+		LOADS.length = 0;
+		for (const argv of [
+			['help', '--', '--json'],
+			['help', '--config', '--json'],
+			['help', '--bogus', '--json'],
+		]) {
+			const { stdout } = await run(argv);
+			expect(stdout).not.toContain('"leaves"');
+		}
+		expect(LOADS).toEqual([]);
 		const ran = await runPr(['--dry-run', '--json', 'stack', 'move']);
 		expect(ran.stdout).not.toContain('"leaves"');
 	});
 
 	test('the whole tree fails naming the route whose loader throws', async () => {
-		const broken = program({
-			name: 'pr',
-			commands: [
-				{
-					name: 'stack',
-					description: 'Work on a stack.',
-					group: {
-						members: [{ name: 'move', description: 'Move it.' }],
-						whole: () =>
-							group({
-								name: 'stack',
-								description: 'Work on a stack.',
-								commands: [
-									{
-										name: 'move',
-										description: 'Move it.',
-										load: () => {
-											throw new Error('no such module');
-										},
-									},
-								],
-							}),
-					},
-				},
-			],
-			session,
-		});
+		const broken = brokenBy(new Error('no such module'));
 		expect(describeProgram(broken)).rejects.toThrow(
 			'stack move does not load: no such module',
 		);
-		const { code, stdout } = await runCaptured(
+		const { code, stdout, stderr } = await runCaptured(
 			broken.run,
 			['help', '--json'],
 			{ load: hermetic(prConfig) },
 		);
 		expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
+		expect(stderr).toContain(
+			'stack move does not load: no such module',
+		);
 	});
 
-	test('a program copied field by field is refused', () => {
-		expect(describeProgram({ ...pr })).rejects.toThrow(
-			'describeProgram takes what program() answered',
+	test('the whole tree fails as the refusal a loader throws, its exit code and what to try kept', async () => {
+		const broken = brokenBy(
+			new Refusal('no checkout', { try: ['pr land'] }),
 		);
+		const thrown = await describeProgram(broken).catch(
+			(error: unknown) => error,
+		);
+		expect(thrown).toBeInstanceOf(Refusal);
+		expect(thrown).toMatchObject({
+			message: 'stack move does not load: no checkout',
+			exitCode: 2,
+			try: ['pr land'],
+		});
+		const { code, stdout, stderr } = await runCaptured(
+			broken.run,
+			['help', '--json'],
+			{ load: hermetic(prConfig) },
+		);
+		expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
+		expect(stderr).toContain('stack move does not load: no checkout');
+		expect(stderr).toContain('Try: pr land');
+		const off = await runCaptured(
+			broken.run,
+			['help', 'land', '--json'],
+			{ load: hermetic(prConfig) },
+		);
+		expect(off.code).toBe(0);
+	});
+
+	test('a program copied field by field is refused with a TypeError', async () => {
+		const thrown = await describeProgram({ ...pr }).catch(
+			(error: unknown) => error,
+		);
+		expect(thrown).toBeInstanceOf(TypeError);
+		expect(thrown).toMatchObject({
+			message: expect.stringContaining('A copy or a wrapper'),
+		});
 	});
 });
 
@@ -380,7 +530,7 @@ describe('the variables', () => {
 		expect(page).toContain(
 			[
 				'Variables:',
-				'  PR_CONFIG                   The config file, over the default location.',
+				`  PR_CONFIG                   ${CONFIG_DESCRIPTION}`,
 				`  PR_ROOT                     ${ROOT_DESCRIPTION}`,
 				'  PR_REMOTE',
 				'',
@@ -390,13 +540,18 @@ describe('the variables', () => {
 		expect(stdout.indexOf('Flags:')).toBeLessThan(
 			stdout.indexOf('Variables:'),
 		);
-		expect((await runPr(['help'])).stdout).toBe(stdout);
+		for (const argv of [['help'], ['-v', '--help']])
+			expect((await runPr(argv)).stdout).toBe(stdout);
+		expect((await runPr(['help', '-v'])).stdout).toContain(
+			'Variables:',
+		);
 	});
 
 	test('the variables a program reads are listed on no page but the root', async () => {
 		for (const argv of [
 			['stack', '--help'],
 			['help', 'land'],
+			['help', '-v', 'stack'],
 		])
 			expect((await runPr(argv)).stdout).not.toContain('Variables:');
 		expect((await runPr([])).stderr).toContain('Variables:');
@@ -407,6 +562,28 @@ describe('the variables', () => {
 		expect(
 			(JSON.parse(stdout) as { variables: unknown }).variables,
 		).toEqual(VARIABLES);
+	});
+
+	test('the variables a program reads are none over a config built by hand that lists none', async () => {
+		const { variables: _, ...bare } = prConfig;
+		const built = commands(bare).over();
+		const plain = built.program({
+			name: 'pr',
+			commands: [
+				built.leaf({
+					name: 'land',
+					description: 'Land it.',
+					plan: nothing,
+				}),
+			],
+			session,
+		});
+		expect((await describeProgram(plain)).variables).toEqual([]);
+		const { stdout } = await runCaptured(plain.run, ['--help'], {
+			load: hermetic(bare),
+		});
+		expect(stdout).toContain('Exit codes:');
+		expect(stdout).not.toContain('Variables:');
 	});
 });
 
@@ -443,7 +620,7 @@ describe('manifestAt', () => {
 		},
 	];
 
-	test('marks a leaf not built, and a group none of whose leaves is', () => {
+	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one', () => {
 		const manifest = manifestAt(ROUTES, ['ship']);
 		expect(manifest?.description).toBe('Ship it.');
 		expect(manifest?.leaves).toEqual({

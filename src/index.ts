@@ -10,12 +10,14 @@ export {
 } from './core/builders.ts';
 export type { Landing, LandedOperand } from './core/builders.ts';
 export * from './core/confirm.ts';
-export type { DeclaredVariable } from './core/config.ts';
+export type { VariableDescription } from './core/config.ts';
 export { describeProgram } from './core/describe.ts';
 export type {
+	EffectsDescription,
 	FieldDescription,
 	LeafDescription,
 	ProgramDescription,
+	WriteDescription,
 } from './core/describe.ts';
 export { effectsOf } from './core/effects.ts';
 export type { Effects, Write } from './core/effects.ts';
