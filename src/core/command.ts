@@ -405,10 +405,11 @@ export interface OperandSpec<V, C extends Context = Context> {
 	 */
 	readonly resolve?: Resolver<C>;
 	/**
-	 * The word a spelling a refusal says to try carries in the operand's
-	 * place, where it answers one; `<METAVAR>` stands there otherwise. It
-	 * only spells: no run reads it, and `resolve` is never called for a
-	 * spelling. A `Refusal` it throws answers none.
+	 * Spells the operand in a refusal's `Try:` lines where the run left
+	 * it out; no run reads it and `resolve` is not called. `ctx` is a
+	 * screen's, so `dryRun`, `json` and `yes` are false, scoped by the
+	 * operands above; its `prompt` refuses and its `stdin` is empty. A
+	 * `Refusal` answers none; any other error ends the run.
 	 */
 	readonly fill?: (ctx: C) => Awaitable<string | undefined>;
 }

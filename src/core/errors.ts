@@ -7,13 +7,7 @@ export interface RefusalOptions {
 	readonly detail?: readonly string[];
 	/** The code the run exits with, `REFUSED` by default. */
 	readonly code?: number;
-	/**
-	 * Spellings to try in place of what was refused, each a whole command
-	 * line from the program's name, where a word in angle brackets,
-	 * `<SPEC>`, stands for a value to supply: stderr prints one `Try: `
-	 * line for each under the reason, and a `--json` run answers them as
-	 * `try`.
-	 */
+	/** Command lines to try instead; a `<SPEC>` word stands for a value. */
 	readonly try?: readonly string[];
 }
 
@@ -25,7 +19,6 @@ export class Refusal extends Error {
 	override readonly name = 'Refusal';
 	readonly detail: readonly string[];
 	readonly exitCode: number;
-	/** The spellings to try instead; none unless it was given some. */
 	readonly try: readonly string[];
 
 	constructor(
