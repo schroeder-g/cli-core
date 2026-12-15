@@ -1,7 +1,9 @@
 import {
+	computed,
 	effectsOf,
 	log,
 	NOT_BUILT_MARK,
+	secret,
 	tryLines,
 } from '@four7/cli-core';
 import type { VersionReport } from '@four7/cli-core';
@@ -35,6 +37,8 @@ export const entries = {
 	routesOf,
 	effectsOf,
 	tryLines,
+	secret,
+	computed,
 	assertAgentReady,
 	NOT_BUILT_MARK,
 };
