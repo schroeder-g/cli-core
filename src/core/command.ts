@@ -213,6 +213,11 @@ export interface Route<C extends Context = Context> {
 	/** Other words that name it, as a group's `aliases` do. */
 	readonly aliases?: readonly string[];
 	/**
+	 * A leaf `notBuilt` plans, which help marks ` (not built)` before
+	 * it loads; a group answers from its members.
+	 */
+	readonly unbuilt?: true;
+	/**
 	 * Loads the command alone; absent for a group, and for a member
 	 * that loads with its group's `whole`.
 	 */

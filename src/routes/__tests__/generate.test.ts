@@ -8,7 +8,13 @@ import {
 	writeUnder,
 } from '../../testing/index.ts';
 import { routesOf, writeRoutes } from '../index.ts';
-import { COMMANDS_ENTRY, leafOf, TINY, treeIn } from './trees.ts';
+import {
+	COMMANDS_ENTRY,
+	leafOf,
+	TINY,
+	treeIn,
+	unbuiltLeafOf,
+} from './trees.ts';
 
 const scratch = scratchDirs();
 
@@ -151,6 +157,49 @@ describe('routesOf', () => {
 		await refused(
 			routesOf({ entry: join(root, 'index.ts') }),
 			'infra up is described by its route as "Bring it up." but by its command as "Start it."',
+		);
+	});
+
+	/** A tree whose group `infra` holds one hand-written route, `up`. */
+	const routing = (route: string, up: string) =>
+		tree({
+			'index.ts': `import { infra } from './infra.ts';\nexport const COMMANDS = [infra];`,
+			'infra.ts': `export const infra = group({ name: 'infra', description: 'Infra.', commands: [{ name: 'up', description: 'The up.', ${route}load: () => import('./up.ts').then(module => module.up) }] });`,
+			'up.ts': `export const up = ${up};`,
+		});
+
+	test('refuses a route that says unbuilt of a command that is built', async () => {
+		const root = routing('unbuilt: true, ', leafOf('up'));
+		await refused(
+			routesOf({ entry: join(root, 'index.ts') }),
+			'infra up is unbuilt by its route but built by its command',
+		);
+	});
+
+	test('refuses a route that leaves unbuilt out of a command notBuilt plans', async () => {
+		const root = routing('', unbuiltLeafOf('up'));
+		await refused(
+			routesOf({ entry: join(root, 'index.ts') }),
+			'infra up is built by its route but unbuilt by its command: its route takes unbuilt: true',
+		);
+	});
+
+	test('reads a route that says unbuilt of a command notBuilt plans', async () => {
+		const root = routing('unbuilt: true, ', unbuiltLeafOf('up'));
+		const { text } = await routesOf({ entry: join(root, 'index.ts') });
+		expect(text).toContain(
+			'description: "The up.",\n\t\t\t\t\tunbuilt: true,',
+		);
+	});
+
+	test('refuses a group route that says unbuilt, which its commands answer', async () => {
+		const root = tree({
+			'index.ts': `import { infra } from './infra.ts';\nexport const COMMANDS = [{ name: 'infra', description: 'Infra.', unbuilt: true, group: { whole: () => import('./infra.ts').then(module => module.infra), members: [{ name: 'up', description: 'The up.', unbuilt: true }] } }];`,
+			'infra.ts': `export const infra = group({ name: 'infra', description: 'Infra.', commands: [${unbuiltLeafOf('up')}] });`,
+		});
+		await refused(
+			routesOf({ entry: join(root, 'index.ts') }),
+			'infra is a group, whose route takes no unbuilt: its commands answer',
 		);
 	});
 });

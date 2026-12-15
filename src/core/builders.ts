@@ -113,6 +113,25 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
+/** What closes the description of a command that only refuses. */
+export const NOT_BUILT_MARK = ' (not built)';
+
+// Each command's description as its spec or route wrote it, which a
+// marked one no longer shows.
+const DECLARED = new WeakMap<object, string>();
+
+/** `description` as a listing prints it: marked unless `built`. */
+const described = (description: string, built: boolean): Message =>
+	doc(built ? description : `${description}${NOT_BUILT_MARK}`);
+
+/**
+ * The description `parser` was declared with, the mark left out; none
+ * for a parser no builder here made.
+ */
+export const declaredDescription = (
+	parser: object,
+): string | undefined => DECLARED.get(parser);
+
 /** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
 	footer: string | readonly string[] | undefined,
@@ -264,14 +283,20 @@ export function commandAt<C extends Context>(
 
 /**
  * Whether `parser` is built: a leaf whose planner is not `notBuilt`,
- * or a group any command under which is.
+ * or a group any command under which is; a route's stand-in answers
+ * for its route.
  */
 export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
 	return members === undefined
 		? !UNBUILT.has(parser)
-		: members.some(isBuilt);
+		: anyBuilt(members);
 };
+
+/** Whether a group of `commands` is built: any of them is. */
+function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
+	return commands.some(isBuilt);
+}
 
 /** Whether `parser` is a leaf that runs past a root or config refusal. */
 export const isTolerant = (parser: object | undefined): boolean =>
@@ -363,10 +388,11 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 				},
 			})),
 			{
-				description: doc(spec.description),
+				description: described(spec.description, plan !== notBuilt),
 				footer: footerMessage(spec.footer),
 			},
 		);
+		DECLARED.set(built, spec.description);
 		if (plan === notBuilt) UNBUILT.add(built);
 		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;
@@ -391,7 +417,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	): CommandParser<C> => {
 		const [alias, ...more] = aliases;
 		const parsed = command(name, inner, {
-			description: doc(description),
+			description: described(description, anyBuilt(built.commands)),
 			footer: footerMessage(footer),
 			usageLine: synopsis,
 			...(alias === undefined ? {} : { aliases: [alias, ...more] }),
@@ -399,6 +425,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		const found =
 			alias === undefined ? parsed : unoffering(parsed, aliases);
 		GROUPS.set(found, built);
+		DECLARED.set(found, description);
 		return found;
 	};
 
@@ -481,8 +508,9 @@ const unloaded = (name: string) => () => {
 
 /**
  * The command `route` stands for, as help and completion show it: a
- * leaf that takes nothing, or a group of `commands`, its members'
- * stand-ins by default, its operand read as any word.
+ * leaf that takes nothing, unbuilt where its route says so, or a group
+ * of `commands`, its members' stand-ins by default, its operand read as
+ * any word.
  */
 export function standIn<C extends Context>(
 	route: Route<C>,
@@ -492,17 +520,20 @@ export function standIn<C extends Context>(
 	const { name, description, aliases = [] } = route;
 	if (route.group === undefined) {
 		const [alias, ...more] = aliases;
-		return command(
+		const stood = command(
 			name,
 			map(section(FLAGS_SECTION, NO_ARGS), (): Command<C> => ({
 				plan: unloaded(name),
 			})),
 			{
-				description: doc(description),
+				description: described(description, route.unbuilt !== true),
 				footer: NO_FOOTER,
 				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},
 		);
+		DECLARED.set(stood, description);
+		if (route.unbuilt === true) UNBUILT.add(stood);
+		return stood;
 	}
 	const { operand, footer, members } = route.group;
 	const held = commands ?? members.map(member => standIn(member));
