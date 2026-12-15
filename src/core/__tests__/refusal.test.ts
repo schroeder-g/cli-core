@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { escapeRegExp } from 'es-toolkit';
-
 import {
 	argument,
 	flag,
@@ -10,7 +8,11 @@ import {
 	optional,
 	string,
 } from '../../args/index.ts';
-import { hermetic, runCaptured } from '../../testing/index.ts';
+import {
+	hermetic,
+	runCaptured,
+	usageError,
+} from '../../testing/index.ts';
 import { Refusal, UsageError } from '../errors.ts';
 import { secret as marked } from '../command.ts';
 import { commands } from '../program.ts';
@@ -58,8 +60,10 @@ const refuser = (
 		...spec,
 	});
 
+const opts = { load: hermetic(config) };
+
 const run = (argv: readonly string[], defined = refuser()) =>
-	runCaptured(defined.run, argv, { load: hermetic(config) });
+	runCaptured(defined.run, argv, opts);
 
 describe('a refusal', () => {
 	test('prints its reason, then its detail indented, and exits with its code', async () => {
@@ -270,46 +274,41 @@ const withJson = spelling({ globals: { json: true } });
 const UNEXPECTED = (word: string) =>
 	`Unexpected option or argument: "${word}".`;
 
-const refusedWith = (
-	usage: string,
-	word: string,
-	spellings: readonly string[] = [],
-	after: readonly string[] = [],
-) =>
-	expect.stringMatching(
-		new RegExp(
-			`^${escapeRegExp(`Usage: ${usage}`)}[^\\n]*\\n${[
-				`Error: ${UNEXPECTED(word)}`,
-				...spellings.map(spelt => `Try: ${spelt}`),
-				...after,
-			]
-				.map(escapeRegExp)
-				.join('\\n')}\\n$`,
-		),
-	);
-
 describe('a refused word', () => {
 	test('names the full spelling of every leaf of that name, from the program through each group and operand, the words after it carried', async () => {
 		expect(await run(['spec', 'x', 'land'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec ', 'land', ['pr spec x task land']),
+			stderr: (
+				await usageError(
+					plain.run,
+					['spec'],
+					UNEXPECTED('land'),
+					opts,
+					['Try: pr spec x task land'],
+				)
+			).stderr,
 		});
 		expect(
 			await run(['spec', 'x', 'log', '--text', 'it is done'], plain),
 		).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec ', 'log', [
-				"pr spec x task log --text 'it is done'",
-				// audit's log reads no `--text`, so its value is not shown.
-				'pr audit log --text <VALUE>',
-			]),
+			stderr: (
+				await usageError(plain.run, ['spec'], UNEXPECTED('log'), opts, [
+					"Try: pr spec x task log --text 'it is done'", // audit's log reads no `--text`, so its value is not shown.
+					'Try: pr audit log --text <VALUE>',
+				])
+			).stderr,
 		});
 		expect(await run(['trail'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr ', 'trail', ['pr audit trail']),
+			stderr: (
+				await usageError(plain.run, [], UNEXPECTED('trail'), opts, [
+					'Try: pr audit trail',
+				])
+			).stderr,
 		});
 	});
 
@@ -317,18 +316,22 @@ describe('a refused word', () => {
 		expect(await run(['--dry-run', '-v', 'trail'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr ', 'trail', [
-				'pr --dry-run -v audit trail',
-			]),
+			stderr: (
+				await usageError(plain.run, [], UNEXPECTED('trail'), opts, [
+					'Try: pr --dry-run -v audit trail',
+				])
+			).stderr,
 		});
 		expect(
 			await run(['--dry-run', 'adit', 'trail', '-v'], plain),
 		).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr ', 'adit', [
-				'pr --dry-run audit trail -v',
-			]),
+			stderr: (
+				await usageError(plain.run, [], UNEXPECTED('adit'), opts, [
+					'Try: pr --dry-run audit trail -v',
+				])
+			).stderr,
 		});
 		expect(
 			(await run(['--dry-run', '-v', 'audit', 'trail'], plain)).code,
@@ -339,19 +342,37 @@ describe('a refused word', () => {
 		expect(await run(['audit', 'lgo'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr audit ', 'lgo', ['pr audit log']),
+			stderr: (
+				await usageError(
+					plain.run,
+					['audit'],
+					UNEXPECTED('lgo'),
+					opts,
+					['Try: pr audit log'],
+				)
+			).stderr,
 		});
 		expect(await run(['spec', 'x', 'task', 'lnad'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec [SPEC] task ', 'lnad', [
-				'pr spec x task land',
-			]),
+			stderr: (
+				await usageError(
+					plain.run,
+					['spec', 'x', 'task'],
+					UNEXPECTED('lnad'),
+					opts,
+					['Try: pr spec x task land'],
+				)
+			).stderr,
 		});
 		expect(await run(['evn', 'get', 'HOME'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr ', 'evn', ['pr env get HOME']),
+			stderr: (
+				await usageError(plain.run, [], UNEXPECTED('evn'), opts, [
+					'Try: pr env get HOME',
+				])
+			).stderr,
 		});
 		for (const argv of [
 			['audit', 'x'],
@@ -362,12 +383,15 @@ describe('a refused word', () => {
 				argv,
 				code: 2,
 				stdout: '',
-				stderr: refusedWith(
-					`pr ${argv[0]} `,
-					argv[1] ?? '',
-					[],
-					[FIND],
-				),
+				stderr: (
+					await usageError(
+						plain.run,
+						[argv[0] ?? ''],
+						UNEXPECTED(argv[1] ?? ''),
+						opts,
+						[FIND],
+					)
+				).stderr,
 			});
 	});
 });
@@ -379,23 +403,41 @@ describe('a refused flag', () => {
 		).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec [SPEC] task log ', '--txt', [
-				'pr spec x task log --text done',
-			]),
+			stderr: (
+				await usageError(
+					plain.run,
+					['spec', 'x', 'task', 'log'],
+					UNEXPECTED('--txt'),
+					opts,
+					['Try: pr spec x task log --text done'],
+				)
+			).stderr,
 		});
 		expect(await run(['--dry-rn', 'logs'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr logs ', '--dry-rn', [
-				'pr --dry-run logs',
-			]),
+			stderr: (
+				await usageError(
+					plain.run,
+					['logs'],
+					UNEXPECTED('--dry-rn'),
+					opts,
+					['Try: pr --dry-run logs'],
+				)
+			).stderr,
 		});
 		expect(await run(['--confg=a.toml'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr ', '--confg=a.toml', [
-				'pr --config=a.toml',
-			]),
+			stderr: (
+				await usageError(
+					plain.run,
+					[],
+					UNEXPECTED('--confg=a.toml'),
+					opts,
+					['Try: pr --config=a.toml'],
+				)
+			).stderr,
 		});
 		for (const [typed, flags] of [
 			['-text', '--text'],
@@ -411,20 +453,24 @@ describe('a refused flag', () => {
 				),
 			});
 		// `--text` is log's and `--secret` dump's: neither is get's.
-		for (const [argv, usage, word, after = []] of [
-			[['env', 'get', 'k', '--txt'], 'pr env get ', '--txt'],
-			[['env', 'get', 'k', '--secre'], 'pr env get ', '--secre'],
-			[['env', 'get', '--json'], 'pr env get ', '--json'],
+		for (const [argv, words, word, after = []] of [
+			[['env', 'get', 'k', '--txt'], ['env', 'get'], '--txt'],
+			[['env', 'get', 'k', '--secre'], ['env', 'get'], '--secre'],
+			[['env', 'get', '--json'], ['env', 'get'], '--json'],
 			// `bogus` names no command either, so the search is pointed to.
-			[['--json', 'bogus'], 'pr ', '--json', [FIND]],
-			[['--secre'], 'pr ', '--secre'],
-			[['logs', '-x'], 'pr logs ', '-x'],
+			[['--json', 'bogus'], [], '--json', [FIND]],
+			[['--secre'], [], '--secre'],
+			[['logs', '-x'], ['logs'], '-x'],
 		] as const)
 			expect({ argv, ...(await run(argv, plain)) }).toEqual({
 				argv,
 				code: 2,
 				stdout: '',
-				stderr: refusedWith(usage, word, [], after),
+				stderr: (
+					await usageError(plain.run, words, UNEXPECTED(word), opts, [
+						...after,
+					])
+				).stderr,
 			});
 	});
 });
@@ -441,9 +487,15 @@ describe("a secret option's value", () => {
 				plain,
 			);
 			expect(flagged.stderr).toEqual(
-				refusedWith('pr env deploy ', '--forec', [
-					`pr env deploy ${shown} --force`,
-				]),
+				(
+					await usageError(
+						plain.run,
+						['env', 'deploy'],
+						UNEXPECTED('--forec'),
+						opts,
+						[`Try: pr env deploy ${shown} --force`],
+					)
+				).stderr,
 			);
 			const worded = await run(
 				['--json', 'env', 'deplyo', ...typed, '--force'],
@@ -611,10 +663,18 @@ describe('a refusal under --json', () => {
 	test('answers try as data beside the reason alone, each spelling a Try: line on stderr, and no try where there is no spelling', async () => {
 		const word = await run(['--json', 'spec', 'x', 'log'], withJson);
 		expect(word.stderr).toEqual(
-			refusedWith('pr spec ', 'log', [
-				'pr --json spec x task log',
-				'pr --json audit log',
-			]),
+			(
+				await usageError(
+					withJson.run,
+					['spec'],
+					UNEXPECTED('log'),
+					opts,
+					[
+						'Try: pr --json spec x task log',
+						'Try: pr --json audit log',
+					],
+				)
+			).stderr,
 		);
 		expect(JSON.parse(word.stdout)).toEqual({
 			error: UNEXPECTED('log'),
