@@ -93,6 +93,12 @@ import { landedAt } from './landed.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
+import { assertFallback, fallenBack } from './fallback.ts';
+import type {
+	Fallback,
+	FallbackNote,
+	FallbackRun,
+} from './fallback.ts';
 import { assertRoutes, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
@@ -201,6 +207,11 @@ export interface ProgramSpec<C extends Context, T> {
 	 * before anything else; `→ <name> <words>` by default.
 	 */
 	readonly completed?: (words: readonly string[]) => string;
+	/**
+	 * Where a root word naming no root command goes: looked up as the
+	 * operand of one operand group.
+	 */
+	readonly fallback?: Fallback<C>;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -1030,8 +1041,49 @@ const runWith = <C extends Context, T>(
 						}
 					: undefined,
 		},
-		() => runIn(compiled, argv, opts, reentered),
+		() => noting(compiled, argv, opts, reentered),
 	);
+
+/**
+ * Where `compiled`'s fallback takes `argv`: the argv it runs instead,
+ * or none, a note for its refusal left in `notes`.
+ */
+async function fellBack<C extends Context, T>(
+	{ spec, builderLeaf }: Compiled<C, T>,
+	argv: readonly string[],
+	notes: FallbackNote<unknown>[],
+	run: Omit<FallbackRun<C>, 'globals' | 'builderLeaf'>,
+): Promise<string[] | undefined> {
+	if (spec.fallback === undefined) return undefined;
+	const fell = await fallenBack(
+		spec.fallback,
+		{ ...run, globals: spec.globals, builderLeaf },
+		argv,
+	);
+	if (fell !== undefined && 'note' in fell) notes.push(fell.note);
+	return fell !== undefined && 'argv' in fell ? fell.argv : undefined;
+}
+
+/**
+ * `runIn`, then the note its fallback explains, on stderr after the
+ * refusal it ended on.
+ */
+async function noting<C extends Context, T>(
+	compiled: Compiled<C, T>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+	reentered?: Reentered<C>,
+): Promise<number> {
+	const notes: FallbackNote<unknown>[] = [];
+	const code = await runIn(compiled, argv, opts, reentered, notes);
+	const [note] = notes;
+	const { fallback } = compiled.spec;
+	if (code !== REFUSED || note === undefined || fallback === undefined)
+		return code;
+	const io = { ...streamsOf(opts), env: opts.env ?? process.env };
+	io.stderr.write(`${fallback.explain(note, io)}\n`);
+	return code;
+}
 
 /**
  * What a run builds its context from: the config it loads, once for the
@@ -1107,6 +1159,11 @@ function contexts<C extends Context, T>(
 		session,
 		root,
 		contextOf,
+		/** The context over the config `argv` names, read lexically. */
+		lexical: (argv: readonly string[]) => {
+			loadConfig({ config: configFromArgv(argv) });
+			return contextOf();
+		},
 		tolerate: (yes: boolean) => {
 			tolerant = yes;
 		},
@@ -1117,7 +1174,8 @@ async function runIn<C extends Context, T>(
 	compiled: Compiled<C, T>,
 	argv: readonly string[],
 	opts: RunProgramOptions<C, T>,
-	reentered?: Reentered<C>,
+	reentered: Reentered<C> | undefined,
+	notes: FallbackNote<unknown>[],
 ): Promise<number> {
 	const { spec, config, commands, load, builderLeaf } = compiled;
 	const { stdin, stdout, stderr } = streamsOf(opts);
@@ -1133,12 +1191,14 @@ async function runIn<C extends Context, T>(
 	);
 	const { out: writeOut, err: writeErr } = writers;
 
-	const { loadConfig, session, root, contextOf, tolerate } = contexts(
-		compiled,
-		opts,
-		reentered,
-		{ env, cwd, invocation, writers, prompts },
-	);
+	const { loadConfig, session, root, contextOf, lexical, tolerate } =
+		contexts(compiled, opts, reentered, {
+			env,
+			cwd,
+			invocation,
+			writers,
+			prompts,
+		});
 
 	const options: RunOptions = {
 		...sharedOptions(spec),
@@ -1241,8 +1301,7 @@ async function runIn<C extends Context, T>(
 		commands: readonly CommandParser<C>[] = [],
 		words: readonly string[] = [],
 	) => {
-		loadConfig({ config: configFromArgv(argv) });
-		const ctx = await scopedAt(commands, words, contextOf());
+		const ctx = await scopedAt(commands, words, lexical(argv));
 		flushCompleted(invocation);
 		return screen(
 			ctx,
@@ -1280,6 +1339,15 @@ async function runIn<C extends Context, T>(
 		const valued = valuedOptions(program.usage);
 		const read = argvReader(valued, spec.globals);
 		reading(invocation, wordsRead(loaded.commands, valued));
+		const fallen = await fellBack(compiled, argv, notes, {
+			commands: loaded.commands,
+			read,
+			valued,
+			onTerminal,
+			context: () => lexical(argv),
+		});
+		if (fallen !== undefined)
+			return await runIn(compiled, fallen, opts, reentered, notes);
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);
@@ -1315,7 +1383,7 @@ async function runIn<C extends Context, T>(
 			).catch(refusedUsage(closed, opened));
 		const alone = aloneOf(loaded.commands, valued, argv);
 		if (alone !== undefined)
-			return await runIn(compiled, alone, opts, reentered);
+			return await runIn(compiled, alone, opts, reentered, notes);
 		if (namesGroup(loaded.commands, placed, path))
 			return await usage(closed, path);
 		const value = await parse(closed, read, opened);
@@ -1370,6 +1438,7 @@ function defineProgram<C extends Context, T>(
 	);
 
 	const groupNames = commands.filter(isGroup).map(nameOf);
+	assertFallback(spec.name, spec.fallback, commands);
 
 	// The builder opens at a group, so a program of leaves alone has no
 	// builder leaf: nothing for it to open at, and Optique refuses a
