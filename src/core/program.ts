@@ -56,7 +56,6 @@ import {
 	JSON_OPTION,
 	levelFromArgv,
 	QUIET_FLAGS,
-	RESERVED_WORDS,
 	valuedOptions,
 	VERBOSE_LONG,
 	VERBOSE_SHORT,
@@ -98,7 +97,13 @@ import type {
 	LoadedConfig,
 	VariableDescription,
 } from './config.ts';
-import { declareWhole, described } from './describe.ts';
+import {
+	declaredRecords,
+	declareWhole,
+	described,
+	leafLines,
+	matching,
+} from './describe.ts';
 import type { Whole } from './describe.ts';
 import { Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
@@ -118,7 +123,7 @@ import {
 	withoutHint,
 } from './spelling.ts';
 import type { Known, RefusedRun } from './spelling.ts';
-import { assertFallback, fallenBack } from './fallback.ts';
+import { assertFallback, fallenBack, isKept } from './fallback.ts';
 import type {
 	Fallback,
 	FallbackNote,
@@ -154,6 +159,14 @@ const DETAIL_INDENT = '  ';
 const TRY_LABEL = 'Try: ';
 
 const VARIABLES_SECTION = 'Variables';
+
+const ALL_OPTION = '--all';
+
+const HELP_ASIDES: readonly string[] = [
+	JSON_OPTION,
+	ALL_OPTION,
+	...HELP_FLAGS,
+];
 
 const COMPLETION_SHELLS = [
 	'bash',
@@ -622,19 +635,27 @@ interface JsonPhase<C extends Context> {
 	readonly parsed?: boolean;
 }
 
-/** Whether `argv` flags `--json`: before any `--`, no option's value. */
-const flagsJson = (
-	argv: readonly string[],
-	valued: ReadonlySet<string> | undefined,
-): boolean => {
-	for (let at = 0; at < argv.length; at++) {
-		const token = argv[at] ?? '';
-		if (token === OPTIONS_END) return false;
-		if (token === JSON_OPTION) return true;
-		if (valued?.has(token) === true) at++;
-	}
-	return false;
-};
+/** Whether an argv flags one of `names`: before any `--`, no value. */
+const flagging =
+	(names: readonly string[]) =>
+	(
+		argv: readonly string[],
+		valued: ReadonlySet<string> | undefined,
+	): boolean => {
+		for (let at = 0; at < argv.length; at++) {
+			const token = argv[at] ?? '';
+			if (token === OPTIONS_END) return false;
+			if (names.includes(token)) return true;
+			if (valued?.has(token) === true) at++;
+		}
+		return false;
+	};
+
+const flagsJson = flagging([JSON_OPTION]);
+
+const flagsAll = flagging([ALL_OPTION]);
+
+const flagsHelp = flagging(HELP_FLAGS);
 
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
@@ -743,12 +764,7 @@ function refusedRun<C extends Context, T>(
 ): RefusedRun | undefined {
 	const valued = valuedOptions(usage);
 	const stands = landedAt(argv, valued);
-	const lead = argv[stands[0] ?? -1];
-	if (
-		lead === builderLeaf
-		|| RESERVED_WORDS.some(word => word === lead)
-	)
-		return undefined;
+	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
 	return {
 		program: spec.name,
@@ -1068,28 +1084,65 @@ const closedFor = <C extends Context, T>(
 };
 
 /**
- * `help [<command path>] --json`: the leaves under that path described
- * to `write`. None, and nothing loaded, for any other argv.
+ * What help answers ahead of Optique's page: the leaves under a command
+ * path, as JSON or one line each, or those its words find. None, and
+ * nothing loaded, for any other argv.
  */
-async function describing<C extends Context, T>(
-	{ spec, whole }: Pick<Compiled<C, T>, 'spec' | 'whole'>,
+async function helped<C extends Context, T>(
+	{
+		spec,
+		commands,
+		builderLeaf,
+		whole,
+	}: Pick<
+		Compiled<C, T>,
+		'spec' | 'commands' | 'builderLeaf' | 'whole'
+	>,
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
 	write: (line: string) => void,
 ): Promise<number | undefined> {
-	if (!flagsJson(argv, valued)) return undefined;
+	const json = flagsJson(argv, valued);
+	const all = flagsAll(argv, valued);
 	// Plain words alone: an option help does not take is help's to refuse.
-	const [lead, ...words] = argvReader(valued, spec.globals).plainWords(
-		argv.filter(token => token !== JSON_OPTION),
+	const plain = argvReader(valued, spec.globals).plainWords(
+		argv.filter(token => !HELP_ASIDES.includes(token)),
 	);
-	if (lead !== HELP) return undefined;
-	const tree = await whole(words);
-	const landed = landing(tree.commands, words);
-	if (landed.read < words.length) return undefined;
-	const under = leavesOf(tree.commands).filter(leaf =>
-		landed.path.every((name, at) => leaf.path[at] === name),
+	const asked = plain[0] === HELP;
+	if (!asked && !(json && flagsHelp(argv, valued))) return undefined;
+	const words = asked ? plain.slice(1) : plain;
+	const [first] = words;
+	const searches =
+		asked
+		&& first !== undefined
+		&& !isKept(first, builderLeaf)
+		&& !commands.some(command => namesOf(command).includes(first));
+	if (!searches && !json && !(asked && all)) return undefined;
+
+	const tree = await whole(searches ? [] : words);
+	const landed = landing(tree.commands, searches ? [] : words);
+	if (!searches && landed.read < words.length) return undefined;
+	const under = await described(
+		tree,
+		leavesOf(tree.commands).filter(leaf =>
+			landed.path.every((name, at) => leaf.path[at] === name),
+		),
 	);
-	write(JSON.stringify(await described(tree, under)));
+	const leaves = searches ? matching(under, words) : under.leaves;
+	if (searches && leaves.length === 0) {
+		const records = declaredRecords(under.leaves);
+		throw new Refusal(`no command matches ${words.join(' ')}`, {
+			detail:
+				records.length === 0
+					? []
+					: [
+							`Records a command reads or writes: ${records.join(', ')}`,
+						],
+			try: [`${spec.name} ${HELP} ${ALL_OPTION}`],
+		});
+	}
+	if (json) write(JSON.stringify({ ...under, leaves }));
+	else for (const line of leafLines(leaves)) write(line);
 	return 0;
 }
 
@@ -1827,7 +1880,7 @@ async function runIn<C extends Context, T>(
 		});
 		if (fallen !== undefined)
 			return await runIn(compiled, fallen, opts, reentered, notes);
-		const told = await describing(compiled, argv, valued, writeOut);
+		const told = await helped(compiled, argv, valued, writeOut);
 		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))

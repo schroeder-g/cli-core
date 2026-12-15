@@ -1,10 +1,11 @@
-import { COMPLETION, HELP, isGlobal, RESERVED_WORDS } from './argv.ts';
+import { COMPLETION, isGlobal, RESERVED_WORDS } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import { commandAt, landing, membersOf, namesOf } from './builders.ts';
 import { nameOf } from './command.ts';
 import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
+import { leavesOf } from './leaves.ts';
 import type { Streams } from './streams.ts';
 import { suggesting } from './surroundings.ts';
 import type { Surroundings } from './surroundings.ts';
@@ -98,7 +99,18 @@ const verbsOf = <C extends Context>(
 	return (found === undefined ? undefined : membersOf(found)) ?? [];
 };
 
-/** Whether `word` is a root command's, a reserved one or a verb's name. */
+/**
+ * Whether `word` is a root word cli-core keeps: its own, or the
+ * builder's.
+ */
+export const isKept = (
+	word: string | undefined,
+	builderLeaf: string,
+): boolean =>
+	word === builderLeaf
+	|| RESERVED_WORDS.some(reserved => reserved === word);
+
+/** Whether `word` is a root command's, a kept one or a verb's name. */
 function taken<C extends Context>(
 	{ group }: Fallback<C>,
 	{ commands, builderLeaf }: FallbackRun<C>,
@@ -106,8 +118,7 @@ function taken<C extends Context>(
 ): boolean {
 	return (
 		commands.some(command => namesOf(command).includes(word))
-		|| (RESERVED_WORDS as readonly string[]).includes(word)
-		|| word === builderLeaf
+		|| isKept(word, builderLeaf)
 		|| verbsOf(group, commands).some(verb => nameOf(verb) === word)
 	);
 }
@@ -121,11 +132,7 @@ function reachedAt<C extends Context>(
 	const words = at.map(index => argv[index] ?? '');
 	const [head] = words;
 	const completing = head === COMPLETION;
-	const lead = completing
-		? 2
-		: head === HELP || head === run.builderLeaf
-			? 1
-			: 0;
+	const lead = completing ? 2 : head === run.builderLeaf ? 1 : 0;
 	const word = words[lead];
 	const index = at[lead];
 	if (
@@ -138,9 +145,9 @@ function reachedAt<C extends Context>(
 		return undefined;
 	const purpose: OperandSite['purpose'] = completing
 		? 'complete'
-		: head === run.builderLeaf && lead === 1
+		: lead === 1
 			? 'builder'
-			: lead === 1 || run.read.wantsHelp(argv)
+			: run.read.wantsHelp(argv)
 				? 'help'
 				: 'run';
 	return {
@@ -156,8 +163,8 @@ function reachedAt<C extends Context>(
 
 /**
  * `argv` with the word at `index` replaced by the group's name and
- * `words`, the first behind a `--` where it names a verb or starts with
- * `-`.
+ * `words`, the first behind a `--` where it starts with `-` or names a
+ * verb or a leaf below the group, which unquoted is refused as one.
  */
 function rewritten<C extends Context>(
 	{ group }: Fallback<C>,
@@ -166,7 +173,12 @@ function rewritten<C extends Context>(
 	index: number,
 	words: readonly string[],
 ): string[] {
-	const verbs = verbsOf(group, commands).flatMap(namesOf);
+	const verbs = [
+		...verbsOf(group, commands).flatMap(namesOf),
+		...leavesOf(commands).flatMap(({ path, names }) =>
+			path[0] === group ? names : [],
+		),
+	];
 	const [first, ...rest] = words;
 	const operand =
 		first === undefined

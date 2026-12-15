@@ -1,6 +1,6 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
-import { commandAt } from './builders.ts';
+import { commandAt, NOT_BUILT_MARK } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
@@ -177,6 +177,48 @@ export async function described(
 			}),
 		),
 	};
+}
+
+const recordsOf = ({ effects = {} }: LeafDescription): string[] => [
+	...(effects.reads ?? []),
+	...(effects.writes ?? []).map(({ record }) => record),
+];
+
+/** Every record `leaves` declare, once each, in the tree's order. */
+export const declaredRecords = (
+	leaves: readonly LeafDescription[],
+): string[] => [...new Set(leaves.flatMap(recordsOf))];
+
+/**
+ * The leaves of `description` whose spelling past the program's name,
+ * description or records hold every word, case aside.
+ */
+export function matching(
+	{ name, leaves }: ProgramDescription,
+	words: readonly string[],
+): LeafDescription[] {
+	const sought = words.map(word => word.toLowerCase());
+	return leaves.filter(leaf => {
+		const held = [
+			leaf.spelling.slice(name.length + 1),
+			leaf.description,
+			...recordsOf(leaf),
+		].map(text => text.toLowerCase());
+		return sought.every(word => held.some(text => text.includes(word)));
+	});
+}
+
+/** One line a leaf: its spelling, then its description as help lists it. */
+export function leafLines(
+	leaves: readonly LeafDescription[],
+): string[] {
+	const width = Math.max(
+		0,
+		...leaves.map(leaf => leaf.spelling.length),
+	);
+	return leaves.map(({ spelling, description, built }) =>
+		`${spelling.padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
+	);
 }
 
 /** `program`'s whole tree; a copy or a wrapper of one is a `TypeError`. */
