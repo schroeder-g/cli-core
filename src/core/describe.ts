@@ -152,8 +152,15 @@ const effectsDescribed = ({
 			}),
 });
 
-const keyOf = ({ names, metavar }: Field): string =>
-	names.length === 0 ? (metavar ?? '') : names.join(' ');
+/** A field's name: its flag names joined by `between`, else its metavar. */
+export const fieldName = (
+	{
+		names,
+		metavar,
+	}: { readonly names: readonly string[]; readonly metavar?: string },
+	between = ' ',
+): string =>
+	names.length === 0 ? (metavar ?? '') : names.join(between);
 
 /**
  * `whole` described over `leaves`: all of its tree's, or some. A leaf
@@ -175,7 +182,7 @@ export async function described(
 	};
 
 	const globals = await fieldsAt([]);
-	const global = new Set(globals.map(keyOf));
+	const global = new Set(globals.map(field => fieldName(field)));
 
 	// The builder says which operands a leaf takes; each one's own
 	// group's page says the rest, and no leaf's page lists it.
@@ -208,7 +215,7 @@ export async function described(
 					operandsAsked(commands, leaf.path).map(operandOf),
 				);
 				const own = (await fieldsAt(leaf.path)).filter(
-					field => !global.has(keyOf(field)),
+					field => !global.has(fieldName(field)),
 				);
 				return {
 					path: [...leaf.path],

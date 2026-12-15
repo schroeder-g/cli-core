@@ -1,17 +1,19 @@
 import { isCoreLeaf } from '../core/builders.ts';
 import type { Context } from '../core/command.ts';
-import { describeProgram } from '../core/describe.ts';
+import { describeProgram, fieldName } from '../core/describe.ts';
 import type {
 	FieldDescription,
 	LeafDescription,
 } from '../core/describe.ts';
 import type { DefinedProgram } from '../core/program.ts';
 
-const nameOf = (field: FieldDescription): string => {
-	if (field.kind === 'passthrough') return 'what it passes through';
-	if (field.kind === 'flag') return field.names.join('/');
-	return field.metavar;
-};
+const nameOf = (field: FieldDescription): string =>
+	field.kind === 'passthrough'
+		? 'what it passes through'
+		: fieldName(
+				field.kind === 'flag' ? field : { ...field, names: [] },
+				'/',
+			);
 
 const lacking = (
 	{ description, fields, effects }: LeafDescription,

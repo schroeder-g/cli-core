@@ -629,6 +629,12 @@ const exitsOf = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
 
+/**
+ * What a help page is of: the root, a group, or a leaf, which lists no
+ * command.
+ */
+type Page = 'root' | 'group' | 'leaf';
+
 const searchLine = <C extends Context, T>({
 	name,
 	search,
@@ -637,21 +643,21 @@ const searchLine = <C extends Context, T>({
 
 /**
  * What closes a help page of `spec`: its footer, then its exit codes,
- * a page that `lists` commands pointing to the search between them.
+ * a page that lists commands pointing to the search between them.
  */
 const closingOf = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
-	lists?: 'root' | 'group',
+	page: Page,
 ) => {
 	const { name } = spec;
 	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
 		.join('; ');
-	const find = lists === undefined ? undefined : searchLine(spec);
+	const find = page === 'leaf' ? undefined : searchLine(spec);
 	return paragraphs(
 		prose(spec.footer),
 		prose(
-			find === undefined || lists !== 'root'
+			find === undefined || page !== 'root'
 				? undefined
 				: `Every command: ${name} help ${ALL_OPTION}, or as JSON: ${name} help ${JSON_OPTION}`,
 		),
@@ -1083,18 +1089,44 @@ function usageRefusals<C extends Context, T>(
 	};
 }
 
+/**
+ * The words `help` asks about, as `landing` walks them; none where
+ * `help` does not lead `argv`'s words.
+ */
+const helpWords = (
+	read: ArgvReader,
+	argv: readonly string[],
+): string[] | undefined => {
+	const [lead, ...words] = read.landed(argv);
+	return lead === HELP ? words : undefined;
+};
+
+/**
+ * Those words where `argv` holds beside them the globals and `asides`
+ * alone: another option is help's to refuse.
+ */
+const helpPlainly = (
+	read: ArgvReader,
+	argv: readonly string[],
+	asides: readonly string[],
+): string[] | undefined => {
+	const [lead, ...words] = read.plainWords(
+		argv.filter(token => !asides.includes(token)),
+	);
+	return lead === HELP ? words : undefined;
+};
+
 // What `help` names is judged without parsing it, so the usage above an
 // error is that of the command its words reach.
 const reached = <C extends Context>(
 	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
-	argv: readonly string[],
+	asked: readonly string[] | undefined,
 	placed: { readonly path: readonly string[] } | undefined,
 	landed: Landing<C>,
 ) =>
-	read.words(argv)[0] === HELP
-		? landing(commands, read.landed(argv).slice(1)).path
-		: (placed?.path ?? landed.path);
+	asked === undefined
+		? (placed?.path ?? landed.path)
+		: landing(commands, asked).path;
 
 // Optique writes its own usage above an invalid help command whatever
 // aboveError says; the run writes the usage it reached instead.
@@ -1168,30 +1200,24 @@ const describedPath = (
 	read: ArgvReader,
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
-): string[] | undefined => {
-	if (!flagsJson(argv, valued)) return undefined;
-	const [lead, ...words] = read.plainWords(
-		argv.filter(token => token !== JSON_OPTION),
-	);
-	return lead === HELP ? words : undefined;
-};
+): string[] | undefined =>
+	flagsJson(argv, valued)
+		? helpPlainly(read, argv, [JSON_OPTION])
+		: undefined;
 
 /** `program` closed for `argv`: the variables on the root's page alone. */
 const closedFor = <C extends Context, T>(
 	{ spec, config }: Pick<Compiled<C, T>, 'spec' | 'config'>,
 	program: Program<C>,
 	argv: readonly string[],
+	read = argvReader(valuedOptions(program.usage), spec.globals),
 ): Program<C> => {
-	const [lead, ...rest] = argvReader(
-		valuedOptions(program.usage),
-		spec.globals,
-	).landed(argv);
 	const atRoot =
-		lead === undefined || (lead === HELP && rest.length === 0);
+		(helpWords(read, argv) ?? read.landed(argv)).length === 0;
 	return closedBy(
 		program,
 		lists =>
-			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : undefined),
+			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : 'leaf'),
 		atRoot ? (config.variables ?? []) : [],
 	);
 };
@@ -1243,26 +1269,28 @@ async function found<C extends Context, T>(
  * path, as JSON or one line each, or those its words find. None, and
  * nothing loaded, for any other argv.
  */
+/** A run's reader of its argv, and the options it knows take a value. */
+interface Reading {
+	readonly read: ArgvReader;
+	readonly valued: ReadonlySet<string>;
+}
+
 async function helped<C extends Context, T>(
 	compiled: Pick<
 		Compiled<C, T>,
 		'spec' | 'commands' | 'builderLeaf' | 'whole' | 'searched'
 	>,
 	argv: readonly string[],
-	{ program, commands }: Loaded<C>,
+	{ commands }: Loaded<C>,
+	{ read, valued }: Reading,
 	write: RefusalWriters,
 ): Promise<number | undefined> {
 	const { spec, whole } = compiled;
-	const valued = valuedOptions(program.usage);
-	const read = argvReader(valued, spec.globals);
 	// A `--` that quotes an operand ends no options: one past it counts.
 	const options = unquotedOf(commands, read, argv);
 	const json = flagsJson(options, valued);
-	// Plain words alone: an option help does not take is help's to refuse.
-	const [lead, ...words] = read.plainWords(
-		argv.filter(token => !HELP_ASIDES.includes(token)),
-	);
-	if (lead !== HELP) {
+	const words = helpPlainly(read, argv, HELP_ASIDES);
+	if (words === undefined) {
 		if (!json || !flagsHelp(options, valued)) return undefined;
 		const stood = read.landed(argv);
 		const tree = await whole(stood);
@@ -1415,7 +1443,7 @@ function helpPastOperands<C extends Context>(
 		({ quoted }) => quoted,
 	).length;
 	if (!read.wantsHelp(unquoted(argv, quotes))) return undefined;
-	const asked = words[0] === HELP ? words.slice(1) : words;
+	const asked = helpWords(read, argv) ?? words;
 	const at = landing(commands, asked);
 	return at.operands.length > 0 ? { at, words: asked } : undefined;
 }
@@ -1677,6 +1705,22 @@ function announcing<C extends Context, T>(
 }
 
 /**
+ * A run's start: its invocation and writers, and its logging at the
+ * level `argv`'s globals name, which is answered.
+ */
+async function starting<C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+	reentered?: Reentered<C>,
+) {
+	const announced = announcing(spec, argv, opts, reentered);
+	const level = levelFromArgv(argv);
+	await configureLogging(level, announced.writers.err);
+	return { ...announced, level };
+}
+
+/**
  * How a run over `commands` reads its words: whether a `--` ends the
  * options, quoting no operand, and where an operand left out goes.
  */
@@ -1778,9 +1822,8 @@ async function versioned<C extends Context, T>(
 	const [word = argv.length] = landedAt(argv, valued);
 	const root = argv.slice(0, word);
 	if (!flagsVersion(root, valued)) return undefined;
-	const write = writersOver(streamsOf(opts), opts.env ?? process.env);
+	const { writers: write } = await starting(spec, root, opts);
 	const json = asksJson(spec, root, { valued });
-	await configureLogging(levelFromArgv(root), write.err);
 	try {
 		if (spec.version === undefined)
 			throw new Refusal(`${spec.name} declares no version`, {
@@ -1932,7 +1975,10 @@ async function runIn<C extends Context, T>(
 	const prompts = lineReader(stdin, stderr);
 	const env = opts.env ?? process.env;
 	const cwd = opts.cwd ?? process.cwd();
-	const { invocation, writers } = announcing(
+	// The lexical level serves what is logged before the parse; the
+	// parsed value differs from it only for an argv the parser would
+	// refuse.
+	const { invocation, writers, level } = await starting(
 		spec,
 		argv,
 		opts,
@@ -2062,19 +2108,14 @@ async function runIn<C extends Context, T>(
 		);
 	};
 
-	// The lexical level serves what is logged before the parse; the
-	// parsed value differs from it only for an argv the parser would
-	// refuse.
-	const level = levelFromArgv(argv);
 	let json = asksJson(spec, argv);
-	await configureLogging(level, writeErr);
 	try {
 		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
-		const program = closedFor(compiled, loaded.program, argv);
-		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
-		const valued = valuedOptions(program.usage);
+		const valued = valuedOptions(loaded.program.usage);
 		const read = argvReader(valued, spec.globals);
+		const program = closedFor(compiled, loaded.program, argv, read);
+		const closed = { ...loaded, program };
 		reading(invocation, wordsRead(loaded.commands, valued));
 		const fallen = await fellBack(compiled, argv, notes, {
 			commands: loaded.commands,
@@ -2085,7 +2126,8 @@ async function runIn<C extends Context, T>(
 		});
 		if (fallen !== undefined)
 			return await runIn(compiled, fallen, opts, reentered, notes);
-		const told = await helped(compiled, argv, loaded, writers);
+		const reader = { read, valued };
+		const told = await helped(compiled, argv, loaded, reader, writers);
 		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
@@ -2108,7 +2150,8 @@ async function runIn<C extends Context, T>(
 			landed.operands.length > 0
 				? undefined
 				: await place(program, read.words(argv));
-		const opened = reached(loaded.commands, read, argv, placed, landed);
+		const asked = helpWords(read, argv);
+		const opened = reached(loaded.commands, asked, placed, landed);
 		tolerate(isTolerant(commandAt(loaded.commands, opened)));
 		// A verb in an operand's place is refused before the group's
 		// screen opens, so the words read alike on and off a terminal.
@@ -2207,17 +2250,20 @@ function defineProgram<C extends Context, T>(
 					),
 				];
 
-	const over = (
-		members: readonly CommandParser<C>[],
-		more: readonly CommandParser<C>[] = [],
+	/** The program over `held`, the root's own leaves among them. */
+	const rooted = (
+		held: readonly Parser<Mode, Command<C> | BuilderRequest, unknown>[],
 	): Program<C> => {
-		const [first, ...rest] = members;
+		const [first, ...rest] = held;
 		if (first === undefined)
 			throw new Error(`${spec.name} declares no command`);
-		return withGlobals<C>(
-			or(first, ...rest, ...builder, ...more),
-			spec.globals,
-		);
+		return withGlobals<C>(or(first, ...rest), spec.globals);
+	};
+
+	const over = (members: readonly CommandParser<C>[]): Program<C> => {
+		if (members.length === 0)
+			throw new Error(`${spec.name} declares no command`);
+		return rooted([...members, ...builder]);
 	};
 
 	for (const own of builder) declareEffects(own, {});
@@ -2237,19 +2283,19 @@ function defineProgram<C extends Context, T>(
 		readonly words: readonly string[];
 	} => {
 		if (asksCompletion(argv)) {
-			const words = reader.landed(argv.slice(2));
+			const typed = argv.slice(2);
 			return {
 				purpose: 'complete',
-				words: words[0] === HELP ? words.slice(1) : words,
+				words: helpWords(reader, typed) ?? reader.landed(typed),
 			};
 		}
 		const asked = describedPath(reader, argv, standing);
 		if (asked !== undefined)
 			return { purpose: 'describe', words: asked };
+		const help = helpWords(reader, argv);
+		if (help !== undefined) return { purpose: 'help', words: help };
 		const words = reader.landed(argv);
 		const [head] = words;
-		if (head === HELP)
-			return { purpose: 'help', words: words.slice(1) };
 		if (reader.wantsHelp(argv)) return { purpose: 'help', words };
 		if (head === builderLeaf)
 			return { purpose: 'build', words: words.slice(1) };
@@ -2283,17 +2329,13 @@ function defineProgram<C extends Context, T>(
 
 	const wholeOf = (loaded: readonly CommandParser<C>[]): Whole => {
 		// Optique adds its completion command to a run, never to the tree.
-		const added = [completionStandIn<C>()];
+		const held = [...loaded, ...builder, completionStandIn<C>()];
 		return {
 			name: spec.name,
 			exits: exitsOf(spec),
 			variables: config.variables ?? [],
-			program: over(loaded, added),
-			commands: [
-				...loaded,
-				...builder,
-				...added,
-			] as unknown as Whole['commands'],
+			program: rooted(held),
+			commands: held as unknown as Whole['commands'],
 		};
 	};
 
