@@ -241,18 +241,18 @@ describe('help <word>', () => {
 				'Try: pr help --all',
 			),
 		});
-		const json = await run(
-			['help', 'zebra', '--json'],
-			defined({ globals: { json: true } }),
-		);
-		expect(json.code).toBe(2);
-		expect(JSON.parse(json.stdout)).toEqual({
-			error: 'no command matches zebra',
-			detail: [
-				'Records a command reads or writes: spec, handoff, board',
-			],
-			try: ['pr help --all'],
-		});
+		for (const of of [pr, defined({ globals: { json: true } })])
+			expect(await run(['help', 'zebra', '--json'], of)).toEqual({
+				code: 2,
+				stdout: lines(
+					'{"error":"no command matches zebra","detail":["Records a command reads or writes: spec, handoff, board"],"try":["pr help --all"]}',
+				),
+				stderr: lines(
+					'error: no command matches zebra',
+					'  Records a command reads or writes: spec, handoff, board',
+					'Try: pr help --all',
+				),
+			});
 		const bare = program({
 			name: 'bare',
 			commands: [
@@ -262,6 +262,11 @@ describe('help <word>', () => {
 		});
 		expect((await run(['help', 'zebra'], bare)).stderr).toBe(
 			lines('error: no command matches zebra', 'Try: bare help --all'),
+		);
+		expect((await run(['help', 'zebra', '--json'], bare)).stdout).toBe(
+			lines(
+				'{"error":"no command matches zebra","try":["bare help --all"]}',
+			),
 		);
 	});
 

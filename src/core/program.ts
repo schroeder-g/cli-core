@@ -105,7 +105,6 @@ import {
 	described,
 	leafLines,
 	matching,
-	namesSecret,
 } from './describe.ts';
 import { declareEffects } from './effects.ts';
 import type { Whole } from './describe.ts';
@@ -121,8 +120,9 @@ import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
+	isSecretTerm,
+	optionsOf,
 	refusalOf,
-	secretOptions,
 	siteKey,
 	takesWords,
 	withoutHint,
@@ -850,6 +850,7 @@ function refusedRun<C extends Context, T>(
 	const stands = landedAt(argv, valued);
 	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
+	const globals = globalsOf(spec.globals).usage;
 	return {
 		program: spec.name,
 		leaves: leavesOf(spec.commands),
@@ -867,10 +868,15 @@ function refusedRun<C extends Context, T>(
 			...(leaf === undefined
 				? []
 				: extractOptionNames(leaf.usage, true)),
-			...extractOptionNames(globalsOf(spec.globals).usage, true),
+			...extractOptionNames(globals, true),
 			...HELP_FLAGS,
 		],
-		secrets: secretOptions(usage),
+		options: path => {
+			const at = commandAt(commands, path);
+			const own =
+				at === undefined || membersOf(at) !== undefined ? [] : at.usage;
+			return optionsOf([...own, ...globals], HELP_FLAGS);
+		},
 	};
 }
 
@@ -1122,11 +1128,7 @@ const parseError = (lines: readonly string[]) =>
 		.replace(ERROR_LABEL, '');
 
 const entryUnrevealing = (entry: DocEntry): DocEntry => {
-	const { term } = entry;
-	const secret =
-		(term.type === 'option' && namesSecret(term.names, term.metavar))
-		|| (term.type === 'argument' && namesSecret([], term.metavar));
-	return secret
+	return isSecretTerm(entry.term)
 		? { ...entry, default: undefined, choices: undefined }
 		: entry;
 };
@@ -1241,7 +1243,7 @@ async function found<C extends Context, T>(
 			: matching(tree.commands, words);
 	if (leaves.length === 0) {
 		const records = declaredRecords(tree.commands);
-		throw new Refusal(`no command matches ${words.join(' ')}`, {
+		const none = new Refusal(`no command matches ${words.join(' ')}`, {
 			detail:
 				records.length === 0
 					? []
@@ -1250,6 +1252,9 @@ async function found<C extends Context, T>(
 						],
 			try: [`${spec.name} ${HELP} ${ALL_OPTION}`],
 		});
+		// The search is cli-core's own, so its JSON needs no declared --json.
+		if (json) return refused(none, spec, true, write);
+		throw none;
 	}
 	if (json) write.out(JSON.stringify(await described(tree, leaves)));
 	else for (const line of leafLines(spec.name, leaves)) write.out(line);
