@@ -308,7 +308,7 @@ describe('--help --json', () => {
 		] as const) {
 			const answered = await run(flagged);
 			expect(answered).toEqual(await run(asked));
-			expect(answered.stdout).toStartWith('{"name":"pr"');
+			expect(answered.stdout).toStartWith('{"version":1,"name":"pr"');
 		}
 	});
 });

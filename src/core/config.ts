@@ -324,6 +324,7 @@ export interface Config<T> {
  * variable lands, and the flags that also live in the config.
  */
 export interface DefinedConfig<T, V> extends Config<T> {
+	readonly variables: readonly VariableDescription[];
 	/**
 	 * The file a load of `path` under `env` reads, whether or not it
 	 * exists: `path`, else the one `<envPrefix>CONFIG` names, else the
