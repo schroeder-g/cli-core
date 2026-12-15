@@ -2122,7 +2122,12 @@ async function runIn<C extends Context, T>(
 		commands: readonly CommandParser<C>[] = [],
 		words: readonly string[] = [],
 	) => {
-		const ctx = await scopedAt(commands, words, lexical(argv));
+		// A `--` that quotes an operand ends no options: the globals typed
+		// past it are the run's, as its parse would read them.
+		const typed = unquotedOf(commands, read, argv);
+		if (levelFromArgv(typed) !== level)
+			await configureLogging(levelFromArgv(typed), writeErr);
+		const ctx = await scopedAt(commands, words, lexical(typed));
 		flushCompleted(invocation);
 		return screen(
 			ctx,
@@ -2133,7 +2138,7 @@ async function runIn<C extends Context, T>(
 				writeErr,
 				tree,
 				at: read.landed(invocation.words),
-				globals: read.optionTokens(unquotedOf(commands, read, argv)),
+				globals: read.optionTokens(typed),
 				again: next =>
 					runWith(compiled, next, opts, {
 						session,
