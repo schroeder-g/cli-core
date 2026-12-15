@@ -46,7 +46,13 @@ export const config = defineConfig({
 	},
 });
 
-const { leaf, group, program } = commands(config).over();
+/** The records the fixture's leaves read and write. */
+export type FixtureRecord = 'config' | 'service';
+
+const { leaf, group, program } = commands(config).over<
+	Context,
+	FixtureRecord
+>();
 
 export type FixtureConfig = typeof config.defaults;
 
@@ -77,11 +83,18 @@ export const fixture = program({
 								name: 'up',
 								description: LAZY.leaves.up,
 								args: object({ environment }),
+								effects: {
+									reads: ['config'],
+									writes: [{ record: 'service', mode: 'appends' }],
+								},
 								plan: nothing,
 							}),
 							leaf({
 								name: 'down',
 								description: LAZY.leaves.down,
+								effects: {
+									writes: [{ record: 'service', mode: 'removes' }],
+								},
 								plan: nothing,
 							}),
 						],
@@ -100,9 +113,18 @@ export const fixture = program({
 						services: optional(services),
 						fresh: flag('--fresh'),
 					}),
+					effects: {
+						reads: ['config'],
+						writes: [{ record: 'service', mode: 'replaces' }],
+					},
 					plan: nothing,
 				}),
-				leaf({ name: 'stop', description: 'Stop it.', plan: nothing }),
+				leaf({
+					name: 'stop',
+					description: 'Stop it.',
+					effects: { writes: ['service'] },
+					plan: nothing,
+				}),
 			],
 			screen: ctx => {
 				ctx.stdout.write('the dev screen\n');
@@ -113,6 +135,7 @@ export const fixture = program({
 			name: 'doctor',
 			description: 'Check it.',
 			args: object({ environment: optional(environment) }),
+			effects: { reads: ['config', 'service'] },
 			plan: nothing,
 		}),
 	],

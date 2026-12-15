@@ -71,6 +71,8 @@ import {
 	landing,
 	membersOf,
 	namesOf,
+	PARAGRAPH_BREAK,
+	paragraphs,
 	scopeOf,
 	screenAt,
 	standIn,
@@ -130,7 +132,6 @@ import { writersOver } from './writers.ts';
 import type { Environment } from './xdg.ts';
 
 /** What separates a help page's usage from the paragraphs under it. */
-const PARAGRAPH_BREAK = '\n\n';
 const USAGE_LABEL = 'Usage:';
 
 /** What the globals ask of a leaf's run, as its context carries it. */
@@ -542,15 +543,6 @@ const opensBuilder = (
 	onTerminal: boolean,
 ) => onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
 
-/** `own`, a command's footer, then `closing`, a paragraph apart. */
-const footerOf = (
-	own: Message | undefined,
-	closing: Message,
-): Message =>
-	own === undefined || own.length === 0
-		? closing
-		: [...own, ...doc(PARAGRAPH_BREAK), ...closing];
-
 /**
  * What closes every help page of `spec`: its footer, then its exit
  * codes.
@@ -559,7 +551,7 @@ const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
 	const exits = (spec.exits ?? EXIT_CODES)
 		.map(({ code, means }) => `${code} ${means}`)
 		.join('; ');
-	return footerOf(prose(spec.footer), doc(`Exit codes: ${exits}.`));
+	return paragraphs(prose(spec.footer), doc(`Exit codes: ${exits}.`));
 };
 
 /** A refusal's reason after `label`, then its detail indented. */
@@ -995,7 +987,7 @@ function closedBy<C extends Context>(
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const fragments = program.getDocFragments(...args);
 			return Object.assign(copyOf(fragments), {
-				footer: footerOf(fragments.footer, closing),
+				footer: paragraphs(fragments.footer, closing),
 			});
 		},
 	});
@@ -1920,15 +1912,28 @@ export interface Commands<
 	C extends Context,
 	T,
 	V extends Views = NoViews,
-> extends CommandBuilders<C> {
-	readonly program: (spec: ProgramSpec<C, T>) => DefinedProgram<C, T>;
+	R extends string = string,
+> extends CommandBuilders<C, R> {
+	readonly program: (
+		spec: Omit<ProgramSpec<C, T>, 'commands'> & {
+			readonly commands: readonly Member<C, R>[];
+		},
+	) => DefinedProgram<C, T>;
 	readonly present: Present<CoreViews & V>;
 }
 
 /** A program's config, waiting for the context its commands plan over. */
 export interface ConfiguredCommands<T, V extends Views = NoViews> {
-	/** The builders, the program and `present` over the context `C`. */
-	over<C extends Context = Context>(): Commands<C, T, V>;
+	/**
+	 * The builders, the program and `present` over the context `C`. `R`
+	 * names the program's records: a leaf of these builders declares no
+	 * other, and their groups and program take no command built over
+	 * others, so each `over` of one program names the same `R`.
+	 */
+	over<
+		C extends Context = Context,
+		R extends string = string,
+	>(): Commands<C, T, V, R>;
 }
 
 /**
@@ -1943,8 +1948,11 @@ export function commands<T, V extends Views = NoViews>(
 ): ConfiguredCommands<T, V> {
 	const present = presenter(views);
 	return {
-		over: <C extends Context = Context>(): Commands<C, T, V> => ({
-			...builders<C>(),
+		over: <
+			C extends Context = Context,
+			R extends string = string,
+		>(): Commands<C, T, V, R> => ({
+			...builders<C, R>(),
 			program: spec => defineProgram(config, spec),
 			present,
 		}),

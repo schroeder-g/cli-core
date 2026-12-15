@@ -29,6 +29,7 @@ import type {
 	Route,
 	Screen,
 } from './command.ts';
+import { declareEffects, effectLines } from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { flushCompleted, settled } from './resolve.ts';
@@ -40,6 +41,8 @@ import {
 } from './synopsis.ts';
 
 const NO_ARGS = object({});
+
+export const PARAGRAPH_BREAK = '\n\n';
 
 // Optique closes a page on the deepest footer, so a leaf with none would
 // show its group's.
@@ -141,6 +144,37 @@ const footerMessage = (
 		: footer.flatMap((line, at) =>
 				at === 0 ? [text(line)] : [lineBreak(), text(line)],
 			);
+
+/** `parts` a paragraph apart, an empty one left out. */
+export const paragraphs = (
+	...parts: readonly (Message | undefined)[]
+): Message =>
+	parts
+		.filter(
+			(part): part is Message => part !== undefined && part.length > 0,
+		)
+		.flatMap((part, at) =>
+			at === 0 ? part : [...doc(PARAGRAPH_BREAK), ...part],
+		);
+
+// Optique prints a footer the args report in place of the command's own,
+// so `head` opens that one too.
+const opening = <M extends Mode, T>(
+	parser: Parser<M, T, unknown>,
+	head: Message,
+): Parser<M, T, unknown> =>
+	Object.defineProperty(copyOf(parser), 'getDocFragments', {
+		value: (
+			...args: Parameters<Parser<M, T, unknown>['getDocFragments']>
+		) => {
+			const fragments = parser.getDocFragments(...args);
+			return fragments.footer === undefined
+				? fragments
+				: Object.assign(copyOf(fragments), {
+						footer: paragraphs(head, fragments.footer),
+					});
+		},
+	});
 
 /** One planner for every program's unbuilt leaves, so each is known. */
 const notBuilt = () => {
@@ -363,36 +397,45 @@ function unoffering<C extends Context>(
  * The command builders over one program's context, bound once so its
  * commands name the context nowhere else.
  */
-export function builders<C extends Context>(): CommandBuilders<C> {
+export function builders<
+	C extends Context,
+	R extends string = string,
+>(): CommandBuilders<C, R> {
 	function leaf<M extends Mode, T>(
-		spec: LeafSpec<M, T, C>,
-	): Parser<M, Command<C>, unknown>;
+		spec: LeafSpec<M, T, C, R>,
+	): Parser<M, Command<C, R>, unknown>;
 
 	function leaf(
-		spec: BareLeafSpec<C>,
-	): Parser<'sync', Command<C>, unknown>;
+		spec: BareLeafSpec<C, R>,
+	): Parser<'sync', Command<C, R>, unknown>;
 
 	function leaf<M extends Mode, T>(
-		spec: BareLeafSpec<C> | LeafSpec<M, T, C>,
-	): Parser<Mode, Command<C>, unknown> {
+		spec: BareLeafSpec<C, R> | LeafSpec<M, T, C, R>,
+	): Parser<Mode, Command<C, R>, unknown> {
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
-		const built = command(
-			spec.name,
-			map(section(FLAGS_SECTION, args), (value): Command<C> => ({
+		const effects = footerMessage(effectLines(spec.effects ?? {}));
+		const planned = map(
+			section(FLAGS_SECTION, args),
+			(value): Command<C, R> => ({
 				plan: async ctx => {
 					const resolved = await settled(value, ctx);
 					flushCompleted(ctx.invocation);
 					return plan(resolved, ctx);
 				},
-			})),
+			}),
+		);
+		const built = command(
+			spec.name,
+			effects.length === 0 ? planned : opening(planned, effects),
 			{
 				description: described(spec.description, plan !== notBuilt),
-				footer: footerMessage(spec.footer),
+				footer: paragraphs(effects, footerMessage(spec.footer)),
 			},
 		);
 		DECLARED.set(built, spec.description);
+		if (spec.effects !== undefined) declareEffects(built, spec.effects);
 		if (plan === notBuilt) UNBUILT.add(built);
 		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;
@@ -414,7 +457,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		>,
 		inner: Parser<Mode, Command<C>, unknown>,
 		built: Built,
-	): CommandParser<C> => {
+	): CommandParser<C, R> => {
 		const [alias, ...more] = aliases;
 		const parsed = command(name, inner, {
 			description: described(description, anyBuilt(built.commands)),
@@ -426,10 +469,11 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			alias === undefined ? parsed : unoffering(parsed, aliases);
 		GROUPS.set(found, built);
 		DECLARED.set(found, description);
-		return found;
+		// Its members were held to `R` where the spec was given.
+		return found as CommandParser<C, R>;
 	};
 
-	const group = (spec: GroupSpec<C>): CommandParser<C> => {
+	const group = (spec: GroupSpec<C, R>): CommandParser<C, R> => {
 		const commands = standingIn(spec.name, spec.commands);
 		const [first, ...rest] = commands;
 		if (first === undefined)
@@ -441,15 +485,15 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			remake: built =>
 				group({
 					...spec,
-					commands: built as readonly CommandParser<C>[],
+					commands: built as readonly CommandParser<C, R>[],
 				}),
 			footer: spec.footer,
 		});
 	};
 
 	const operandGroup = <V, D extends C>(
-		spec: OperandGroupSpec<C, V, D>,
-	): CommandParser<C> => {
+		spec: OperandGroupSpec<C, V, D, R>,
+	): CommandParser<C, R> => {
 		const commands = standingIn(spec.name, spec.commands);
 		const { alone } = spec;
 		if (
@@ -479,7 +523,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			remake: built =>
 				operandGroup({
 					...spec,
-					commands: built as readonly CommandParser<D>[],
+					commands: built as readonly CommandParser<D, R>[],
 				}),
 			footer: spec.footer,
 			operandDescription: spec.operand.description,
