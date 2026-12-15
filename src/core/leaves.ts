@@ -1,14 +1,17 @@
 import { formatMessage } from '@optique/core/message';
 
-import { declaredOf, isBuilt, isRoute, namesOf } from './builders.ts';
+import {
+	declaredDescription,
+	declaredOf,
+	isBuilt,
+	isRoute,
+	namesOf,
+} from './builders.ts';
 import { nameOf } from './command.ts';
 import type { Context, Member, Route } from './command.ts';
 import { shellWord } from './plan.ts';
 
 const NO_FILLS: ReadonlyMap<string, string> = new Map();
-
-/** Mirrors the mark a listing appends to a command not built. */
-const NOT_BUILT_MARK = ' (not built)';
 
 export interface Leaf {
 	readonly path: readonly string[];
@@ -24,6 +27,7 @@ export interface Leaf {
 
 type Sites = Leaf['operands'];
 
+// What a parser no builder here made lists itself as.
 const listed = (
 	parser: Exclude<Member<never>, Route<never>>,
 ): string => {
@@ -35,16 +39,6 @@ const listed = (
 				quotes: false,
 			});
 	return '';
-};
-
-/** The listed description less the not-built mark, as a route holds it. */
-const descriptionOf = (
-	parser: Exclude<Member<never>, Route<never>>,
-): string => {
-	const text = listed(parser);
-	return !isBuilt(parser) && text.endsWith(NOT_BUILT_MARK)
-		? text.slice(0, -NOT_BUILT_MARK.length)
-		: text;
 };
 
 const routed = (
@@ -60,7 +54,7 @@ const routed = (
 				names: [route.name, ...(route.aliases ?? [])],
 				operands: sites,
 				description: route.description,
-				built: !('unbuilt' in route && route.unbuilt === true),
+				built: route.unbuilt !== true,
 			},
 		];
 	const { operand, members } = route.group;
@@ -86,7 +80,7 @@ const under = (
 				path,
 				names,
 				operands: sites,
-				description: descriptionOf(member),
+				description: declaredDescription(member) ?? listed(member),
 				built: isBuilt(member),
 			},
 		];

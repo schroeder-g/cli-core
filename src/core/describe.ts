@@ -1,7 +1,7 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
-import { commandAt, NOT_BUILT_MARK } from './builders.ts';
+import { commandAt, listedAs } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
@@ -277,7 +277,7 @@ export function leafLines(
 	const spellings = leaves.map(leaf => spelled(program, leaf));
 	const width = Math.max(0, ...spellings.map(({ length }) => length));
 	return leaves.map(({ description, built }, at) =>
-		`${(spellings[at] ?? '').padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
+		`${(spellings[at] ?? '').padEnd(width)}  ${listedAs(description, built)}`.trimEnd(),
 	);
 }
 

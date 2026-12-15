@@ -126,8 +126,13 @@ export const NOT_BUILT_MARK = ' (not built)';
 const DECLARED = new WeakMap<object, string>();
 
 /** `description` as a listing prints it: marked unless `built`. */
+export const listedAs = (
+	description: string,
+	built: boolean,
+): string => (built ? description : `${description}${NOT_BUILT_MARK}`);
+
 const described = (description: string, built: boolean): Message =>
-	doc(built ? description : `${description}${NOT_BUILT_MARK}`);
+	doc(listedAs(description, built));
 
 /**
  * The description `parser` was declared with, the mark left out; none
