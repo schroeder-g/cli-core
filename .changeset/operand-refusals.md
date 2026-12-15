@@ -10,4 +10,4 @@ An operand typed after its verb changes what a refusal prints too. Where an oper
 
 No spelling shows a secret option's value past a `--` that quotes an operand, and the value of an option named like a secret that the loaded tree does not hold, one behind a route the run never loaded, is spelled `<VALUE>`.
 
-A program with a root `fallback` reads this too: a word its `lookup` confirms that names a leaf below the fallback's group, `fx claim` rewritten to `fx spec claim`, is now refused with `Try: fx spec <SPEC> task claim` where it ran before. The fallback quotes only a word that names one of the group's own verbs.
+A root `fallback` is not refused so: a word its `lookup` answers that names a leaf below the fallback's group is put behind a `--`, as one that names a verb of the group is, so it stays the operand.
