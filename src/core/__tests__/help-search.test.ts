@@ -5,13 +5,13 @@ import { withDefault } from '@optique/core/modifiers';
 import { option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 
-import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
 import { config, LOADS, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
+import { runOf } from './operands.ts';
 
 type PrRecord = 'spec' | 'handoff' | 'board';
 
@@ -114,10 +114,7 @@ const defined = (
 
 const pr = defined();
 
-const opts = { load: hermetic(config) };
-
-const run = (argv: readonly string[], of = pr) =>
-	runCaptured(of.run, argv, opts);
+const run = (argv: readonly string[], of = pr) => runOf(of)(argv);
 
 const lines = (...found: string[]) => `${found.join('\n')}\n`;
 
