@@ -8,6 +8,7 @@ import {
 } from '../core/builders.ts';
 import type { CommandParser } from '../core/command.ts';
 import { spares } from '../core/operands.ts';
+import { namesSecret } from '../core/spelling.ts';
 import type { Field, Filled } from './fields.ts';
 
 type Commands = readonly CommandParser<never>[];
@@ -23,7 +24,9 @@ function operandField(commands: Commands, group: readonly string[]) {
 		metavar: operand.metavar,
 		description: operand.description ?? '',
 		required: true,
-		secret: false,
+		secret:
+			operand.value.choices === undefined
+			&& namesSecret([], operand.metavar),
 		operand: {
 			group: [...group],
 			verbs: (membersOf(parser) ?? []).flatMap(namesOf),
