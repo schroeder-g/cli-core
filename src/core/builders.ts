@@ -116,6 +116,8 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
+const OWN_LEAVES = new WeakMap<object, readonly string[]>();
+
 /** What closes the description of a command that only refuses. */
 export const NOT_BUILT_MARK = ' (not built)';
 
@@ -326,6 +328,17 @@ export const isBuilt = (parser: CommandParser<never>): boolean => {
 		? !UNBUILT.has(parser)
 		: anyBuilt(members);
 };
+
+export const declareOwnLeaves = (
+	program: object,
+	names: readonly string[],
+): void => {
+	OWN_LEAVES.set(program, names);
+};
+
+/** The leaves cli-core adds to `program`, the builder's among them. */
+export const ownLeavesOf = (program: object): readonly string[] =>
+	OWN_LEAVES.get(program) ?? [];
 
 /** Whether a group of `commands` is built: any of them is. */
 function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
