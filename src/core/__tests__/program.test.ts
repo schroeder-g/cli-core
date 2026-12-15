@@ -184,10 +184,6 @@ describe('the program run', () => {
 		expect(dev.stdout).toMatch(
 			/\n\nEach command explains itself under fx help COMMAND\.\n\nFind a command: [^\n]+\n\nExit codes: [^\n]+\.\n$/,
 		);
-		const start = await run(['dev', 'start', '--help']);
-		expect(start.stdout).toMatch(
-			/\n\nEach command explains itself under fx help COMMAND\.\n\nExit codes: [^\n]+\.\n$/,
-		);
 	});
 
 	test('colours help on a terminal, unless the env names NO_COLOR', async () => {
@@ -233,22 +229,24 @@ describe('the program run', () => {
 	});
 
 	test("a mistake inside a command gets that command's usage", async () => {
+		const FIND = 'Find a command: fx help <word>\n';
+
 		const usageOf = (text: string) => text.split('\n\n')[0];
 
-		const cases: readonly [string[], string[], RegExp][] = [
-			[['dev', 'start', '--nope'], ['dev', 'start'], /nope/],
-			[['dev', 'nope'], ['dev'], /nope/],
-			[['infra', 'up'], ['infra', 'up'], /Missing option/],
+		const cases: readonly [string[], string[], RegExp, string][] = [
+			[['dev', 'start', '--nope'], ['dev', 'start'], /nope/, ''],
+			[['dev', 'nope'], ['dev'], /nope/, FIND],
+			[['infra', 'up'], ['infra', 'up'], /Missing option/, ''],
 		];
-		for (const [argv, opened, error] of cases) {
+		for (const [argv, opened, error, after] of cases) {
 			const { code, stderr, stdout } = await run(argv);
 			const help = await run(['help', ...opened]);
 			const [, errorLine] = stderr.split('\n');
 			expect(code).toBe(2);
 			expect(stdout).toBe('');
 			expect(errorLine).toMatch(error);
-			expect(stderr).toStartWith(
-				`${usageOf(help.stdout)}\n${errorLine}\n`,
+			expect(stderr).toBe(
+				`${usageOf(help.stdout)}\n${errorLine}\n${after}`,
 			);
 		}
 	});

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 
+import { object } from '@optique/core/constructs';
+import { withDefault } from '@optique/core/modifiers';
+import { option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
@@ -7,13 +10,10 @@ import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
-import { config, nothing, session } from './fixture.ts';
+import { config, LOADS, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 
 type PrRecord = 'spec' | 'handoff' | 'board';
-
-/** Each time the routed group loaded. */
-const LOADS: string[] = [];
 
 const LOG = 'pr spec <SPEC> task <TASK> log';
 const LAND = 'pr spec <SPEC> task <TASK> land';
@@ -144,9 +144,73 @@ describe('help <word>', () => {
 	});
 
 	test('finds by word in a spelling past the name of the program, an operand as its metavar', async () => {
-		const { stdout } = await run(['help', 'task>']);
-		expect(stdout.split('\n')).toHaveLength(4);
+		expect((await run(['help', 'task>'])).stdout).toBe(
+			lines(
+				`${LOG}    Append a note.`,
+				`${LAND}   Land it and write its handoff.`,
+				`${CLAIM}  Claim it. (not built)`,
+			),
+		);
 		expect((await run(['help', 'pr spec'])).code).toBe(2);
+	});
+
+	test('finds by word nothing for an empty word', async () => {
+		expect(await run(['help', ''])).toMatchObject({
+			code: 2,
+			stdout: '',
+		});
+	});
+
+	test('finds by word and lists without running a default, and names without its error a command that does not load', async () => {
+		const DEFAULTED: string[] = [];
+		const SECRET = 'https://ops:hunter2@vault.internal';
+		const UNLOADED = 'pr: vault does not load\n';
+		const guarded = program({
+			name: 'pr',
+			commands: [
+				leaf({
+					name: 'fetch',
+					description: 'Fetch it.',
+					args: object({
+						remote: withDefault(
+							option('--remote', string({ metavar: 'REMOTE' })),
+							() => {
+								DEFAULTED.push('remote');
+								return 'origin';
+							},
+						),
+					}),
+					plan: nothing,
+				}),
+				{
+					name: 'vault',
+					description: 'Read the vault.',
+					load: () => {
+						throw new Error(`connect to ${SECRET} failed`);
+					},
+				},
+			],
+			session,
+		});
+		expect(await run(['help', 'it.'], guarded)).toEqual({
+			code: 0,
+			stdout: lines('pr fetch  Fetch it.'),
+			stderr: UNLOADED,
+		});
+		expect(await run(['help', '--all'], guarded)).toEqual({
+			code: 0,
+			stdout: lines(
+				'pr fetch       Fetch it.',
+				'pr vault       Read the vault.',
+				'pr completion  Generate shell completion script or provide completions.',
+			),
+			stderr: UNLOADED,
+		});
+		const none = await run(['help', 'zebra'], guarded);
+		expect(none.code).toBe(2);
+		expect(none.stderr).toStartWith(UNLOADED);
+		expect(none.stderr).not.toContain(SECRET);
+		expect(DEFAULTED).toEqual([]);
 	});
 
 	test('finds by word only the leaves that hold every word, case aside', async () => {
@@ -305,11 +369,27 @@ describe('--help --json', () => {
 				['init', '--json', '--help'],
 				['help', 'init', '--json'],
 			],
+			[
+				['spec', '--', 'show', 'show', '--help', '--json'],
+				['help', 'spec', 'show', '--json'],
+			],
+			[
+				['spec', '--', '--json', 'task', '-h', '--json'],
+				['help', 'spec', 'task', '--json'],
+			],
 		] as const) {
 			const answered = await run(flagged);
 			expect(answered).toEqual(await run(asked));
 			expect(answered.stdout).toStartWith('{"version":1,"name":"pr"');
 		}
+	});
+
+	test('prints the page where a -- ends the options ahead of either flag', async () => {
+		for (const argv of [
+			['init', '--help', '--', '--json'],
+			['spec', '--', 'x', 'show', '--', '--help', '--json'],
+		])
+			expect((await run(argv)).stdout).not.toStartWith('{');
 	});
 });
 
@@ -319,7 +399,13 @@ describe('the line that points to the search', () => {
 		'Every command: pr help --all, or as JSON: pr help --json';
 
 	test('points to the search at the end of the root page and of a group page, ahead of the exit table', async () => {
-		for (const argv of [['help'], ['--help'], []]) {
+		for (const argv of [
+			['help'],
+			['--help'],
+			['help', '-v'],
+			['help', 'help'],
+			[],
+		]) {
 			const ran = await run(argv);
 			expect(ran.stdout + ran.stderr).toMatch(
 				new RegExp(
