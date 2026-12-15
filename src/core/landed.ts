@@ -1,4 +1,4 @@
-const OPTIONS_END = '--';
+export const OPTIONS_END = '--';
 
 /**
  * Where in `argv` each word an argv reader's `landed` keeps stands:

@@ -7,6 +7,8 @@ export interface RefusalOptions {
 	readonly detail?: readonly string[];
 	/** The code the run exits with, `REFUSED` by default. */
 	readonly code?: number;
+	/** Command lines to try instead; a `<SPEC>` word stands for a value. */
+	readonly try?: readonly string[];
 }
 
 /**
@@ -17,14 +19,20 @@ export class Refusal extends Error {
 	override readonly name = 'Refusal';
 	readonly detail: readonly string[];
 	readonly exitCode: number;
+	readonly try: readonly string[];
 
 	constructor(
 		message: string,
-		{ detail = [], code = REFUSED }: RefusalOptions = {},
+		{
+			detail = [],
+			code = REFUSED,
+			try: spellings = [],
+		}: RefusalOptions = {},
 	) {
 		super(message);
 		this.detail = detail;
 		this.exitCode = code;
+		this.try = spellings;
 	}
 }
 
@@ -35,9 +43,12 @@ export class Refusal extends Error {
 export class UsageError extends Refusal {
 	constructor(
 		reason: string,
-		{ detail }: Pick<RefusalOptions, 'detail'> = {},
+		{
+			detail,
+			try: spellings,
+		}: Pick<RefusalOptions, 'detail' | 'try'> = {},
 	) {
-		super(reason, { detail });
+		super(reason, { detail, try: spellings });
 	}
 }
 

@@ -1,0 +1,198 @@
+import { describe, expect, test } from 'bun:test';
+import { stripVTControlCharacters } from 'node:util';
+
+import { runAsync } from '@optique/run';
+
+import { landedAt } from '../landed.ts';
+import { leavesOf } from '../leaves.ts';
+import {
+	near,
+	secretOptions,
+	spellingsFor,
+	withoutHint,
+} from '../spelling.ts';
+import type { RefusedRun } from '../spelling.ts';
+import { fixture } from './fixture.ts';
+
+const TREE = [
+	{
+		name: 'dev',
+		description: 'Run it here.',
+		group: {
+			whole: () => {
+				throw new Error('loaded');
+			},
+			members: [
+				{ name: 'start', description: 'Start it.' },
+				{ name: 'stop', description: 'Stop it.' },
+			],
+		},
+	},
+	{ name: 'doctor', description: 'Check it.' },
+];
+
+async function optiqueRefusal(
+	args: readonly string[],
+	colors = false,
+): Promise<string> {
+	const lines: string[] = [];
+	const exited = new Error('exited');
+	try {
+		await runAsync(fixture.build(), {
+			programName: 'fx',
+			args,
+			colors,
+			contexts: [],
+			aboveError: 'none',
+			stderr: line => lines.push(line),
+			errorExitCode: 2,
+			onExit: () => {
+				throw exited;
+			},
+		});
+	} catch (error) {
+		if (error !== exited) throw error;
+	}
+	return lines.join('\n');
+}
+
+describe('near', () => {
+	const verbs = ['log', 'land', 'show', 'status', 'claim'];
+
+	test('finds a name one swap away, and one a letter short', () => {
+		expect(near('lgo', verbs)).toEqual(['log']);
+		expect(near('stauts', verbs)).toEqual(['status']);
+		expect(near('clam', verbs)).toEqual(['claim']);
+	});
+
+	test('finds nothing for a word far from every name, however short the names', () => {
+		expect(near('x', verbs)).toEqual([]);
+		expect(near('foo', verbs)).toEqual([]);
+		expect(near('l', ['log'])).toEqual([]);
+	});
+
+	test('answers every near name in the order given, never the word itself', () => {
+		expect(near('logs', ['lags', 'logs', 'log', 'show'])).toEqual([
+			'lags',
+			'log',
+		]);
+	});
+});
+
+describe('withoutHint', () => {
+	test('names the hint paragraph Optique appends to a refused command and a refused option, and leaves the base error alone', async () => {
+		const command = await optiqueRefusal(['dev', 'stpo']);
+		expect(command).toBe(
+			'Error: Unexpected option or argument: "stpo".\n\nDid you mean `stop`?',
+		);
+		expect(withoutHint(command)).toBe(
+			'Error: Unexpected option or argument: "stpo".',
+		);
+		const option = await optiqueRefusal(['dev', 'start', '--fres']);
+		expect(option).toBe(
+			'Error: Unexpected option or argument: "--fres".\n\nDid you mean `--fresh`?',
+		);
+		expect(withoutHint(option)).toBe(
+			'Error: Unexpected option or argument: "--fres".',
+		);
+	});
+
+	test('cuts a hint of several names, and one styled for a terminal', async () => {
+		const several = await optiqueRefusal(['dev', 'stot']);
+		expect(several).toContain('Did you mean one of these?');
+		expect(withoutHint(several)).toBe(
+			'Error: Unexpected option or argument: "stot".',
+		);
+		const styled = await optiqueRefusal(['dev', 'stpo'], true);
+		expect(styled).not.toBe(stripVTControlCharacters(styled));
+		expect(stripVTControlCharacters(withoutHint(styled))).toBe(
+			'Error: Unexpected option or argument: stpo.',
+		);
+	});
+
+	test('answers text that ends on no hint as it is', () => {
+		for (const text of [
+			'Unexpected option or argument: "x".',
+			'one paragraph\n\nand another',
+			'Did you mean `log`?',
+		])
+			expect(withoutHint(text)).toBe(text);
+	});
+});
+
+describe('secretOptions', () => {
+	test('answers every name of an option whose name or metavar is a secret one, with its metavar, at any depth, and no flag', () => {
+		expect([
+			...secretOptions([
+				{ type: 'command', name: 'deploy' },
+				{
+					type: 'optional',
+					terms: [
+						{
+							type: 'option',
+							names: ['-t', '--token'],
+							metavar: 'TOKEN',
+						},
+					],
+				},
+				{
+					type: 'exclusive',
+					terms: [
+						[{ type: 'option', names: ['--key'], metavar: 'PASSWORD' }],
+						[{ type: 'option', names: ['--service'], metavar: 'S' }],
+					],
+				},
+				{ type: 'option', names: ['--secret'] },
+				{ type: 'argument', metavar: 'TOKEN' },
+			]),
+		]).toEqual([
+			['-t', 'TOKEN'],
+			['--token', 'TOKEN'],
+			['--key', 'PASSWORD'],
+		]);
+	});
+});
+
+describe('spellingsFor', () => {
+	const refusedRun = (
+		argv: readonly string[],
+		landing: RefusedRun['landing'],
+		over: Partial<RefusedRun> = {},
+	): RefusedRun => {
+		const valued = new Set(['--service', '--config']);
+		return {
+			program: 'fx',
+			leaves: leavesOf(TREE),
+			argv,
+			valued,
+			stands: landedAt(argv, valued),
+			landing,
+			onLeaf: true,
+			flags: ['--dry-run', '--config'],
+			secrets: new Map(),
+			...over,
+		};
+	};
+
+	test('reads short options bundled as each its own, never as the refused one', () => {
+		expect(
+			spellingsFor(
+				refusedRun(
+					['dev', 'start', '-sq', '--frehs'],
+					{ path: ['dev', 'start'], read: 2 },
+					{ flags: ['-s', '--service', '--fresh', '-q', '--dry-run'] },
+				),
+			),
+		).toEqual(['fx dev start -sq --fresh']);
+	});
+
+	test('spells nothing for a word a leaf refuses, a word after --, or a run wholly read', () => {
+		const landing = { path: ['doctor'], read: 1 };
+		for (const argv of [
+			['doctor', 'stop'],
+			['doctor', '--', '--frehs'],
+			['doctor'],
+		])
+			expect(spellingsFor(refusedRun(argv, landing))).toEqual([]);
+	});
+});
