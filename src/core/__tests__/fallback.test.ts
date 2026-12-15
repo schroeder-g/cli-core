@@ -337,6 +337,10 @@ describe.each([false, true])(
 				'error: no command matches alpha\nTry: fx help --all\n',
 			);
 			expect(lookups).toEqual([]);
+			expect(await run(['alpha', '--help'])).toEqual(
+				await run(['spec', 'alpha', '--help']),
+			);
+			expect(lookups).toHaveLength(1);
 		});
 
 		test('keeps as the operand a word the lookup answers that names a leaf below the group', async () => {
@@ -348,6 +352,9 @@ describe.each([false, true])(
 				stdout: '{"spec":{"word":"claim","value":"claim"}}\n',
 				stderr: '',
 			});
+			expect(await run(['claimed', '--help', '--json'])).toEqual(
+				await run(['help', 'spec', '--json']),
+			);
 		});
 
 		test("builds the lookup's context over the config the run's --config names", async () => {

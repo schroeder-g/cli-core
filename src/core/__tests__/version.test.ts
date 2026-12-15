@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runCaptured, usageError } from '../../testing/index.ts';
+import {
+	hermetic,
+	runCaptured,
+	usageError,
+} from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec, VersionReport } from '../program.ts';
-import { config, nothing } from './fixture.ts';
+import { config, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 
 const REPORT: VersionReport = {
@@ -68,19 +72,55 @@ describe('--version', () => {
 		expect(await run(['--version'], later)).toEqual(printed);
 	});
 
-	test('prints the declared version as its object under --json, whether or not the program declares the flag', async () => {
-		for (const of of [
-			versioned,
-			defined({ version: () => REPORT, globals: { json: true } }),
-		]) {
-			const { code, stdout, stderr } = await run(
-				['--json', '--version'],
-				of,
-			);
-			expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
-			expect(stdout.endsWith('\n')).toBe(true);
-			expect(JSON.parse(stdout)).toEqual(REPORT);
-		}
+	test('prints the declared version as its object under a declared --json, read as the root option --version is', async () => {
+		const of = defined({
+			version: () => REPORT,
+			globals: { json: true },
+		});
+		const { code, stdout, stderr } = await run(
+			['--json', '--version'],
+			of,
+		);
+		expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+		expect(stdout.endsWith('\n')).toBe(true);
+		expect(JSON.parse(stdout)).toEqual(REPORT);
+		const text = lines(
+			'version: 1.2.3',
+			'commit: abc1234',
+			'dirty: true',
+		);
+		expect(
+			(await run(['--version', 'task', '--json'], of)).stdout,
+		).toBe(text);
+		expect((await run(['--json', '--version'], versioned)).stdout).toBe(
+			text,
+		);
+	});
+
+	test('prints the declared version first and each further fact on one line, a fact left undefined on none', async () => {
+		const of = defined({
+			version: () => ({
+				7: 'seven',
+				note: 'two\nlines',
+				version: '1.2.3',
+				...({ launcher: undefined } as object),
+			}),
+		});
+		expect((await run(['--version'], of)).stdout).toBe(
+			lines('version: 1.2.3', '7: seven', 'note: two\\x0alines'),
+		);
+	});
+
+	test('prints the declared version ahead of help, an option it does not know and any later word', async () => {
+		const printed = await run(['--version'], versioned);
+		for (const argv of [
+			['--help', '--version'],
+			['--version', '-h'],
+			['--version', '--bogus'],
+			['--version', 'task'],
+			['--version', '--', 'task'],
+		])
+			expect(await run(argv, versioned)).toEqual(printed);
 	});
 
 	test('prints the declared version of no program that declares none: refused by name, exit 2', async () => {
@@ -97,29 +137,41 @@ describe('--version', () => {
 		expect(JSON.parse(json.stdout)).toEqual({
 			error: 'pr declares no version',
 		});
+		expect((await run(['--version', '--json'])).stdout).toBe('');
+	});
+
+	test('prints the declared version of no program that declares none, pointing to its version command where it has one', async () => {
+		const of = defined({
+			commands: [
+				leaf({
+					name: 'version',
+					description: 'Print it.',
+					plan: nothing,
+				}),
+			],
+		});
+		expect((await run(['--version'], of)).stderr).toBe(
+			lines('error: pr declares no version', 'Try: pr version'),
+		);
 	});
 
 	test('prints the declared version only for a root option: past a command word or a -- the run is the ordinary one', async () => {
-		const live = {
-			version: () => REPORT,
-			session: () => ({ context: (base: Context) => base }),
-		};
-		const of = defined(live);
-		const hermetic = { load: () => config.load(undefined, {}) };
+		const of = defined({ version: () => REPORT, session });
+		const loading = { load: hermetic(config) };
 		expect(
-			await runCaptured(of.run, ['task', '--version'], hermetic),
+			await runCaptured(of.run, ['task', '--version'], loading),
 		).toEqual(
 			await usageError(
 				of.run,
 				['task'],
 				'Unexpected option or argument: "--version".',
-				hermetic,
+				loading,
 			),
 		);
 		const quoted = await runCaptured(
 			of.run,
 			['--', '--version'],
-			hermetic,
+			loading,
 		);
 		expect(quoted.code).toBe(2);
 		expect(quoted.stdout).toBe('');
@@ -142,5 +194,12 @@ describe('--version', () => {
 		const failed = await run(['--version'], failing);
 		expect(failed.code).toBe(1);
 		expect(failed.stderr).toContain('unreadable');
+		const unversioned = defined({
+			version: () => ({ commit: 'abc1234' }) as never,
+		});
+		expect(await run(['--version'], unversioned)).toMatchObject({
+			code: 1,
+			stdout: '',
+		});
 	});
 });
