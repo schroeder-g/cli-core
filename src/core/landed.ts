@@ -1,4 +1,5 @@
-const OPTIONS_END = '--';
+/** The word that ends a run's options: each token after it is a word. */
+export const OPTIONS_END = '--';
 
 /**
  * Where in `argv` each word an argv reader's `landed` keeps stands:

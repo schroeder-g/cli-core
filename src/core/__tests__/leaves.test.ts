@@ -98,7 +98,7 @@ describe('leavesOf', () => {
 				path: ['spec', 'task', 'move'],
 				names: ['move'],
 				operands: [SPEC_SITE],
-				description: 'Move it. (not built)',
+				description: 'Move it.',
 				built: false,
 			},
 			{
@@ -151,7 +151,7 @@ describe('leavesOf', () => {
 					description: 'Take it down.',
 					load: never,
 					unbuilt: true,
-				} as Route,
+				},
 			],
 		});
 		expect(

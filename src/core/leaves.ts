@@ -1,10 +1,14 @@
 import { formatMessage } from '@optique/core/message';
 
 import { declaredOf, isBuilt, isRoute, namesOf } from './builders.ts';
+import { nameOf } from './command.ts';
 import type { Context, Member, Route } from './command.ts';
 import { shellWord } from './plan.ts';
 
 const NO_FILLS: ReadonlyMap<string, string> = new Map();
+
+/** What a listing puts after the description of a command not built. */
+const NOT_BUILT_MARK = ' (not built)';
 
 /** A leaf of a program's tree, as the walk of its commands finds it. */
 export interface Leaf {
@@ -25,8 +29,8 @@ export interface Leaf {
 
 type Sites = Leaf['operands'];
 
-/** A built command's description, as its group's help page lists it. */
-const descriptionOf = (
+/** A built command's description as its group's help page lists it. */
+const listed = (
 	parser: Exclude<Member<never>, Route<never>>,
 ): string => {
 	const { fragments } = parser.getDocFragments({ kind: 'unavailable' });
@@ -37,6 +41,20 @@ const descriptionOf = (
 				quotes: false,
 			});
 	return '';
+};
+
+/**
+ * A built command's description as a route holds one: the listing's,
+ * less the mark it carries where the command is not built, which
+ * `built` alone answers.
+ */
+const descriptionOf = (
+	parser: Exclude<Member<never>, Route<never>>,
+): string => {
+	const text = listed(parser);
+	return !isBuilt(parser) && text.endsWith(NOT_BUILT_MARK)
+		? text.slice(0, -NOT_BUILT_MARK.length)
+		: text;
 };
 
 /** The leaves a route holds, read from the route alone. */
@@ -73,7 +91,7 @@ const under = (
 ): Leaf[] => {
 	if (isRoute(member)) return routed(member, above, sites);
 	const names = namesOf(member);
-	const path = [...above, names[0] ?? ''];
+	const path = [...above, nameOf(member)];
 	const declared = declaredOf(member);
 	if (declared === undefined)
 		return [
@@ -106,10 +124,12 @@ export function leavesOf<C extends Context>(
 }
 
 /**
- * A leaf's full spelling from `program`'s name: each command of its
- * path, each operand after its group as the fill `fills` holds under
- * the group's path joined by a space, else as `<METAVAR>`, then `rest`.
- * A fill and each word of `rest` are quoted as a shell takes them.
+ * A leaf's full spelling after `program`, the program's name or the
+ * words that open the line: each command of its path, each operand
+ * after its group as the fill `fills` holds under the group's path
+ * joined by a space, else as `<METAVAR>`, then `rest`. A fill and each
+ * word of `rest` are quoted as a shell takes them; a `<METAVAR>` is
+ * not, and stands for a value to supply before the line runs.
  */
 export function spelled(
 	program: string,

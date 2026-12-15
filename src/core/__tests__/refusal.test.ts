@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { escapeRegExp } from 'es-toolkit';
+
 import {
 	argument,
 	flag,
@@ -130,10 +132,15 @@ const nothing = () => ({ steps: [] });
 
 const secret = optional(flag('--secret'));
 
+const note = optional(option('--note', string({ metavar: 'NOTE' })));
+
 const DUMP = {
 	name: 'dump',
 	description: 'Read every variable.',
-	plan: (asked: { readonly secret: true | undefined }) => {
+	plan: (asked: {
+		readonly secret: true | undefined;
+		readonly note: string | undefined;
+	}) => {
 		if (asked.secret === true)
 			throw new Refusal('secrets stay put', {
 				try: SPELLINGS,
@@ -145,8 +152,9 @@ const DUMP = {
 
 /**
  * `pr` and its commands: `spec [SPEC]` over `show` and `task (log |
- * land)`, `audit log`, `env (get | dump | deny)` and `logs`; `dump`
- * takes a `--json` of its own where the program declares none.
+ * land)`, `audit (log | trail)`, `env (get | dump | deploy)` and
+ * `logs`; `dump` takes a `--json` of its own where the program declares
+ * none, and `deploy` a token.
  */
 const spelling = (
 	spec: Partial<ProgramSpec<Context, FixtureConfig>> = {},
@@ -217,18 +225,34 @@ const spelling = (
 								throw new UsageError('HOME is not read here', {
 									detail: ["it is the shell's"],
 								});
+							if (key === 'PATH')
+								throw new UsageError('PATH is not read here', {
+									try: ['pr logs'],
+								});
 							return nothing();
 						},
 					}),
 					declared
-						? leaf({ ...DUMP, args: object({ secret }) })
+						? leaf({ ...DUMP, args: object({ secret, note }) })
 						: leaf({
 								...DUMP,
 								args: object({
 									json: optional(flag('--json')),
 									secret,
+									note,
 								}),
 							}),
+					leaf({
+						name: 'deploy',
+						description: 'Deploy it with a token.',
+						args: object({
+							token: optional(
+								option('-t', '--token', string({ metavar: 'TOKEN' })),
+							),
+							force: optional(flag('--force')),
+						}),
+						plan: nothing,
+					}),
 				],
 			}),
 			leaf({
@@ -260,11 +284,11 @@ const refusedWith = (
 ) =>
 	expect.stringMatching(
 		new RegExp(
-			`^Usage: ${usage}[^\\n]*\\n${[
+			`^${escapeRegExp(`Usage: ${usage}`)}[^\\n]*\\n${[
 				`Error: ${UNEXPECTED(word)}`,
 				...spellings.map(spelt => `Try: ${spelt}`),
 			]
-				.map(line => line.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+				.map(escapeRegExp)
 				.join('\\n')}\\n$`,
 		),
 	);
@@ -295,6 +319,28 @@ describe('a refused word', () => {
 		});
 	});
 
+	test('keeps the options typed before it after the program, so the spelling runs as the words asked', async () => {
+		expect(await run(['--dry-run', '-v', 'trail'], plain)).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith('pr ', 'trail', [
+				'pr --dry-run -v audit trail',
+			]),
+		});
+		expect(
+			await run(['--dry-run', 'adit', 'trail', '-v'], plain),
+		).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith('pr ', 'adit', [
+				'pr --dry-run audit trail -v',
+			]),
+		});
+		expect(
+			(await run(['--dry-run', '-v', 'audit', 'trail'], plain)).code,
+		).toBe(0);
+	});
+
 	test('a transposed word, or one an edit or two from a command of its group, is spelled as that command; a word near none gets no spelling', async () => {
 		expect(await run(['audit', 'lgo'], plain)).toEqual({
 			code: 2,
@@ -304,7 +350,7 @@ describe('a refused word', () => {
 		expect(await run(['spec', 'x', 'task', 'lnad'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec \\[SPEC\\] task ', 'lnad', [
+			stderr: refusedWith('pr spec [SPEC] task ', 'lnad', [
 				'pr spec <SPEC> task land',
 			]),
 		});
@@ -334,7 +380,7 @@ describe('a refused flag', () => {
 		).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec \\[SPEC\\] task log ', '--txt', [
+			stderr: refusedWith('pr spec [SPEC] task log ', '--txt', [
 				'pr spec x task log --text done',
 			]),
 		});
@@ -352,6 +398,20 @@ describe('a refused flag', () => {
 				'pr --config=a.toml',
 			]),
 		});
+		// One dash short or long is the same name, and no other flag's.
+		for (const [typed, flags] of [
+			['-text', '--text'],
+			['---text', '--text'],
+		] as const)
+			expect(
+				await run(['spec', 'x', 'task', 'log', typed, 'done'], plain),
+			).toEqual({
+				code: 2,
+				stdout: '',
+				stderr: expect.stringMatching(
+					new RegExp(`\\nTry: pr spec x task log ${flags} done\\n$`),
+				),
+			});
 		// `--text` is log's and `--secret` dump's: neither is get's.
 		for (const [argv, usage, word] of [
 			[['env', 'get', 'k', '--txt'], 'pr env get ', '--txt'],
@@ -370,6 +430,46 @@ describe('a refused flag', () => {
 	});
 });
 
+describe("a secret option's value", () => {
+	test('is shown by its metavar in every spelling, under each of its names and joined by =, on stderr and as data', async () => {
+		for (const [typed, shown] of [
+			[['--token', 'S3CRET'], '--token <TOKEN>'],
+			[['-t', 'S3CRET'], '-t <TOKEN>'],
+			[['--token=S3CRET'], '--token=<TOKEN>'],
+		] as const) {
+			const flagged = await run(
+				['env', 'deploy', ...typed, '--forec'],
+				plain,
+			);
+			expect(flagged.stderr).toEqual(
+				refusedWith('pr env deploy ', '--forec', [
+					`pr env deploy ${shown} --force`,
+				]),
+			);
+			const worded = await run(
+				['--json', 'env', 'deplyo', ...typed, '--force'],
+				withJson,
+			);
+			expect(JSON.parse(worded.stdout)).toEqual({
+				error: UNEXPECTED('deplyo'),
+				try: [`pr --json env deploy ${shown} --force`],
+			});
+			expect(
+				flagged.stderr + worded.stderr + worded.stdout,
+			).not.toContain('S3CRET');
+		}
+	});
+
+	test('is shown under a mistyped name of its option, once the name is spelled', async () => {
+		const { stderr } = await run(
+			['env', 'deploy', '--tokne', 'S3CRET'],
+			plain,
+		);
+		expect(stderr).toContain('Try: pr env deploy --token <TOKEN>\n');
+		expect(stderr).not.toContain('S3CRET');
+	});
+});
+
 describe('a refusal under --json', () => {
 	const answered = async (
 		argv: readonly string[],
@@ -384,13 +484,13 @@ describe('a refusal under --json', () => {
 		const word = await run(['--json', 'spec', 'x', 'log'], withJson);
 		expect(word.stderr).toEqual(
 			refusedWith('pr spec ', 'log', [
-				'pr spec <SPEC> task log',
-				'pr audit log',
+				'pr --json spec <SPEC> task log',
+				'pr --json audit log',
 			]),
 		);
 		expect(JSON.parse(word.stdout)).toEqual({
 			error: UNEXPECTED('log'),
-			try: ['pr spec <SPEC> task log', 'pr audit log'],
+			try: ['pr --json spec <SPEC> task log', 'pr --json audit log'],
 		});
 		expect(await answered(['audit', 'lgo', '--json'])).toEqual({
 			error: UNEXPECTED('lgo'),
@@ -464,6 +564,62 @@ describe('a refusal under --json', () => {
 			});
 	});
 
+	test("reads --json typed as an option's value as no ask, whether the program declares it or the leaf takes it", async () => {
+		const argv = ['env', 'dump', '--secret', '--note', '--json'];
+		for (const defined of [plain, withJson])
+			expect(await run(argv, defined)).toMatchObject({
+				code: 3,
+				stdout: '',
+			});
+	});
+
+	test('reads a --json that takes a value as no switch of its leaf', async () => {
+		const imp = program({
+			name: 'imp',
+			commands: [
+				leaf({
+					name: 'load',
+					description: 'Load a file.',
+					args: object({
+						json: optional(
+							option('--json', string({ metavar: 'FILE' })),
+						),
+						secret,
+					}),
+					plan: refusing(new Refusal('nope')),
+				}),
+			],
+			session: () => ({ context: base => base }),
+		});
+		expect(
+			await run(['load', '--json', 'a.json', '--secret'], imp),
+		).toEqual({ code: 2, stdout: '', stderr: 'error: nope\n' });
+	});
+
+	test("answers a usage error's own spellings under its reason and as data", async () => {
+		const asked = await run(['--json', 'env', 'get', 'PATH'], withJson);
+		expect(asked.code).toBe(2);
+		expect(asked.stderr).toEndWith(
+			'Error: PATH is not read here\nTry: pr logs\n',
+		);
+		expect(JSON.parse(asked.stdout)).toEqual({
+			error: 'PATH is not read here',
+			try: ['pr logs'],
+		});
+	});
+
+	test("writes each spelling once under a reason the program's own writer wrote", async () => {
+		const styled = spelling({
+			refusal: ({ message }, write) => write(`refused: ${message}`),
+		});
+		expect(await run(['env', 'dump', '--secret'], styled)).toEqual({
+			code: 3,
+			stdout: '',
+			stderr:
+				'refused: secrets stay put\nTry: pr env get KEY\nTry: pr logs\n',
+		});
+	});
+
 	test("answers a program's own JSON refusal in place of the default: what its refusalJson makes of the report", async () => {
 		const own = spelling({
 			globals: { json: true },
@@ -475,7 +631,7 @@ describe('a refusal under --json', () => {
 			schema: 'pr.error.v2',
 			message: UNEXPECTED('land'),
 			detail: [],
-			try: ['pr spec <SPEC> task land'],
+			try: ['pr --json spec <SPEC> task land'],
 			code: 2,
 			usage: true,
 		});
@@ -502,5 +658,41 @@ describe('a refusal under --json', () => {
 		expect((await run(['env', 'dump', '--secret'], own)).stdout).toBe(
 			'',
 		);
+	});
+
+	test('hands refusalJson what a leaf threw, prints no document where it answers undefined, and the default where its answer throws or is nothing JSON holds', async () => {
+		const seen: unknown[] = [];
+		const silent = spelling({
+			globals: { json: true },
+			refusalJson: (_, thrown) => {
+				seen.push(thrown);
+				return undefined;
+			},
+		});
+		expect(
+			await run(['--json', 'env', 'dump', '--secret'], silent),
+		).toMatchObject({ code: 3, stdout: '' });
+		expect(await run(['--json', 'nosuch'], silent)).toMatchObject({
+			code: 2,
+			stdout: '',
+		});
+		expect(seen).toEqual([expect.any(Refusal), undefined]);
+		for (const refusalJson of [
+			() => {
+				throw new Error('broken');
+			},
+			() => ({ count: 1n }),
+		]) {
+			const broken = spelling({ globals: { json: true }, refusalJson });
+			const { code, stdout } = await run(
+				['--json', 'env', 'dump', '--secret'],
+				broken,
+			);
+			expect(code).toBe(3);
+			expect(JSON.parse(stdout)).toEqual({
+				error: 'secrets stay put',
+				try: SPELLINGS,
+			});
+		}
 	});
 });
