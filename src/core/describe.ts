@@ -1,32 +1,47 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
+import { operandsAsked } from '../builder/operands.ts';
 import { commandAt, NOT_BUILT_MARK } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
-import type { Effects, Write } from './effects.ts';
+import type { Effects } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './program.ts';
+import { SECRET_NAME } from './spelling.ts';
 
-/** One operand, argument or flag; a key with nothing to say is left out. */
-export interface FieldDescription {
-	readonly kind: 'operand' | 'argument' | 'flag' | 'passthrough';
-	readonly names?: readonly string[];
-	readonly metavar?: string;
+interface FieldFacts {
 	readonly description?: string;
 	readonly choices?: readonly string[];
-	/** As help prints it, so always text; never given for a secret. */
+	/** The text help prints on this machine; never given for a secret. */
 	readonly default?: string;
+	/** Of this field alone: one of several alternatives is not required. */
 	readonly required: boolean;
 	readonly repeats?: true;
+	/** Its default and its choices are withheld. */
 	readonly secret?: true;
 }
 
+/** One operand, argument or flag; a key with nothing to say is left out. */
+export type FieldDescription = FieldFacts
+	& (
+		| {
+				readonly kind: 'flag';
+				readonly names: readonly string[];
+				readonly metavar?: string;
+		  }
+		| {
+				readonly kind: 'operand' | 'argument';
+				readonly metavar: string;
+		  }
+		| { readonly kind: 'passthrough' }
+	);
+
 export interface WriteDescription {
 	readonly record: string;
-	readonly mode?: Write['mode'];
+	readonly mode?: 'replaces' | 'appends' | 'removes';
 }
 
 export interface EffectsDescription {
@@ -46,6 +61,8 @@ export interface LeafDescription {
 
 /** A program's tree as `help --json` prints it. */
 export interface ProgramDescription {
+	/** Moves when a key is removed, renamed or changes its meaning. */
+	readonly version: number;
 	readonly name: string;
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
@@ -53,7 +70,6 @@ export interface ProgramDescription {
 	readonly leaves: readonly LeafDescription[];
 }
 
-/** A program loaded for a description. */
 export interface Whole {
 	readonly name: string;
 	readonly exits: readonly ExitMeaning[];
@@ -62,34 +78,86 @@ export interface Whole {
 	readonly commands: readonly CommandParser<never>[];
 }
 
-const WHOLE = new WeakMap<object, () => Promise<Whole>>();
+const DESCRIPTION_VERSION = 1;
+
+/** A word that names a credential wherever it stands alone in a name. */
+const CREDENTIAL_WORDS: ReadonlySet<string> = new Set([
+	'pass',
+	'key',
+	'auth',
+	'apikey',
+]);
+
+const CREDENTIAL_NAME = /credential/i;
+
+const WORD_BREAK = /[^a-z0-9]+/;
+
+const WHOLE = new WeakMap<
+	object,
+	(words?: readonly string[]) => Promise<Whole>
+>();
 
 export const declareWhole = (
 	program: object,
-	whole: () => Promise<Whole>,
+	whole: (words?: readonly string[]) => Promise<Whole>,
 ): void => {
 	WHOLE.set(program, whole);
 };
 
-const kindOf = ({ kind, names }: Field): FieldDescription['kind'] => {
-	if (kind === 'operand' || kind === 'passthrough') return kind;
-	return names.length === 0 ? 'argument' : 'flag';
+/**
+ * Whether a field so named holds a secret: by the builder's rule, or by
+ * a credential's word. Neither help nor a description shows its
+ * default.
+ */
+export const namesSecret = (
+	names: readonly string[],
+	metavar = '',
+): boolean =>
+	[...names, metavar].some(
+		name =>
+			SECRET_NAME.test(name)
+			|| CREDENTIAL_NAME.test(name)
+			|| name
+				.toLowerCase()
+				.split(WORD_BREAK)
+				.some(word => CREDENTIAL_WORDS.has(word)),
+	);
+
+const namedOf = (field: Field): FieldDescription => {
+	const { names, metavar } = field;
+	if (field.kind === 'passthrough')
+		return { kind: 'passthrough', required: field.required };
+	if (names.length > 0)
+		return {
+			kind: 'flag',
+			names: [...names],
+			...(metavar === undefined ? {} : { metavar }),
+			required: field.required,
+		};
+	return {
+		kind: field.kind === 'operand' ? 'operand' : 'argument',
+		metavar: metavar ?? '',
+		required: field.required,
+	};
 };
 
 const fieldOf = (field: Field): FieldDescription => {
-	const { names, metavar, description, choices, staticDefault } = field;
+	const { description, choices, staticDefault } = field;
+	const secret =
+		field.secret || namesSecret(field.names, field.metavar);
+	const { required, ...named } = namedOf(field);
 	return {
-		kind: kindOf(field),
-		...(names.length === 0 ? {} : { names }),
-		...(metavar === undefined ? {} : { metavar }),
+		...named,
 		...(description === '' ? {} : { description }),
-		...(choices === undefined ? {} : { choices }),
-		...(staticDefault === undefined || field.secret
+		...(choices === undefined || secret
+			? {}
+			: { choices: [...choices] }),
+		...(staticDefault === undefined || secret
 			? {}
 			: { default: staticDefault }),
-		required: field.required,
+		required,
 		...(field.kind === 'multi' ? { repeats: true } : {}),
-		...(field.secret ? { secret: true } : {}),
+		...(secret ? { secret: true } : {}),
 	};
 };
 
@@ -97,12 +165,14 @@ const effectsDescribed = ({
 	reads,
 	writes,
 }: Effects): EffectsDescription => ({
-	...(reads === undefined ? {} : { reads }),
+	...(reads === undefined ? {} : { reads: [...reads] }),
 	...(writes === undefined
 		? {}
 		: {
 				writes: writes.map(write =>
-					typeof write === 'string' ? { record: write } : write,
+					typeof write === 'string'
+						? { record: write }
+						: { record: write.record, mode: write.mode },
 				),
 			}),
 });
@@ -110,7 +180,10 @@ const effectsDescribed = ({
 const keyOf = ({ names, metavar }: Field): string =>
 	names.length === 0 ? (metavar ?? '') : names.join(' ');
 
-/** `whole` described over `leaves`: all of its tree's, or some. */
+/**
+ * `whole` described over `leaves`: all of its tree's, or some. A leaf
+ * its tree does not hold is a `TypeError`.
+ */
 export async function described(
 	{ name, exits, variables, program, commands }: Whole,
 	leaves: readonly Leaf[],
@@ -129,43 +202,41 @@ export async function described(
 	const globals = await fieldsAt([]);
 	const global = new Set(globals.map(keyOf));
 
-	// An operand is listed on its own group's page, and on no leaf's.
-	const operandAt = async ({
-		group,
-		metavar,
-	}: Leaf['operands'][number]): Promise<Field> => {
-		const listed = (await fieldsAt(group)).find(
-			field => field.names.length === 0 && field.metavar === metavar,
+	// The builder says which operands a leaf takes; each one's own
+	// group's page says the rest, and no leaf's page lists it.
+	const operandOf = async (asked: Field): Promise<Field> => {
+		const listed = (await fieldsAt(asked.operand?.group ?? [])).find(
+			field =>
+				field.names.length === 0 && field.metavar === asked.metavar,
 		);
-		return {
-			names: [],
-			metavar,
-			description: '',
-			required: false,
-			secret: false,
-			...listed,
-			kind: 'operand',
-		};
+		return { ...asked, ...listed, kind: 'operand' };
 	};
 
 	return {
+		version: DESCRIPTION_VERSION,
 		name,
-		exits,
-		variables,
+		exits: exits.map(({ code, means }) => ({ code, means })),
+		variables: variables.map(({ name: variable, description }) => ({
+			name: variable,
+			...(description === undefined ? {} : { description }),
+		})),
 		globals: globals.map(fieldOf),
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {
 				const found = commandAt(commands, leaf.path);
-				const effects =
-					found === undefined ? undefined : effectsOf(found);
+				if (found === undefined)
+					throw new TypeError(
+						`described: \`${leaf.path.join(' ')}\` is no leaf of the tree it was given`,
+					);
+				const effects = effectsOf(found);
 				const operands = await Promise.all(
-					leaf.operands.map(operandAt),
+					operandsAsked(commands, leaf.path).map(operandOf),
 				);
 				const own = (await fieldsAt(leaf.path)).filter(
 					field => !global.has(keyOf(field)),
 				);
 				return {
-					path: leaf.path,
+					path: [...leaf.path],
 					spelling: spelled(name, leaf),
 					description: leaf.description,
 					built: leaf.built,

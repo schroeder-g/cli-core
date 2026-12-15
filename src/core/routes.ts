@@ -14,7 +14,7 @@ import type {
 	Member,
 	Route,
 } from './command.ts';
-import { messageOf, Refusal } from './errors.ts';
+import { messageOf } from './errors.ts';
 import { leavesOf } from './leaves.ts';
 import { log } from './logging.ts';
 
@@ -115,19 +115,20 @@ const loading = async <C extends Context>(
 ): Promise<CommandParser<C>> => {
 	const command = above.join(' ');
 	log.debug('loading {command}', { command });
-	if (purpose !== 'describe') return load();
-	// A description loads routes its words never named, so it names each.
+	if (!LOADS_ALL.has(purpose)) return load();
+	// Such a walk loads routes its words never named, so it names each:
+	// on the error thrown, which keeps its class, its cause and its code.
 	try {
 		return await load();
-	} catch (cause) {
-		const reason = `${command} does not load: ${messageOf(cause)}`;
-		throw cause instanceof Refusal
-			? new Refusal(reason, {
-					detail: cause.detail,
-					code: cause.exitCode,
-					try: cause.try,
-				})
-			: new Error(reason, { cause });
+	} catch (thrown) {
+		const named = `${command} does not load: `;
+		if (!(thrown instanceof Error))
+			throw new Error(`${named}${messageOf(thrown)}`, {
+				cause: thrown,
+			});
+		if (!thrown.message.startsWith(named))
+			thrown.message = `${named}${thrown.message}`;
+		throw thrown;
 	}
 };
 

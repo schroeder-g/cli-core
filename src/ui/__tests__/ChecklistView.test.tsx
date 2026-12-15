@@ -53,26 +53,29 @@ type Props = ChecklistViewProps<Item>;
 const run = async (
 	steps: readonly Step[],
 	props: Partial<Props> = {},
+	size?: { readonly columns: number },
 ) => {
 	const { result, screen } = await drive(
-		open((stdin, stdout): Promise<ReadonlySet<string> | undefined> =>
-			presentView({
-				io: { stdin, stdout, stderr: stdout },
-				refusal: 'needs a terminal',
-				view: checklistView<Item>,
-				props: (exit: Exit<ReadonlySet<string> | undefined>) => ({
-					title: TITLE,
-					items: ITEMS,
-					initial: () => new Set<string>(),
-					onQuit: () => exit.done(undefined),
-					onConfirm: checked => {
-						exit.done(checked);
-						return undefined;
-					},
-					...props,
+		open(
+			(stdin, stdout): Promise<ReadonlySet<string> | undefined> =>
+				presentView({
+					io: { stdin, stdout, stderr: stdout },
+					refusal: 'needs a terminal',
+					view: checklistView<Item>,
+					props: (exit: Exit<ReadonlySet<string> | undefined>) => ({
+						title: TITLE,
+						items: ITEMS,
+						initial: () => new Set<string>(),
+						onQuit: () => exit.done(undefined),
+						onConfirm: checked => {
+							exit.done(checked);
+							return undefined;
+						},
+						...props,
+					}),
+					presentation: { mouse: true },
 				}),
-				presentation: { mouse: true },
-			}),
+			size,
 		),
 		steps,
 	);
@@ -106,6 +109,20 @@ describe('ChecklistView', () => {
 			'↑↓ j k move · space toggles · a all · r reloads · enter runs · q quits',
 			'',
 		]);
+	});
+
+	test('on a narrow terminal the hints keep enter and q, and cut the others from the end', async () => {
+		const { last } = await run(
+			[shown('▸ [ ] store', 'q')],
+			{
+				keys: [['r', 'reloads']],
+				confirms: 'runs',
+			},
+			{ columns: 40 },
+		);
+		expect(lines(last).at(-2)).toBe(
+			'↑↓ j k move · enter runs · q quits · …',
+		);
 	});
 
 	test('a status line and a notice sit above the hints, the notice nearest them', async () => {

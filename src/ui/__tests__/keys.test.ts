@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from 'bun:test';
 
 import type { Key } from 'ink';
 
-import { back, hintWidth } from '../hints.ts';
+import { back, hintsFitting, hintWidth } from '../hints.ts';
+import type { Hint } from '../hints.ts';
 import type { Help } from '../hooks/useHelp.ts';
 import {
 	dispatchKeys,
@@ -299,6 +300,31 @@ describe('hintsWithin', () => {
 			'↑↓ j k',
 			'o',
 			'x',
+		]);
+	});
+});
+
+describe('hintsFitting', () => {
+	const line: readonly Hint[] = [
+		['a', 'one'],
+		['b', 'two'],
+		['enter', 'runs'],
+		['c', 'three'],
+		back('the menu'),
+	];
+	const [a, b, , c] = line;
+
+	const keysAt = (columns: number) =>
+		hintsFitting(line, [a, b, c], hint => hint, columns).map(
+			([key]) => key,
+		);
+
+	test('keeps the hints the optional ones lack, then adds those in their order as the width allows, ending … when cut', () => {
+		expect([30, 40, 50, 60].map(keysAt)).toEqual([
+			['enter', 'q'],
+			['enter', 'q', '…'],
+			['a', 'enter', 'q', '…'],
+			['a', 'b', 'enter', 'c', 'q'],
 		]);
 	});
 });

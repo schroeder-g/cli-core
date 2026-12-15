@@ -9,9 +9,13 @@ import { z } from 'zod';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Context, Operand, Route } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
-import { describeProgram } from '../describe.ts';
-import type { FieldDescription, LeafDescription } from '../describe.ts';
-import { Refusal } from '../errors.ts';
+import { describeProgram, namesSecret } from '../describe.ts';
+import type {
+	FieldDescription,
+	LeafDescription,
+	ProgramDescription,
+} from '../describe.ts';
+import { Failure, Refusal, UsageError } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
 import { commands } from '../program.ts';
 import { manifestAt } from '../routes.ts';
@@ -79,10 +83,12 @@ const BUILDER_LEAF: LeafDescription = {
 		{
 			kind: 'argument',
 			metavar: 'GROUP',
+			description: 'The group to build a command at.',
 			required: false,
 			repeats: true,
 		},
 	],
+	effects: {},
 };
 
 const COMPLETION_DESCRIPTION =
@@ -97,10 +103,27 @@ const COMPLETION_LEAF: LeafDescription = {
 		{
 			kind: 'argument',
 			metavar: 'SHELL',
-			choices: ['bash', 'zsh', 'fish', 'pwsh', 'nu'],
+			description:
+				'Shell type (bash, fish, nu, pwsh, zsh). Generate completion script when used alone, or provide completions when followed by arguments.',
 			required: false,
 		},
+		{
+			kind: 'argument',
+			metavar: 'ARG',
+			description:
+				"Command line arguments for completion suggestions (used by shell integration; you usually don't need to provide this).",
+			required: false,
+			repeats: true,
+		},
 	],
+	effects: {},
+};
+
+// Typed loosely, as a constant an author builds apart from the leaf is.
+const REMOVES_BRANCH = {
+	record: 'branch' as const,
+	mode: 'removes' as const,
+	internal: 'x',
 };
 
 const [DRY_RUN, ...AFTER_DRY_RUN] = GLOBALS;
@@ -153,8 +176,15 @@ const members = [
 				option('--token', string({ metavar: 'TOKEN' })),
 				'hunter2',
 			),
+			apiKey: withDefault(
+				option(
+					'--api-key',
+					choice(['k-one', 'k-two'], { metavar: 'KEY' }),
+				),
+				'k-one',
+			),
 		}),
-		effects: { writes: ['branch'] },
+		effects: { writes: ['branch', REMOVES_BRANCH] },
 		plan: nothing,
 	}),
 	group({
@@ -198,6 +228,9 @@ const pr = program({
 const runPr = (argv: readonly string[]) =>
 	runCaptured(pr.run, argv, { load: hermetic(prConfig) });
 
+const metavarOf = (field: FieldDescription): string =>
+	field.kind === 'passthrough' ? '' : (field.metavar ?? '');
+
 const jsonOf = <V>(value: V): V =>
 	JSON.parse(JSON.stringify(value)) as V;
 
@@ -236,6 +269,7 @@ describe('describeProgram', () => {
 	test('the whole tree of a program is its name, exits, variables, globals and every leaf', async () => {
 		const described = await describeProgram(pr);
 		expect(described).toEqual({
+			version: 1,
 			name: 'pr',
 			exits: EXITS,
 			variables: VARIABLES,
@@ -269,6 +303,13 @@ describe('describeProgram', () => {
 							required: false,
 							secret: true,
 						},
+						{
+							kind: 'flag',
+							names: ['--api-key'],
+							metavar: 'KEY',
+							required: false,
+							secret: true,
+						},
 						// Optique documents a leaf's options ahead of its arguments.
 						{
 							kind: 'argument',
@@ -277,7 +318,12 @@ describe('describeProgram', () => {
 							required: true,
 						},
 					],
-					effects: { writes: [{ record: 'branch' }] },
+					effects: {
+						writes: [
+							{ record: 'branch' },
+							{ record: 'branch', mode: 'removes' },
+						],
+					},
 				},
 				{
 					path: ['stack', 'move'],
@@ -305,7 +351,62 @@ describe('describeProgram', () => {
 				COMPLETION_LEAF,
 			],
 		});
-		expect(JSON.stringify(described)).not.toContain('hunter2');
+		const printed = JSON.stringify(described);
+		for (const withheld of ['hunter2', 'k-one', 'k-two', 'internal'])
+			expect(printed).not.toContain(withheld);
+		expect(Object.keys(described)[0]).toBe('version');
+	});
+
+	test('the whole tree shares no list with the program: a change to what it answered reaches no later answer', async () => {
+		const first = await describeProgram(fixture);
+		expect(first.exits).not.toBe(EXIT_CODES);
+		(first.exits as unknown[]).length = 0;
+		(first.variables as unknown[]).length = 0;
+		const again = await describeProgram(fixture);
+		expect(again.exits).toEqual(EXIT_CODES);
+		expect(again.variables).toHaveLength(3);
+	});
+
+	test('the whole tree withholds a default by a credential word in a name, and by no word that only holds one', () => {
+		for (const [names, metavar] of [
+			[['--api-key'], 'VALUE'],
+			[['--auth'], 'VALUE'],
+			[['--credential'], 'VALUE'],
+			[['-p', '--pass'], 'VALUE'],
+			[['--key'], 'VALUE'],
+			[['--gh-token'], 'T'],
+			[[], 'API_KEY'],
+			[['--login'], 'CREDENTIALS'],
+		] as const)
+			expect([names, namesSecret(names, metavar)]).toEqual([
+				names,
+				true,
+			]);
+		for (const [names, metavar] of [
+			[['--author'], 'NAME'],
+			[['--passthrough'], undefined],
+			[['--keyboard'], 'LAYOUT'],
+			[['--bypass'], undefined],
+			[[], 'BRANCH'],
+		] as const)
+			expect([names, namesSecret(names, metavar)]).toEqual([
+				names,
+				false,
+			]);
+	});
+
+	test('the whole tree and the text page of a leaf both withhold a secret default', async () => {
+		for (const argv of [
+			['help', 'land'],
+			['land', '--help'],
+		]) {
+			const { stdout } = await runPr(argv);
+			expect(stdout).toContain('--token TOKEN');
+			expect(stdout).toContain('--api-key KEY');
+			expect(stdout).toContain('["merge"]');
+			for (const withheld of ['hunter2', 'k-one'])
+				expect(stdout).not.toContain(withheld);
+		}
 	});
 
 	test('the whole tree loads every route once and reads each leaf from what it loaded', async () => {
@@ -340,8 +441,8 @@ describe('describeProgram', () => {
 			],
 			['fx dev stop', { writes: [{ record: 'service' }] }],
 			['fx doctor', { reads: ['config', 'service'] }],
-			['fx i', undefined],
-			['fx completion', undefined],
+			['fx i', {}],
+			['fx completion', {}],
 		]);
 		expect(described.globals).toEqual(GLOBALS);
 		expect(described.leaves[0]?.fields).toEqual([
@@ -354,10 +455,30 @@ describe('describeProgram', () => {
 		]);
 	});
 
-	test('the whole tree lists completion as the root page does', async () => {
+	test('the whole tree lists completion as the root page does, and its fields as completion --help does', async () => {
 		const { stdout } = await runPr(['--help']);
 		expect(stdout).toMatch(
 			new RegExp(`^ +completion +${COMPLETION_DESCRIPTION}$`, 'm'),
+		);
+		// Optique's own page is the source: the description is a copy.
+		const page = (await runPr(['completion', '--help'])).stdout
+			.replaceAll('"', '')
+			.split('\n');
+		const { fields } = COMPLETION_LEAF;
+		const usage = fields.map(field =>
+			field.repeats === true
+				? `[${metavarOf(field)}...]`
+				: `[${metavarOf(field)}]`,
+		);
+		expect(page).toContain(`Usage: pr completion ${usage.join(' ')}`);
+		expect(
+			page
+				.filter(line => /^ {2}[A-Z]+ {2,}/.test(line))
+				.map(line => line.trim().replace(/ {2,}/, '  ')),
+		).toEqual(
+			fields.map(
+				field => `${metavarOf(field)}  ${field.description ?? ''}`,
+			),
 		);
 	});
 
@@ -418,13 +539,31 @@ describe('describeProgram', () => {
 				description: 'The spec.',
 				required: false,
 			},
-			{
-				kind: 'operand',
-				metavar: 'TASK',
-				description: 'The task.',
-				required: false,
-			},
 		]);
+		// `log` is spared its group's operand, as the builder asks none of it.
+		expect(
+			described.leaves
+				.find(found => found.spelling.endsWith('claim'))
+				?.fields.filter(({ kind }) => kind === 'operand')
+				.map(metavarOf),
+		).toEqual(['SPEC', 'TASK']);
+	});
+
+	test('the whole tree loads a route on the path of help <path> --json once', async () => {
+		LOADS.length = 0;
+		const { code, stdout } = await run([
+			'help',
+			'infra',
+			'up',
+			'--json',
+		]);
+		expect(code).toBe(0);
+		expect(LOADS).toEqual(['infra']);
+		expect(
+			(JSON.parse(stdout) as ProgramDescription).leaves.map(
+				({ spelling }) => spelling,
+			),
+		).toEqual(['fx infra up']);
 	});
 
 	test('the whole tree is cut to one leaf by help <leaf> --json, which loads no route off its path', async () => {
@@ -459,24 +598,39 @@ describe('describeProgram', () => {
 			expect(stdout).not.toContain('"leaves"');
 		}
 		expect(LOADS).toEqual([]);
-		const ran = await runPr(['--dry-run', '--json', 'stack', 'move']);
-		expect(ran.stdout).not.toContain('"leaves"');
+		const ran = await runPr([
+			'--dry-run',
+			'--json',
+			'env',
+			'dev',
+			'deploy',
+		]);
+		expect({ code: ran.code, stdout: ran.stdout }).toEqual({
+			code: 0,
+			stdout: '',
+		});
 	});
 
 	test('the whole tree fails naming the route whose loader throws', async () => {
 		const broken = brokenBy(new Error('no such module'));
-		expect(describeProgram(broken)).rejects.toThrow(
+		await expect(describeProgram(broken)).rejects.toThrow(
 			'stack move does not load: no such module',
 		);
-		const { code, stdout, stderr } = await runCaptured(
-			broken.run,
+		for (const argv of [
 			['help', '--json'],
-			{ load: hermetic(prConfig) },
-		);
-		expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
-		expect(stderr).toContain(
-			'stack move does not load: no such module',
-		);
+			['help', 'stack', '--json'],
+			['help', 'stack', 'move', '--json'],
+		]) {
+			const { code, stdout, stderr } = await runCaptured(
+				brokenBy(new Error('no such module')).run,
+				argv,
+				{ load: hermetic(prConfig) },
+			);
+			expect({ code, stdout }).toEqual({ code: 1, stdout: '' });
+			expect(stderr).toContain(
+				'stack move does not load: no such module',
+			);
+		}
 	});
 
 	test('the whole tree fails as the refusal a loader throws, its exit code and what to try kept', async () => {
@@ -506,6 +660,24 @@ describe('describeProgram', () => {
 			{ load: hermetic(prConfig) },
 		);
 		expect(off.code).toBe(0);
+	});
+
+	test('the whole tree fails as the very error a loader throws, its class and its cause kept', async () => {
+		class Held extends Refusal {}
+
+		const root = new Error('offline');
+		for (const thrown of [
+			new Held('no checkout', { code: 3 }),
+			new UsageError('no such stack'),
+			new Failure('port busy', { cause: root }),
+		]) {
+			const caught = await describeProgram(brokenBy(thrown)).catch(
+				(error: unknown) => error,
+			);
+			expect(caught).toBe(thrown);
+			expect(thrown.message).toStartWith('stack move does not load: ');
+		}
+		expect(root.message).toBe('offline');
 	});
 
 	test('a program copied field by field is refused with a TypeError', async () => {
