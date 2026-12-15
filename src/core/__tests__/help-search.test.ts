@@ -167,7 +167,7 @@ describe('help <word>', () => {
 		);
 	});
 
-	test('finds by word nothing: exit 2 with no command matches, the declared records and the way to every leaf', async () => {
+	test('finds by word nothing: exit 2 with no command matches, the declared records and the way to list them all', async () => {
 		expect(await run(['help', 'zebra', 'land'])).toEqual({
 			code: 2,
 			stdout: '',
@@ -281,7 +281,7 @@ describe('help --all', () => {
 		expect(LOADS).toEqual([]);
 	});
 
-	test('is no flag of a run that does not open on help, and narrows a search to nothing more', async () => {
+	test('prints every leaf only after the word help, and narrows no search', async () => {
 		expect((await run(['--all'])).code).toBe(2);
 		expect((await run(['init', '--all'])).code).toBe(2);
 		expect((await run(['help', 'handoff', '--all'])).stdout).toBe(
