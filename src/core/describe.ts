@@ -10,13 +10,18 @@ import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './program.ts';
-import { SECRET_NAME } from './spelling.ts';
+import { namesSecret } from './spelling.ts';
 
 interface FieldFacts {
 	readonly description?: string;
 	readonly choices?: readonly string[];
-	/** The text help prints on this machine; never given for a secret. */
+	/**
+	 * The text help prints for a literal default; never given for a
+	 * secret or for a computed one.
+	 */
 	readonly default?: string;
+	/** Its default is computed by each run: no value of it is given. */
+	readonly computed?: true;
 	/** Of this field alone: one of several alternatives is not required. */
 	readonly required: boolean;
 	readonly repeats?: true;
@@ -80,18 +85,6 @@ export interface Whole {
 
 const DESCRIPTION_VERSION = 1;
 
-/** A word that names a credential wherever it stands alone in a name. */
-const CREDENTIAL_WORDS: ReadonlySet<string> = new Set([
-	'pass',
-	'key',
-	'auth',
-	'apikey',
-]);
-
-const CREDENTIAL_NAME = /credential/i;
-
-const WORD_BREAK = /[^a-z0-9]+/;
-
 const WHOLE = new WeakMap<
 	object,
 	(words?: readonly string[]) => Promise<Whole>
@@ -103,25 +96,6 @@ export const declareWhole = (
 ): void => {
 	WHOLE.set(program, whole);
 };
-
-/**
- * Whether a field so named holds a secret: by the builder's rule, or by
- * a credential's word. Neither help nor a description shows its
- * default.
- */
-export const namesSecret = (
-	names: readonly string[],
-	metavar = '',
-): boolean =>
-	[...names, metavar].some(
-		name =>
-			SECRET_NAME.test(name)
-			|| CREDENTIAL_NAME.test(name)
-			|| name
-				.toLowerCase()
-				.split(WORD_BREAK)
-				.some(word => CREDENTIAL_WORDS.has(word)),
-	);
 
 const namedOf = (field: Field): FieldDescription => {
 	const { names, metavar } = field;
@@ -155,6 +129,7 @@ const fieldOf = (field: Field): FieldDescription => {
 		...(staticDefault === undefined || secret
 			? {}
 			: { default: staticDefault }),
+		...(field.computedDefault === true ? { computed: true } : {}),
 		required,
 		...(field.kind === 'multi' ? { repeats: true } : {}),
 		...(secret ? { secret: true } : {}),

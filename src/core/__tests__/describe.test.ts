@@ -7,9 +7,11 @@ import { choice, string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
+import { computed, secret } from '../command.ts';
 import type { Context, Operand, Route } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
-import { describeProgram, namesSecret } from '../describe.ts';
+import { describeProgram } from '../describe.ts';
+import { namesSecret } from '../spelling.ts';
 import type {
 	FieldDescription,
 	LeafDescription,
@@ -174,7 +176,7 @@ const members = [
 			onto: optional(option('--onto', string({ metavar: 'BASE' }))),
 			token: withDefault(
 				option('--token', string({ metavar: 'TOKEN' })),
-				'hunter2',
+				'not-a-secret',
 			),
 			apiKey: withDefault(
 				option(
@@ -352,7 +354,12 @@ describe('describeProgram', () => {
 			],
 		});
 		const printed = JSON.stringify(described);
-		for (const withheld of ['hunter2', 'k-one', 'k-two', 'internal'])
+		for (const withheld of [
+			'not-a-secret',
+			'k-one',
+			'k-two',
+			'internal',
+		])
 			expect(printed).not.toContain(withheld);
 		expect(Object.keys(described)[0]).toBe('version');
 	});
@@ -404,9 +411,89 @@ describe('describeProgram', () => {
 			expect(stdout).toContain('--token TOKEN');
 			expect(stdout).toContain('--api-key KEY');
 			expect(stdout).toContain('["merge"]');
-			for (const withheld of ['hunter2', 'k-one'])
+			for (const withheld of ['not-a-secret', 'k-one'])
 				expect(stdout).not.toContain(withheld);
 		}
+	});
+
+	test('the whole tree withholds what an author marked a secret, whatever its name, and runs no computed default to describe it', async () => {
+		let computes = 0;
+
+		const base = () => {
+			computes++;
+			return 'main';
+		};
+
+		const plans: unknown[] = [];
+		const marked = program({
+			name: 'mk',
+			commands: [
+				leaf({
+					name: 'send',
+					description: 'Send it.',
+					args: object({
+						phrase: secret(
+							withDefault(
+								option('-w', '--with', choice(['w-one', 'w-two'])),
+								'w-one',
+							),
+						),
+						onto: computed(
+							option('--onto', string({ metavar: 'BASE' })),
+							base,
+							'the current branch',
+						),
+						depth: computed(option('--depth', string()), () => '1'),
+					}),
+					plan: asked => {
+						plans.push(asked);
+						return nothing();
+					},
+				}),
+			],
+			session,
+		});
+		const sent = (await describeProgram(marked)).leaves.find(
+			({ spelling }) => spelling === 'mk send',
+		);
+		expect(sent?.fields).toEqual([
+			{
+				kind: 'flag',
+				names: ['-w', '--with'],
+				metavar: 'TYPE',
+				required: false,
+				secret: true,
+			},
+			{
+				kind: 'flag',
+				names: ['--onto'],
+				metavar: 'BASE',
+				required: false,
+				computed: true,
+			},
+			{
+				kind: 'flag',
+				names: ['--depth'],
+				metavar: 'STRING',
+				required: false,
+				computed: true,
+			},
+		]);
+		const page = await runCaptured(marked.run, ['send', '--help'], {
+			load: hermetic(prConfig),
+		});
+		expect(page.stdout).toContain('the current branch');
+		expect(page.stdout).toContain('[computed]');
+		for (const withheld of ['w-one', 'w-two', 'main'])
+			expect(page.stdout).not.toContain(withheld);
+		expect(computes).toBe(0);
+		await runCaptured(marked.run, ['send'], {
+			load: hermetic(prConfig),
+		});
+		expect(plans).toEqual([
+			{ phrase: 'w-one', onto: 'main', depth: '1' },
+		]);
+		expect(computes).toBeGreaterThan(0);
 	});
 
 	test('the whole tree loads every route once and reads each leaf from what it loaded', async () => {
