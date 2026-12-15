@@ -394,7 +394,8 @@ describe('a refused flag', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith('pr ', '--confg=a.toml', [
-				'pr --config=a.toml',
+				// The root is no command wholly known, so the value is masked.
+				'pr --config=<FILE>',
 			]),
 		});
 		for (const [typed, flags] of [
@@ -506,6 +507,9 @@ describe('a value in a Try: line, shown only where its option is known to be no 
 					marked(option('-w', '--word', string({ metavar: 'WORD' }))),
 				),
 				dsn: optional(option('--dsn', string({ metavar: 'URL' }))),
+				zone: optional(
+					option('-z', '--zone', string({ metavar: 'ZONE' })),
+				),
 				force: optional(flag('-f', '--force')),
 			}),
 			plan: nothing,
@@ -581,12 +585,17 @@ describe('a value in a Try: line, shown only where its option is known to be no 
 			session: () => ({ context: base => base }),
 		});
 
-	const tried = async (argv: readonly string[], lazy = false) => {
+	// `quoted` where Optique's own Error: line quotes the value typed.
+	const tried = async (
+		argv: readonly string[],
+		lazy = false,
+		quoted = false,
+	) => {
 		const { stderr, stdout } = await run(
 			['--json', ...argv],
 			sealed(lazy),
 		);
-		expect(stderr + stdout).not.toContain('PLACEHOLDER');
+		if (!quoted) expect(stderr + stdout).not.toContain('PLACEHOLDER');
 		const lines = stderr
 			.split('\n')
 			.filter(line => line.startsWith('Try: '))
@@ -670,7 +679,84 @@ describe('a value in a Try: line, shown only where its option is known to be no 
 				'--force',
 			]),
 		).toEqual([
-			'ship --target harbor --force --zone <VALUE> --zoen --force',
+			'ship --target harbor --force --zone <VALUE> <VALUE> --force',
+		]);
+	});
+
+	test('is masked under every option offered for one the run did not recognise, where its command reads a secret or is not wholly known', async () => {
+		for (const lazy of [false, true]) {
+			expect(
+				await tried(['store', 'put', '--tokne', 'PLACEHOLDER'], lazy),
+			).toEqual([
+				'store put --token <TOKEN>',
+				'store put --zone <ZONE>',
+			]);
+			expect(
+				await tried(
+					['store', 'put', '--tokne=PLACEHOLDER'],
+					lazy,
+					true,
+				),
+			).toEqual([
+				'store put --token=<TOKEN>',
+				'store put --zone=<ZONE>',
+			]);
+			expect(
+				await tried(['store', 'put', '--t', 'PLACEHOLDER'], lazy),
+			).toEqual(['store put -t <TOKEN>']);
+			expect(
+				await tried(
+					['store', 'put', '-zone', 'PLACEHOLDER'],
+					lazy,
+					true,
+				),
+			).toEqual(['store put --zone <ZONE>']);
+			expect(
+				await tried(['store', 'put', '--forec', 'PLACEHOLDER'], lazy),
+			).toEqual(['store put --force <VALUE>']);
+			expect(
+				await tried(
+					['store', 'put', '--zoen', '-ft', 'PLACEHOLDER'],
+					lazy,
+				),
+			).toEqual([
+				'store put --token -ft <TOKEN>',
+				'store put --zone -ft <TOKEN>',
+			]);
+			expect(
+				await tried(
+					['store', 'put', '--zoen', '-PLACEHOLDER', 'PLACEHOLDER'],
+					lazy,
+				),
+			).toEqual([
+				'store put --token <TOKEN> <TOKEN>',
+				'store put --zone <ZONE> <ZONE>',
+			]);
+		}
+		expect(await tried(['--confg', 'PLACEHOLDER', 'ship'])).toEqual([
+			'--config <FILE> ship',
+		]);
+	});
+
+	test('is masked after an option no command typed toward reads', async () => {
+		expect(
+			await tried(['stoer', 'put', '--tokne', 'PLACEHOLDER']),
+		).toEqual(['store put --tokne <VALUE>']);
+		expect(await tried(['logn', '--tokne', 'PLACEHOLDER'])).toEqual([
+			'login --tokne <VALUE>',
+			'logs --tokne <VALUE>',
+		]);
+		expect(
+			await tried(['logn', '--tokne', '-t', 'PLACEHOLDER']),
+		).toEqual(['login --tokne -t <TOKEN>', 'logs --tokne -t <TAIL>']);
+	});
+
+	test('is shown under the option offered where its command is wholly known and reads no secret', async () => {
+		expect(await tried(['ship', '--targte', 'harbor'])).toEqual([
+			'ship --target harbor',
+		]);
+		expect(await tried(['ship', '--targte=harbor'])).toEqual([
+			'ship --target=harbor',
 		]);
 	});
 
