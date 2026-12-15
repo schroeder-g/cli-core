@@ -6,8 +6,9 @@ import { runAsync } from '@optique/run';
 import { landedAt } from '../landed.ts';
 import { leavesOf } from '../leaves.ts';
 import {
+	markedSecret,
 	near,
-	secretOptions,
+	optionsOf,
 	spellingsFor,
 	takesWords,
 	withoutHint,
@@ -121,10 +122,15 @@ describe('withoutHint', () => {
 	});
 });
 
-describe('secretOptions', () => {
-	test('answers every name of an option whose name or metavar is a secret one, with its metavar, at any depth, and no flag', () => {
-		expect([
-			...secretOptions([
+describe('optionsOf', () => {
+	test('answers every option name at any depth, and each name of a secret one that takes a value with its metavar: one named so, or one its author marked', () => {
+		const { names, secrets } = optionsOf(
+			[
+				markedSecret({
+					type: 'option',
+					names: ['-w', '--with'],
+					metavar: 'WORD',
+				}),
 				{ type: 'command', name: 'deploy' },
 				{
 					type: 'optional',
@@ -145,11 +151,25 @@ describe('secretOptions', () => {
 				},
 				{ type: 'option', names: ['--secret'] },
 				{ type: 'argument', metavar: 'TOKEN' },
-			]),
-		]).toEqual([
+			],
+			['-h'],
+		);
+		expect([...secrets]).toEqual([
+			['-w', 'WORD'],
+			['--with', 'WORD'],
 			['-t', 'TOKEN'],
 			['--token', 'TOKEN'],
 			['--key', 'PASSWORD'],
+		]);
+		expect([...names]).toEqual([
+			'-h',
+			'-w',
+			'--with',
+			'-t',
+			'--token',
+			'--key',
+			'--service',
+			'--secret',
 		]);
 	});
 });
@@ -171,7 +191,7 @@ describe('spellingsFor', () => {
 			leaf: { wordy: false },
 			verbs: [],
 			flags: ['--dry-run', '--config'],
-			secrets: new Map(),
+			options: () => optionsOf([], ['--dry-run', '--config']),
 			...over,
 		};
 	};

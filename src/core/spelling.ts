@@ -20,15 +20,72 @@ const HINT = new RegExp(
 
 const VALUE_SIGN = '=';
 
-/** A value masked where no loaded usage names its metavar. */
+/** A value masked where the run knows no metavar for it. */
 const UNKNOWN_VALUE = '<VALUE>';
 
 const NOTHING_KNOWN: ReadonlyMap<string, Known> = new Map();
 
 const NO_QUOTES: ReadonlySet<number> = new Set();
 
-/** An option whose name or metavar holds one has a value never shown. */
-export const SECRET_NAME = /password|passphrase|secret|token/i;
+const SECRET_NAME = /password|passphrase|secret|token|credential/i;
+
+/**
+ * Secret only as a whole word of a name: `--api-key`, never
+ * `--keyboard`.
+ */
+const SECRET_WORDS: ReadonlySet<string> = new Set([
+	'pass',
+	'key',
+	'auth',
+	'apikey',
+]);
+
+const WORD_BREAK = /[^a-z0-9]+/;
+
+const SECRET_MARK = Symbol('secret');
+
+const COMPUTED_MARK = Symbol('computed');
+
+/**
+ * Whether a field so named holds a secret, where its author marked
+ * none: the one rule of names help, a description, the builder and a
+ * spelling read.
+ */
+export const namesSecret = (
+	names: readonly string[],
+	metavar = '',
+): boolean =>
+	[...names, metavar].some(
+		name =>
+			SECRET_NAME.test(name)
+			|| name
+				.toLowerCase()
+				.split(WORD_BREAK)
+				.some(word => SECRET_WORDS.has(word)),
+	);
+
+/** `term`, marked a secret whatever its names. */
+export const markedSecret = <T extends UsageTerm>(term: T): T =>
+	term.type === 'option' || term.type === 'argument'
+		? { ...term, [SECRET_MARK]: true }
+		: term;
+
+/** `term`, its default marked as computed by each run. */
+export const markedComputed = <T extends UsageTerm>(term: T): T => ({
+	...term,
+	[COMPUTED_MARK]: true,
+});
+
+/** Whether `term`'s default is computed by each run, so none is shown. */
+export const isComputedTerm = (term: UsageTerm): boolean =>
+	COMPUTED_MARK in term;
+
+/** Whether `term`'s value is never shown: by its mark, else its names. */
+export const isSecretTerm = (term: UsageTerm): boolean =>
+	(term.type === 'option' && namesSecret(term.names, term.metavar))
+	|| (term.type === 'argument' && namesSecret([], term.metavar))
+	|| ((term.type === 'option' || term.type === 'argument')
+		&& SECRET_MARK in term);
 
 /** Optimal string alignment: adjacent characters swapped are one edit. */
 function edits(a: string, b: string): number {
@@ -89,19 +146,31 @@ const termsOf = (usage: Usage): UsageTerm[] =>
 		...('terms' in term ? termsOf([term.terms].flat(2)) : []),
 	]);
 
-export const secretOptions = (
+/** The options one command line reads: a leaf's with the globals. */
+export interface Options {
+	/** Every name, an alias too. */
+	readonly names: ReadonlySet<string>;
+	/** Each name of a secret option that takes a value, to its metavar. */
+	readonly secrets: ReadonlyMap<string, string>;
+}
+
+/** The options of `usage` at any depth, and `also`, named and no more. */
+export function optionsOf(
 	usage: Usage,
-): ReadonlyMap<string, string> =>
-	new Map(
-		termsOf(usage).flatMap(term => {
-			if (term.type !== 'option' || term.metavar === undefined)
-				return [];
-			const { names, metavar } = term;
-			return [...names, metavar].some(name => SECRET_NAME.test(name))
-				? names.map(name => [name, metavar] as const)
-				: [];
-		}),
-	);
+	also: readonly string[] = [],
+): Options {
+	const names = new Set(also);
+	const secrets = new Map<string, string>();
+	for (const term of termsOf(usage)) {
+		if (term.type !== 'option') continue;
+		for (const name of term.names) {
+			names.add(name);
+			if (term.metavar !== undefined && isSecretTerm(term))
+				secrets.set(name, term.metavar);
+		}
+	}
+	return { names, secrets };
+}
 
 export const takesWords = (usage: Usage): boolean =>
 	termsOf(usage).some(
@@ -139,7 +208,11 @@ export interface RefusedRun {
 	 */
 	readonly verbs: readonly string[];
 	readonly flags: readonly string[];
-	readonly secrets: ReadonlyMap<string, string>;
+	/**
+	 * The options the command at `path` reads, as far as the run loaded
+	 * it: a route it never loaded has the globals alone.
+	 */
+	readonly options: (path: readonly string[]) => Options;
 }
 
 export type Misplaced =
@@ -179,11 +252,13 @@ const undashed = (name: string): string => name.replace(/^-+/, '');
 const takes = ({ flags }: RefusedRun, token: string): boolean =>
 	flags.includes(flagName(token));
 
-const isBundle = (run: RefusedRun, token: string): boolean =>
+/** Whether `token` is short options bundled, each one `named`. */
+const isBundle = (
+	named: (name: string) => boolean,
+	token: string,
+): boolean =>
 	/^-[^-=]{2,}$/.test(token)
-	&& Array.from(token.slice(1)).every(letter =>
-		takes(run, `-${letter}`),
-	);
+	&& Array.from(token.slice(1)).every(letter => named(`-${letter}`));
 
 /** The first option not taken or word not read, whichever came first. */
 function refusedAt(run: RefusedRun): number | undefined {
@@ -193,24 +268,25 @@ function refusedAt(run: RefusedRun): number | undefined {
 		if (token === OPTIONS_END || at === unread) break;
 		const before = argv[at - 1] ?? '';
 		if (valued.has(before) && takes(run, before)) continue;
-		if (isFlag(token) && !takes(run, token) && !isBundle(run, token))
+		if (
+			isFlag(token)
+			&& !takes(run, token)
+			&& !isBundle(name => takes(run, name), token)
+		)
 			return at;
 	}
 	return unread;
 }
 
 /**
- * Whether `name` reads as a secret option the loaded usage does not
- * hold: one behind a route the run never loaded, say.
+ * Whether `token` is an option `known` does not hold: one mistyped, or
+ * one of a route the run never loaded, whose value may be a secret.
  */
-const isUnknownSecret = (
-	{ valued, flags }: RefusedRun,
-	name: string,
-): boolean =>
-	isFlag(name)
-	&& SECRET_NAME.test(name)
-	&& !valued.has(name)
-	&& !flags.includes(name);
+const isUnknown = ({ names }: Options, token: string): boolean =>
+	isFlag(token)
+	&& !token.includes(VALUE_SIGN)
+	&& !names.has(token)
+	&& !isBundle(name => names.has(name), token);
 
 /** Where in `argv` a `--` quotes an operand, and so ends no options. */
 const quotesOf = ({
@@ -225,30 +301,33 @@ const quotesOf = ({
 	);
 
 /**
- * Shell-quoted, a secret option's value as `<METAVAR>`, up to the `--`
- * that ends the options: none of `quotes`.
+ * Shell-quoted for the command at `path`, up to the `--` that ends the
+ * options, none of `quotes`. A secret option's value is `<METAVAR>`
+ * under each of its names, and the word after an option the command is
+ * not known to read is `<VALUE>`: it is shown only where it is known
+ * to be no secret.
  */
 function shown(
 	run: RefusedRun,
+	path: readonly string[],
 	words: readonly string[],
 	quotes: ReadonlySet<number> = NO_QUOTES,
 ): string[] {
-	const { secrets } = run;
+	const known = run.options(path);
 	const end = words.findIndex(
 		(word, at) => word === OPTIONS_END && !quotes.has(at),
 	);
 	return words.map((word, at) => {
 		if (end !== -1 && at > end) return shellWord(word);
 		const before = words[at - 1] ?? '';
-		const follows = secrets.get(before);
+		const follows = known.secrets.get(before);
 		if (follows !== undefined) return `<${follows}>`;
-		if (isUnknownSecret(run, before) && !isFlag(word))
-			return UNKNOWN_VALUE;
+		if (isUnknown(known, before) && !isFlag(word)) return UNKNOWN_VALUE;
 		const name = flagName(word);
 		if (name === word) return shellWord(word);
-		const joins = secrets.get(name);
+		const joins = known.secrets.get(name);
 		if (joins !== undefined) return `${name}${VALUE_SIGN}<${joins}>`;
-		return isUnknownSecret(run, name)
+		return isUnknown(known, name)
 			? `${name}${VALUE_SIGN}${UNKNOWN_VALUE}`
 			: shellWord(word);
 	});
@@ -256,7 +335,7 @@ function shown(
 
 /** Near less the dashes, or the same name under other dashes. */
 function flagSpellings(run: RefusedRun, at: number): Spelling[] {
-	const { program, argv, flags } = run;
+	const { program, argv, flags, landing } = run;
 	const token = argv[at] ?? '';
 	const name = flagName(token);
 	return flags
@@ -272,6 +351,7 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 					program,
 					...shown(
 						run,
+						landing.path,
 						[
 							...argv.slice(0, at),
 							`${flag}${token.slice(name.length)}`,
@@ -394,7 +474,7 @@ function moved(
 	{ word, at, site }: Misplaced & { kind: 'operand' },
 ): Spelling {
 	const { program, argv, stands, landing, verbs } = run;
-	const typed = shown(run, argv, quotesOf(run));
+	const typed = shown(run, landing.path, argv, quotesOf(run));
 	const left = landing.operands.filter(
 		({ word: given }) => given === undefined,
 	);
@@ -435,8 +515,7 @@ function inFull(
 ): Spelling[] {
 	const words = new Set(run.stands);
 	const options = run.argv.slice(0, at).filter((_, i) => !words.has(i));
-	const opening = [run.program, ...shown(run, options)].join(' ');
-	const rest = shown(run, run.argv.slice(at + 1));
+	const rest = run.argv.slice(at + 1);
 
 	const typed = (group: readonly string[]): string[] | undefined => {
 		const key = siteKey(group);
@@ -455,7 +534,8 @@ function inFull(
 			.map(({ group }) => group),
 		spell: known =>
 			[
-				opening,
+				run.program,
+				...shown(run, path, options),
 				...path.flatMap((name, depth) => {
 					const site = operands.find(
 						({ group }) => group.length === depth + 1,
@@ -464,7 +544,7 @@ function inFull(
 						? [name]
 						: [name, ...(typed(site.group) ?? filled(site, known))];
 				}),
-				...rest,
+				...shown(run, path, rest),
 			].join(' '),
 	}));
 }

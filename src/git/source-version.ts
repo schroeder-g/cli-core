@@ -12,6 +12,10 @@ const PACKAGE_FILE = 'package.json';
 
 const GIT_TIMEOUT_MS = 5000;
 
+const BUILD = '+';
+
+const DIRTY = 'dirty';
+
 // What a hook's git exports to its children: with any of these set, git
 // in `root` answers for another repository.
 const GIT_LOCATION = [
@@ -28,19 +32,16 @@ const GIT_LOCATION = [
 const manifest = z.object({ name: z.string(), version: z.string() });
 
 /**
- * What runs: a package's name and version and, where a git checkout
- * holds the package, the checkout's root, its HEAD and whether its tree
- * is dirty. A type literal, not an interface: only a type literal has
- * the implicit index signature a `VersionReport` asks for.
+ * What runs: a package's name and its source version, `1.4.0` alone or,
+ * from the package's own checkout, `1.4.0+abc1234` and
+ * `1.4.0+abc1234.dirty`. A type literal, not an interface: only a type
+ * literal has the implicit index signature a `VersionReport` asks for.
  *
  * @public
  */
 export type SourceVersion = {
 	readonly name: string;
 	readonly version: string;
-	readonly root?: string;
-	readonly commit?: string;
-	readonly dirty?: boolean;
 };
 
 const enclosing = (dir: string): string | undefined => {
@@ -70,9 +71,7 @@ async function gitIn(
 	}
 }
 
-function packageAt(
-	file: string,
-): Pick<SourceVersion, 'name' | 'version'> {
+function packageAt(file: string): SourceVersion {
 	const loaded = readJson(file);
 	const parsed = loaded.ok
 		? manifest.safeParse(loaded.value)
@@ -86,10 +85,12 @@ function packageAt(
 
 /**
  * The `SourceVersion` of the module at `url`, an `import.meta.url` or a
- * path: the nearest `package.json` up from it, and the checkout that
- * holds that package. A fact git cannot answer is left out; a `Refusal`
- * when no `package.json` encloses the module or it holds no name and
- * version.
+ * path, read from the nearest `package.json` up from it. Where a git
+ * checkout's root holds that file, the version takes the short HEAD
+ * commit as build metadata, then `.dirty` when the tree has uncommitted
+ * changes; a version that carries build metadata takes them after a
+ * `.`. A `Refusal` when no `package.json` encloses the module or it
+ * holds no name and version.
  *
  * @public
  */
@@ -101,23 +102,32 @@ export async function sourceVersion(
 			? url
 			: fileURLToPath(url);
 	const home = findRoot(module, { marker: PACKAGE_FILE, owned: false });
-	const named = packageAt(join(home, PACKAGE_FILE));
+	const { name, version } = packageAt(join(home, PACKAGE_FILE));
 
-	const root = enclosing(home);
-	// An entry named `.git` that git does not take for this checkout's.
+	// A checkout above the package is a host's, as under `node_modules`,
+	// and an entry named `.git` may be none that git takes for this root.
 	if (
-		root === undefined
-		|| (await gitIn(root, ['rev-parse', '--show-toplevel'])) !== root
+		enclosing(home) !== home
+		|| (await gitIn(home, ['rev-parse', '--show-toplevel'])) !== home
 	)
-		return named;
+		return { name, version };
 	const [commit, status] = await Promise.all([
-		gitIn(root, ['rev-parse', '--verify', '--quiet', 'HEAD']),
-		gitIn(root, ['status', '--porcelain']),
+		gitIn(home, [
+			'rev-parse',
+			'--verify',
+			'--quiet',
+			'--short',
+			'HEAD',
+		]),
+		gitIn(home, ['status', '--porcelain']),
 	]);
+	if (commit === undefined) return { name, version };
+	const build =
+		status === undefined || status === ''
+			? commit
+			: `${commit}.${DIRTY}`;
 	return {
-		...named,
-		root,
-		...(commit === undefined ? {} : { commit }),
-		...(status === undefined ? {} : { dirty: status !== '' }),
+		name,
+		version: `${version}${version.includes(BUILD) ? '.' : BUILD}${build}`,
 	};
 }

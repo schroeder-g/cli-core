@@ -28,9 +28,12 @@ let dir = '';
 let restore = () => {};
 
 /** A package in `root` whose module sits two directories down. */
-const packageIn = (root: string): URL => {
+const packageIn = (root: string, version = PACKAGE.version): URL => {
 	mkdirSync(join(root, 'src', 'cli'), { recursive: true });
-	writeFileSync(join(root, 'package.json'), JSON.stringify(PACKAGE));
+	writeFileSync(
+		join(root, 'package.json'),
+		JSON.stringify({ ...PACKAGE, version }),
+	);
 	writeFileSync(join(root, 'src', 'cli', 'main.ts'), '');
 	return pathToFileURL(join(root, 'src', 'cli', 'main.ts'));
 };
@@ -45,54 +48,69 @@ afterEach(() => {
 	scratch.clean();
 });
 
-test('source provenance of a checkout: the package, the root, HEAD and whether the tree is dirty', async () => {
+/** The package's version with `build` as its metadata. */
+const built = (...build: string[]) => ({
+	...PACKAGE,
+	version: `${PACKAGE.version}+${build.join('.')}`,
+});
+
+const short = (root: string) =>
+	gitSync(root, 'rev-parse', '--short', 'HEAD');
+
+test('source provenance of a package from its own checkout: the version, the short HEAD commit as build metadata, and .dirty with uncommitted changes', async () => {
 	const url = packageIn(dir);
-	const commit = initRepo(dir);
+	initRepo(dir);
+	const commit = short(dir);
+	expect(commit).toMatch(/^[0-9a-f]{7,}$/);
 	// Typed as a program declares it: `version: () => sourceVersion(url)`.
 	const report: VersionReport = await sourceVersion(url);
-	expect(report).toEqual({
-		...PACKAGE,
-		root: dir,
-		commit,
-		dirty: false,
-	});
+	expect(report).toEqual(built(commit));
 	writeFileSync(join(dir, 'src', 'cli', 'main.ts'), 'edited\n');
-	expect(await sourceVersion(url.href)).toEqual({
-		...PACKAGE,
-		root: dir,
-		commit,
-		dirty: true,
-	});
+	expect(await sourceVersion(url.href)).toEqual(built(commit, 'dirty'));
+	gitSync(dir, 'checkout', '-q', '--', '.');
+	writeFileSync(join(dir, 'untracked'), '');
+	expect(await sourceVersion(url)).toEqual(built(commit, 'dirty'));
 });
 
-test('source provenance of the nearest package, where a checkout holds several', async () => {
-	const inner = join(dir, 'packages', 'tool');
-	writeFileSync(
-		join(dir, 'package.json'),
-		JSON.stringify({ name: 'workspace', version: '0.0.0' }),
+test('source provenance joins a version that carries build metadata with a dot, never a second plus', async () => {
+	const url = packageIn(dir, '1.4.0+x');
+	initRepo(dir);
+	const commit = short(dir);
+	expect((await sourceVersion(url)).version).toBe(`1.4.0+x.${commit}`);
+	writeFileSync(join(dir, 'untracked'), '');
+	expect((await sourceVersion(url)).version).toBe(
+		`1.4.0+x.${commit}.dirty`,
 	);
-	const url = packageIn(inner);
-	const commit = initRepo(dir);
-	expect(await sourceVersion(url)).toEqual({
-		...PACKAGE,
-		root: dir,
-		commit,
-		dirty: false,
-	});
 });
 
-test('source provenance outside a checkout: the package alone', async () => {
+test('source provenance outside a checkout: the version alone', async () => {
 	expect(await sourceVersion(packageIn(dir))).toEqual(PACKAGE);
 });
 
-test('source provenance of a checkout with no commit: the root and its tree, no commit', async () => {
+test('source provenance of a package below a checkout root, as under node_modules or in a workspace: the version alone', async () => {
+	const installed = join(dir, 'node_modules', '@scratch', 'tool');
+	const member = join(dir, 'packages', 'tool');
+	writeFileSync(
+		join(dir, 'package.json'),
+		JSON.stringify({ name: 'host', version: '9.9.9' }),
+	);
+	const urls = [packageIn(installed), packageIn(member)];
+	initRepo(dir);
+	for (const url of urls)
+		expect(await sourceVersion(url)).toEqual(PACKAGE);
+	expect((await sourceVersion(join(dir, 'main.ts'))).name).toBe('host');
+});
+
+test('source provenance of a package above a checkout root, which does not hold it: the version alone', async () => {
+	const url = packageIn(dir);
+	initRepo(join(dir, 'src'));
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
+});
+
+test('source provenance of a checkout with no commit: the version alone', async () => {
 	const url = packageIn(dir);
 	gitSync(dir, 'init', '-q');
-	expect(await sourceVersion(url)).toEqual({
-		...PACKAGE,
-		root: dir,
-		dirty: true,
-	});
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
 });
 
 test('source provenance is refused where no package.json encloses the module, or it holds no name and version', async () => {
@@ -126,7 +144,8 @@ test('source provenance of a path, a file or a directory, is that of its URL', a
 
 test("source provenance is the checkout's own under a git environment that names another repository", async () => {
 	const url = packageIn(dir);
-	const commit = initRepo(dir);
+	initRepo(dir);
+	const own = built(short(dir));
 	const other = realpathSync(scratch.make());
 	writeFileSync(join(other, 'README'), 'other\n');
 	initRepo(other);
@@ -134,30 +153,18 @@ test("source provenance is the checkout's own under a git environment that names
 	process.env.GIT_DIR = join(other, '.git');
 	process.env.GIT_WORK_TREE = other;
 	try {
-		expect(await sourceVersion(url)).toEqual({
-			...PACKAGE,
-			root: dir,
-			commit,
-			dirty: false,
-		});
+		expect(await sourceVersion(url)).toEqual(own);
 	} finally {
 		delete process.env.GIT_DIR;
 		delete process.env.GIT_WORK_TREE;
 	}
 });
 
-test('source provenance holds no git fact where git takes the .git above the package for no checkout of its own', async () => {
+test('source provenance is the version alone where git takes the .git beside the package for no checkout of its own', async () => {
 	const inner = join(dir, 'inner');
 	const url = packageIn(inner);
 	initRepo(dir);
 	mkdirSync(join(inner, '.git'));
-	expect(await sourceVersion(url)).toEqual(PACKAGE);
-});
-
-test('source provenance holds no git fact of a checkout below the package, which does not hold it', async () => {
-	const below = join(dir, 'src');
-	const url = packageIn(dir);
-	initRepo(below);
 	expect(await sourceVersion(url)).toEqual(PACKAGE);
 });
 
@@ -168,19 +175,16 @@ test('source provenance leaves the index of the checkout as it was', async () =>
 	const past = new Date(Date.now() - 60_000);
 	utimesSync(join(dir, 'package.json'), past, past);
 	utimesSync(index, past, past);
-	expect((await sourceVersion(url)).dirty).toBe(false);
+	expect(await sourceVersion(url)).toEqual(built(short(dir)));
 	expect(statSync(index).mtimeMs).toBe(past.getTime());
 });
 
-test('source provenance leaves out the tree state git cannot answer, the commit kept', async () => {
+test('source provenance keeps the commit and adds no .dirty where git cannot answer the tree state', async () => {
 	const url = packageIn(dir);
-	const commit = initRepo(dir);
+	initRepo(dir);
+	const commit = short(dir);
 	writeFileSync(join(dir, '.git', 'index'), 'not an index');
-	expect(await sourceVersion(url)).toEqual({
-		...PACKAGE,
-		root: dir,
-		commit,
-	});
+	expect(await sourceVersion(url)).toEqual(built(commit));
 });
 
 test('source provenance reads the package of a directory another user owns, and no checkout of theirs', async () => {
