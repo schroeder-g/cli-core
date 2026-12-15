@@ -116,9 +116,21 @@ const TOLERANT = new WeakSet<object>();
 /** What closes the description of a command that only refuses. */
 export const NOT_BUILT_MARK = ' (not built)';
 
+// Each command's description as its spec or route wrote it, which a
+// marked one no longer shows.
+const DECLARED = new WeakMap<object, string>();
+
 /** `description` as a listing prints it: marked unless `built`. */
 const described = (description: string, built: boolean): Message =>
 	doc(built ? description : `${description}${NOT_BUILT_MARK}`);
+
+/**
+ * The description `parser` was declared with, the mark left out; none
+ * for a parser no builder here made.
+ */
+export const declaredDescription = (
+	parser: object,
+): string | undefined => DECLARED.get(parser);
 
 /** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
@@ -278,8 +290,13 @@ export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
 	return members === undefined
 		? !UNBUILT.has(parser)
-		: members.some(isBuilt);
+		: anyBuilt(members);
 };
+
+/** Whether a group of `commands` is built: any of them is. */
+function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
+	return commands.some(isBuilt);
+}
 
 /** Whether `parser` is a leaf that runs past a root or config refusal. */
 export const isTolerant = (parser: object | undefined): boolean =>
@@ -375,6 +392,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 				footer: footerMessage(spec.footer),
 			},
 		);
+		DECLARED.set(built, spec.description);
 		if (plan === notBuilt) UNBUILT.add(built);
 		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;
@@ -399,7 +417,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	): CommandParser<C> => {
 		const [alias, ...more] = aliases;
 		const parsed = command(name, inner, {
-			description: described(description, built.commands.some(isBuilt)),
+			description: described(description, anyBuilt(built.commands)),
 			footer: footerMessage(footer),
 			usageLine: synopsis,
 			...(alias === undefined ? {} : { aliases: [alias, ...more] }),
@@ -407,6 +425,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		const found =
 			alias === undefined ? parsed : unoffering(parsed, aliases);
 		GROUPS.set(found, built);
+		DECLARED.set(found, description);
 		return found;
 	};
 
@@ -512,6 +531,7 @@ export function standIn<C extends Context>(
 				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},
 		);
+		DECLARED.set(stood, description);
 		if (route.unbuilt === true) UNBUILT.add(stood);
 		return stood;
 	}

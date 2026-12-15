@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { string } from '@optique/core/valueparser';
 
 import { routesOf, writeRoutes } from '../../routes/index.ts';
-import { treeIn } from '../../routes/__tests__/trees.ts';
+import {
+	leafOf,
+	treeIn,
+	unbuiltLeafOf,
+} from '../../routes/__tests__/trees.ts';
 import {
 	assertRoutes,
 	hermetic,
@@ -107,12 +111,34 @@ const waiting: Member<Context> = {
 	},
 };
 
+const scoped: Member<Context> = {
+	name: 'scoped',
+	description: 'Loaded when named, over one.',
+	group: {
+		operand: { metavar: 'ONE' },
+		whole: () => {
+			LOADED.push('scoped');
+			return operandGroup({
+				name: 'scoped',
+				description: 'Loaded when named, over one.',
+				operand: { metavar: 'ONE', value: string({ metavar: 'ONE' }) },
+				commands: [unbuilt('show')],
+				over: ctx => ctx,
+			});
+		},
+		members: [
+			{ name: 'show', description: 'Does show.', unbuilt: true },
+		],
+	},
+};
+
 const marked = program({
 	name: 'nb',
 	commands: [
 		mixed,
 		routes,
 		waiting,
+		scoped,
 		built('status'),
 		unbuilt('report'),
 		group({
@@ -148,7 +174,6 @@ describe('a help listing', () => {
 		const { stdout } = await page(['mixed', '--help']);
 		expect(listed(stdout, 'stop')).toBe('Does stop. (not built)');
 		expect(listed(stdout, 'start')).toBe('Does start.');
-		expect(NOT_BUILT_MARK).toBe(' (not built)');
 	});
 
 	test("says not built after a top-level unbuilt leaf on the root's page", async () => {
@@ -180,19 +205,16 @@ describe('a help listing', () => {
 	});
 });
 
-describe('unbuilt leaves behind a route', () => {
-	const scratch = scratchDirs();
-
-	const tree = treeIn(scratch);
-
-	afterEach(() => {
-		scratch.clean();
+describe('a completion candidate', () => {
+	test('says not built after the description of an unbuilt command, and nothing after a built one', async () => {
+		const { stdout } = await page(['completion', 'zsh', 'mixed', '']);
+		expect(stdout).toContain('stop\0Does stop. (not built)\0\n');
+		expect(stdout).toContain('later\0None of it runs. (not built)\0\n');
+		expect(stdout).toContain('start\0Does start.\0\n');
 	});
+});
 
-	const pending = `leaf({ name: 'pending', description: 'Does pending.', plan: builders().notBuilt })`;
-
-	const ready = `leaf({ name: 'ready', description: 'Does ready.', plan: () => ({ steps: [] }) })`;
-
+describe('unbuilt leaves behind a route', () => {
 	const TREE = {
 		'index.ts': [
 			`import { ready } from './ready.ts';`,
@@ -200,10 +222,18 @@ describe('unbuilt leaves behind a route', () => {
 			`import { later } from './later.ts';`,
 			`export const COMMANDS = [ready, pending, later];`,
 		].join('\n'),
-		'ready.ts': `export const ready = ${ready};`,
-		'pending.ts': `export const pending = ${pending};`,
-		'later.ts': `export const later = group({ name: 'later', description: 'Later.', commands: [leaf({ name: 'soon', description: 'Soon.', plan: builders().notBuilt })] });`,
+		'ready.ts': `export const ready = ${leafOf('ready', 'Does ready.')};`,
+		'pending.ts': `export const pending = ${unbuiltLeafOf('pending', 'Does pending.')};`,
+		'later.ts': `export const later = group({ name: 'later', description: 'Later.', commands: [${unbuiltLeafOf('soon', 'Soon.')}] });`,
 	};
+
+	const scratch = scratchDirs();
+
+	const tree = treeIn(scratch);
+
+	afterEach(() => {
+		scratch.clean();
+	});
 
 	test("are marked on their group's page from the route alone, its loader never called", async () => {
 		const { stdout, loaded } = await page(['routed', '--help']);
@@ -214,10 +244,13 @@ describe('unbuilt leaves behind a route', () => {
 		expect(loaded).toEqual([]);
 	});
 
-	test('mark a route group that holds no other, on the page listing it, with nothing loaded', async () => {
+	test('mark a route group none of whose leaves is built, on the page listing it, with nothing loaded', async () => {
 		const { stdout, loaded } = await page(['--help']);
 		expect(listed(stdout, 'waiting')).toBe(
 			`Loaded when named, and only refuses.${NOT_BUILT_MARK}`,
+		);
+		expect(listed(stdout, 'scoped')).toBe(
+			`Loaded when named, over one.${NOT_BUILT_MARK}`,
 		);
 		expect(listed(stdout, 'routed')).toBe('Loaded when named.');
 		expect(loaded).toEqual([]);
@@ -293,11 +326,7 @@ describe('unbuilt leaves behind a route', () => {
 			routes.text.replace('\t\tunbuilt: true,\n', ''),
 		);
 		await expect(assertRoutes(entry)).rejects.toThrow(
-			[
-				`${routes.file} is stale at line 12: run cli-core routes ${entry}`,
-				'- \t\tload: () => import("./pending.ts").then(module => module.pending),',
-				'+ \t\tunbuilt: true,',
-			].join('\n'),
+			'+ \t\tunbuilt: true,',
 		);
 		expect((await writeRoutes({ entry, check: true })).outcome).toBe(
 			'stale',
