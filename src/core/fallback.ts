@@ -99,10 +99,6 @@ const verbsOf = <C extends Context>(
 	return (found === undefined ? undefined : membersOf(found)) ?? [];
 };
 
-/**
- * Whether `word` is a root word cli-core keeps: its own, or the
- * builder's.
- */
 export const isKept = (
 	word: string | undefined,
 	builderLeaf: string,
@@ -110,16 +106,29 @@ export const isKept = (
 	word === builderLeaf
 	|| RESERVED_WORDS.some(reserved => reserved === word);
 
-/** Whether `word` is a root command's, a kept one or a verb's name. */
+/**
+ * Whether the root answers `word` itself: a command of its own, or a
+ * kept word.
+ */
+export const isRootWord = <C extends Context>(
+	{
+		commands,
+		builderLeaf,
+	}: Pick<FallbackRun<C>, 'commands' | 'builderLeaf'>,
+	word: string,
+): boolean =>
+	isKept(word, builderLeaf)
+	|| commands.some(command => namesOf(command).includes(word));
+
+/** Whether `word` is a root word or a verb's name. */
 function taken<C extends Context>(
 	{ group }: Fallback<C>,
-	{ commands, builderLeaf }: FallbackRun<C>,
+	run: FallbackRun<C>,
 	word: string,
 ): boolean {
 	return (
-		commands.some(command => namesOf(command).includes(word))
-		|| isKept(word, builderLeaf)
-		|| verbsOf(group, commands).some(verb => nameOf(verb) === word)
+		isRootWord(run, word)
+		|| verbsOf(group, run.commands).some(verb => nameOf(verb) === word)
 	);
 }
 
@@ -173,7 +182,7 @@ function rewritten<C extends Context>(
 	index: number,
 	words: readonly string[],
 ): string[] {
-	const verbs = [
+	const quoted = [
 		...verbsOf(group, commands).flatMap(namesOf),
 		...leavesOf(commands).flatMap(({ path, names }) =>
 			path[0] === group ? names : [],
@@ -183,7 +192,7 @@ function rewritten<C extends Context>(
 	const operand =
 		first === undefined
 			? []
-			: first.startsWith('-') || verbs.includes(first)
+			: first.startsWith('-') || quoted.includes(first)
 				? ['--', first]
 				: [first];
 	return [

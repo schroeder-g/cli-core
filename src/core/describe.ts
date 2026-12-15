@@ -250,45 +250,59 @@ export async function described(
 	};
 }
 
-const recordsOf = ({ effects = {} }: LeafDescription): string[] => [
-	...(effects.reads ?? []),
-	...(effects.writes ?? []).map(({ record }) => record),
+const recordsAt = (
+	commands: Whole['commands'],
+	path: readonly string[],
+): string[] => {
+	const found = commandAt(commands, path);
+	const { reads = [], writes = [] } =
+		(found === undefined ? undefined : effectsOf(found)) ?? {};
+	return [
+		...reads,
+		...writes.map(write =>
+			typeof write === 'string' ? write : write.record,
+		),
+	];
+};
+
+/** Every record the leaves of `commands` declare, once each, in order. */
+export const declaredRecords = (
+	commands: Whole['commands'],
+): string[] => [
+	...new Set(
+		leavesOf(commands).flatMap(({ path }) => recordsAt(commands, path)),
+	),
 ];
 
-/** Every record `leaves` declare, once each, in the tree's order. */
-export const declaredRecords = (
-	leaves: readonly LeafDescription[],
-): string[] => [...new Set(leaves.flatMap(recordsOf))];
-
 /**
- * The leaves of `description` whose spelling past the program's name,
- * description or records hold every word, case aside.
+ * The leaves of `commands` whose spelling, description or records hold
+ * every word, case aside. It reads no field, so it runs no default.
  */
 export function matching(
-	{ name, leaves }: ProgramDescription,
+	commands: Whole['commands'],
 	words: readonly string[],
-): LeafDescription[] {
+): Leaf[] {
 	const sought = words.map(word => word.toLowerCase());
-	return leaves.filter(leaf => {
+	return leavesOf(commands).filter(leaf => {
 		const held = [
-			leaf.spelling.slice(name.length + 1),
+			spelled('', leaf),
 			leaf.description,
-			...recordsOf(leaf),
+			...recordsAt(commands, leaf.path),
 		].map(text => text.toLowerCase());
-		return sought.every(word => held.some(text => text.includes(word)));
+		return sought.every(
+			word => word !== '' && held.some(text => text.includes(word)),
+		);
 	});
 }
 
-/** One line a leaf: its spelling, then its description as help lists it. */
 export function leafLines(
-	leaves: readonly LeafDescription[],
+	program: string,
+	leaves: readonly Leaf[],
 ): string[] {
-	const width = Math.max(
-		0,
-		...leaves.map(leaf => leaf.spelling.length),
-	);
-	return leaves.map(({ spelling, description, built }) =>
-		`${spelling.padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
+	const spellings = leaves.map(leaf => spelled(program, leaf));
+	const width = Math.max(0, ...spellings.map(({ length }) => length));
+	return leaves.map(({ description, built }, at) =>
+		`${(spellings[at] ?? '').padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
 	);
 }
 
