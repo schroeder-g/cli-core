@@ -57,6 +57,7 @@ import {
 	flagged,
 	HELP,
 	HELP_FLAGS,
+	isGlobal,
 	isKept,
 	JSON_OPTION,
 	levelFromArgv,
@@ -111,6 +112,7 @@ import {
 	described,
 	leafLines,
 	matching,
+	VERSION_FLAG,
 } from './describe.ts';
 import { declareEffects } from './effects.ts';
 import type { Whole } from './describe.ts';
@@ -826,6 +828,17 @@ const verbsAt = <C extends Context>(
 			);
 };
 
+// `--version` is read ahead of the first command word alone, so it is
+// spelled only for an option typed there that the root does not take.
+const mistypesRoot = <C extends Context, T>(
+	{ globals }: ProgramSpec<C, T>,
+	argv: readonly string[],
+	[first]: readonly number[],
+): boolean =>
+	argv
+		.slice(0, first)
+		.some(token => token.startsWith('-') && !isGlobal(token, globals));
+
 function refusedRun<C extends Context, T>(
 	{ spec, builderLeaf }: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
 	{ program: { usage }, commands }: Loaded<C>,
@@ -856,6 +869,9 @@ function refusedRun<C extends Context, T>(
 				: extractOptionNames(leaf.usage, true)),
 			...extractOptionNames(globals, true),
 			...HELP_FLAGS,
+			...(spec.version !== undefined && mistypesRoot(spec, argv, stands)
+				? [VERSION_OPTION]
+				: []),
 		],
 		options: path => {
 			const at = commandAt(commands, path);
@@ -1162,6 +1178,21 @@ const variablesSection = (
 	})),
 });
 
+/** `fragment`, `--version` closing the flags where it lists them. */
+const listingVersion = (fragment: DocFragment): DocFragment =>
+	fragment.type === 'section' && fragment.title === FLAGS_SECTION
+		? {
+				...fragment,
+				entries: [
+					...fragment.entries,
+					{
+						term: { type: 'option', names: VERSION_FLAG.names },
+						description: doc(VERSION_FLAG.description),
+					},
+				],
+			}
+		: fragment;
+
 /**
  * `program`, each help page closed by `closing` after the command's own
  * footer, which Optique's footer option would replace.
@@ -1170,11 +1201,16 @@ function closedBy<C extends Context>(
 	program: Program<C>,
 	closing: (listsCommands: boolean) => Message,
 	variables: readonly VariableDescription[],
+	versioned = false,
 ): Program<C> {
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const found = program.getDocFragments(...args);
-			const fragments = found.fragments.map(unrevealing);
+			const fragments = found.fragments
+				.map(unrevealing)
+				.map(fragment =>
+					versioned ? listingVersion(fragment) : fragment,
+				);
 			const lists = found.fragments.some(
 				fragment =>
 					fragment.type === 'section'
@@ -1219,6 +1255,7 @@ const closedFor = <C extends Context, T>(
 		lists =>
 			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : 'leaf'),
 		atRoot ? (config.variables ?? []) : [],
+		atRoot && spec.version !== undefined,
 	);
 };
 
@@ -2334,6 +2371,7 @@ function defineProgram<C extends Context, T>(
 			name: spec.name,
 			exits: exitsOf(spec),
 			variables: config.variables ?? [],
+			versioned: spec.version !== undefined,
 			program: rooted(held),
 			commands: held as unknown as Whole['commands'],
 		};

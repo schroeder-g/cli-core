@@ -1,6 +1,7 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
+import { VERSION_OPTION } from './argv.ts';
 import { commandAt, listedAs } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
@@ -81,9 +82,19 @@ export interface Whole {
 	readonly variables: readonly VariableDescription[];
 	readonly program: AnyParser;
 	readonly commands: readonly CommandParser<never>[];
+	/** Whether the program declares a version, which `--version` prints. */
+	readonly versioned?: boolean;
 }
 
 const DESCRIPTION_VERSION = 1;
+
+/** `--version` as the root's page and the globals list it. */
+export const VERSION_FLAG = {
+	kind: 'flag',
+	names: [VERSION_OPTION],
+	description: 'Print the version.',
+	required: false,
+} as const satisfies FieldDescription;
 
 const WHOLE = new WeakMap<
 	object,
@@ -167,7 +178,7 @@ export const fieldName = (
  * its tree does not hold is a `TypeError`.
  */
 export async function described(
-	{ name, exits, variables, program, commands }: Whole,
+	{ name, exits, variables, program, commands, versioned }: Whole,
 	leaves: readonly Leaf[],
 ): Promise<ProgramDescription> {
 	const pages = new Map<string, Promise<Field[]>>();
@@ -202,7 +213,10 @@ export async function described(
 			name: variable,
 			...(description === undefined ? {} : { description }),
 		})),
-		globals: globals.map(fieldOf),
+		globals: [
+			...globals.map(fieldOf),
+			...(versioned === true ? [VERSION_FLAG] : []),
+		],
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {
 				const found = commandAt(commands, leaf.path);
