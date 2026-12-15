@@ -27,6 +27,7 @@ import type { Secret } from '../../core/plan.ts';
 import { configureLogging } from '../../core/logging.ts';
 import { freePort } from '../../testing/ports.ts';
 import { capture } from '../../testing/streams.ts';
+import { startTimes } from '../identity.ts';
 import { busyPorts, portHolder, until, waitForPort } from '../ports.ts';
 import { recordFile } from '../records.ts';
 import type { RecordFile } from '../records.ts';
@@ -89,6 +90,10 @@ let bystander: Bun.Subprocess;
 
 let bystanderPort = 0;
 
+// A bun script's wait for the file a test writes once the others are up.
+const ONCE_GO = (file: string): string =>
+	`while (!require('node:fs').existsSync(${JSON.stringify(file)})) await Bun.sleep(20);`;
+
 const pidFile = (name: string) => pidFileIn(dir, name);
 
 const recordedPid = (name: string) => pidIn(pidFile(name));
@@ -148,10 +153,13 @@ const allUp = async (served: readonly Supervised[]) => {
 	expect(up).toEqual(served.map(() => true));
 };
 
+// A stop answers once a group takes no signal, which is before ps drops
+// a leader still exiting or not yet reaped.
 const allDown = async (served: readonly Served[]) => {
+	const pids = served.map(({ name }) => recordedPid(name));
 	expect(
-		await live(served.map(({ name }) => recordedPid(name))),
-	).toEqual([]);
+		await until(async () => (await live(pids)).length === 0, SETTLE_MS),
+	).toBe(true);
 	expect(await busyPorts(served, proc => proc.port)).toEqual([]);
 };
 
@@ -257,6 +265,7 @@ describe('supervise, in the foreground', () => {
 
 	test('a process exiting by itself ends the run with its code', async () => {
 		const [first, ...rest] = await fixtures();
+		const go = join(dir, 'go');
 		const quitter: Served = {
 			...first!,
 			step: {
@@ -264,12 +273,13 @@ describe('supervise, in the foreground', () => {
 				argv: [
 					'bun',
 					'-e',
-					`require('node:fs').writeFileSync(${JSON.stringify(pidFile(first!.name))}, String(process.pid)); await Bun.sleep(300); process.exit(3)`,
+					`require('node:fs').writeFileSync(${JSON.stringify(pidFile(first!.name))}, String(process.pid)); ${ONCE_GO(go)} process.exit(3)`,
 				],
 			},
 		};
 		const session = supervise([quitter, ...rest]);
 		await allUp(rest);
+		writeFileSync(go, '');
 		expect(await session).toBe(3);
 		await allDown(rest);
 		await bystanderLives();
@@ -381,7 +391,11 @@ describe('launchDetached and stopRecorded', () => {
 			...web!,
 			step: {
 				...web!.step,
-				argv: ['bun', '-e', 'setTimeout(() => process.exit(1), 500)'],
+				argv: [
+					'bun',
+					'-e',
+					`const { existsSync, readFileSync } = require('node:fs'); const recorded = () => existsSync(${JSON.stringify(records().path)}) && readFileSync(${JSON.stringify(records().path)}, 'utf8').includes('"web"'); while (!recorded()) await Bun.sleep(20); process.exit(1)`,
+				],
 			},
 		};
 		const failure = await failureOf(detached([api!, quitter]));
@@ -473,6 +487,7 @@ describe('launchDetached and stopRecorded', () => {
 
 	test('a group that outlived its leader is still stopped', async () => {
 		const port = await freePort();
+		const go = join(dir, 'go');
 		const orphaning: Served = {
 			name: 'api',
 			port,
@@ -482,15 +497,17 @@ describe('launchDetached and stopRecorded', () => {
 				argv: [
 					'sh',
 					'-c',
-					`bun -e ${JSON.stringify(listener(port))} & echo $! > ${JSON.stringify(pidFile('api'))}; sleep 0.3`,
+					`bun -e ${JSON.stringify(listener(port))} & echo $! > ${JSON.stringify(pidFile('api'))}; while [ ! -e ${JSON.stringify(go)} ]; do sleep 0.05; done`,
 				],
 			},
 		};
 		expect(await detached([orphaning])).toBe(0);
+		writeFileSync(go, '');
 		const [recorded] = records().read();
 		expect(
 			await until(
-				async () => (await live([recorded!.pid])).length === 0,
+				async () =>
+					!(await startTimes([recorded!.pid])).has(recorded!.pid),
 				SETTLE_MS,
 			),
 		).toBe(true);
