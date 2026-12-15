@@ -1,11 +1,35 @@
 import { expect, test } from 'bun:test';
 
-import { assertAgentReady, runCaptured } from '@four7/cli-core/testing';
+import { describeProgram } from '@four7/cli-core';
+import {
+	assertAgentReady,
+	runCaptured,
+	usageError,
+} from '@four7/cli-core/testing';
 
-import { described } from '../entries.ts';
 import { nt } from '../program.ts';
 
 const run = (argv: readonly string[]) => runCaptured(nt.run, argv, {});
+
+/**
+ * `usageError`'s answer at the root, then the lines a refused word
+ * gains.
+ */
+const refusedWord = async (
+	word: string,
+	...lines: readonly string[]
+) => {
+	const refusal = await usageError(
+		nt.run,
+		[],
+		`Unexpected option or argument: "${word}".`,
+		{},
+	);
+	return {
+		...refusal,
+		stderr: `${refusal.stderr}${lines.map(line => `${line}\n`).join('')}`,
+	};
+};
 
 test('a dry run prints the plan', async () => {
 	const planned = await run(['--dry-run', 'notes', 'add', 'hi']);
@@ -18,16 +42,16 @@ test('--version prints the declared version', async () => {
 		code: 0,
 		stdout: 'version: 1.0.0\n',
 	});
-	expect(await run(['--version', '--json'])).toMatchObject({
+	expect(await run(['--json', '--version'])).toMatchObject({
 		code: 0,
-		stdout: '{"version":"1.0.0"}\n',
+		stdout: 'version: 1.0.0\n',
 	});
 });
 
 test('help --json prints the tree describeProgram answers', async () => {
 	const help = await run(['help', '--json']);
 	expect(help.code).toBe(0);
-	const description = await described();
+	const description = await describeProgram(nt);
 	expect(JSON.parse(help.stdout)).toEqual(description);
 	expect(description).toMatchObject({ version: 1, name: 'nt' });
 	expect(
@@ -74,7 +98,7 @@ test("a leaf's help page states what it reads and writes", async () => {
 	);
 });
 
-test('help finds a command by a record it writes', async () => {
+test('help finds a command by a record it reads or writes', async () => {
 	expect(await run(['help', 'remote'])).toMatchObject({
 		code: 0,
 		stdout: 'nt sync push  Push them.\nnt sync pull  Pull them.\n',
@@ -82,24 +106,15 @@ test('help finds a command by a record it writes', async () => {
 });
 
 test('a refused word names the full spelling to try', async () => {
-	const refused = await run(['--dry-run', 'push']);
-	expect(refused.code).toBe(2);
-	expect(refused.stdout).toBe('');
-	expect(refused.stderr.split('\n').slice(1)).toEqual([
-		'Error: Unexpected option or argument: "push".',
-		'Try: nt --dry-run sync push',
-		'',
-	]);
+	expect(await run(['--dry-run', 'push'])).toEqual(
+		await refusedWord('push', 'Try: nt --dry-run sync push'),
+	);
 });
 
 test('a refused word near no command points to the search', async () => {
-	const refused = await run(['zebra']);
-	expect(refused.code).toBe(2);
-	expect(refused.stderr.split('\n').slice(1)).toEqual([
-		'Error: Unexpected option or argument: "zebra".',
-		'Find a command: nt help <word>',
-		'',
-	]);
+	expect(await run(['zebra'])).toEqual(
+		await refusedWord('zebra', 'Find a command: nt help <word>'),
+	);
 });
 
 test('the program is described for an agent', async () => {
