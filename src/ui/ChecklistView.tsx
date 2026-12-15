@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { Box, Text, useWindowSize } from 'ink';
 import type { ReactNode } from 'react';
 
 import { widthOf } from '../core/text.ts';
@@ -6,7 +6,7 @@ import { Checkbox } from './atoms/Checkbox.tsx';
 import { Hints } from './atoms/Hints.tsx';
 import { Notice } from './atoms/Notice.tsx';
 import { Title } from './atoms/Title.tsx';
-import { CHECKLIST } from './hints.ts';
+import { CHECKLIST, hintsFitting } from './hints.ts';
 import type { Hint } from './hints.ts';
 import type { ChecklistRules } from './hooks/useChecklist.ts';
 import { useChecklistScreen } from './hooks/useChecklistScreen.ts';
@@ -48,8 +48,8 @@ export interface ChecklistViewProps<I extends ChecklistItem>
 /**
  * A checklist screen: the title, a row per item with its box, then a
  * status line, the notice and the hints. The keys are
- * `useChecklistScreen`'s, and q goes back to the screen that handed
- * the terminal over.
+ * `useChecklistScreen`'s, and q goes back to the screen that handed the
+ * terminal over. A narrow terminal cuts every hint but Enter's and q's.
  */
 export function ChecklistView<I extends ChecklistItem>({
 	title,
@@ -64,6 +64,8 @@ export function ChecklistView<I extends ChecklistItem>({
 	...screen
 }: ChecklistViewProps<I>): ReactNode {
 	const leave = useLeave();
+	const { columns } = useWindowSize();
+	const enter: Hint = ['enter', confirms];
 	const { index, has, notice } = useChecklistScreen(
 		items.map(item => item.name),
 		initial,
@@ -106,7 +108,12 @@ export function ChecklistView<I extends ChecklistItem>({
 				{status}
 				<Notice text={notice} />
 				<Hints
-					hints={[...CHECKLIST, ...keys, ['enter', confirms], leave]}
+					hints={hintsFitting(
+						[...CHECKLIST, ...keys, enter, leave],
+						[...CHECKLIST, ...keys],
+						hint => hint,
+						columns,
+					)}
 				/>
 			</Box>
 		</Box>
