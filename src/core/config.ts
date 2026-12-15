@@ -16,6 +16,9 @@ const CONFIG_FILE = 'config.toml';
 /** The variable, past the prefix, that names the config file. */
 const CONFIG_VARIABLE = 'CONFIG';
 
+const CONFIG_VARIABLE_DESCRIPTION =
+	'The config file, over the default location.';
+
 export type { ConfigContext, ConfigMeta } from '@optique/config';
 
 export { z } from 'zod';
@@ -35,6 +38,14 @@ type Paths<T> = T extends object
 export interface Variable<I> {
 	readonly path: Paths<I>;
 	readonly read: (text: string) => unknown;
+	/** What the variable sets, as help and `help --json` list it. */
+	readonly description?: string;
+}
+
+/** A variable a program reads, by its full name, prefix included. */
+export interface DeclaredVariable {
+	readonly name: string;
+	readonly description?: string;
 }
 
 /** Where a flag-backed value may also come from, as help spells it. */
@@ -260,9 +271,23 @@ export function defineConfig<
 		});
 	}
 
+	const declared: DeclaredVariable[] = [
+		{
+			name: `${envPrefix}${CONFIG_VARIABLE}`,
+			description: CONFIG_VARIABLE_DESCRIPTION,
+		},
+		...Object.entries<Variable<I>>(variables).map(
+			([key, { description }]) => ({
+				name: `${envPrefix}${key}`,
+				...(description === undefined ? {} : { description }),
+			}),
+		),
+	];
+
 	return {
 		defaults,
 		context,
+		variables: declared,
 		load,
 		loadVariables,
 		fileOf,
@@ -275,6 +300,8 @@ export function defineConfig<
 export interface Config<T> {
 	readonly defaults: T;
 	readonly context: ConfigContext<T>;
+	/** Every variable it reads: the one naming its file, then its own. */
+	readonly variables: readonly DeclaredVariable[];
 	readonly load: (path?: string, env?: Environment) => LoadedConfig<T>;
 	/**
 	 * The variables of `env` laid over the defaults, validated, with no

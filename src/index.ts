@@ -6,9 +6,19 @@ export {
 	isGroup,
 	landing,
 	membersOf,
+	NOT_BUILT_MARK,
 } from './core/builders.ts';
 export type { Landing, LandedOperand } from './core/builders.ts';
 export * from './core/confirm.ts';
+export type { DeclaredVariable } from './core/config.ts';
+export { describeProgram } from './core/describe.ts';
+export type {
+	FieldDescription,
+	LeafDescription,
+	ProgramDescription,
+} from './core/describe.ts';
+export { effectsOf } from './core/effects.ts';
+export type { Effects, Write } from './core/effects.ts';
 export * from './core/errors.ts';
 export * from './core/exit.ts';
 export * from './core/files.ts';

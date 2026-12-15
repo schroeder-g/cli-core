@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
+import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
 import {
 	map,
@@ -88,7 +89,13 @@ import type {
 	Screen,
 	Tolerated,
 } from './command.ts';
-import type { Config, LoadedConfig } from './config.ts';
+import type {
+	Config,
+	DeclaredVariable,
+	LoadedConfig,
+} from './config.ts';
+import { declareWhole, described } from './describe.ts';
+import type { Whole } from './describe.ts';
 import { Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
@@ -144,6 +151,9 @@ const DETAIL_INDENT = '  ';
 
 /** What opens the line of each spelling a refusal says to try. */
 const TRY_LABEL = 'Try: ';
+
+/** The section the root's help page lists the config's variables under. */
+const VARIABLES_SECTION = 'Variables';
 
 /** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
 const VISIBLE_SPACING = ['\n', '\t'];
@@ -475,6 +485,8 @@ interface Compiled<C extends Context, T> {
 	) => Promise<Loaded<C>>;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
+	/** The tree with every route loaded, as a description reads it. */
+	readonly whole: () => Promise<Whole>;
 }
 
 /**
@@ -686,6 +698,12 @@ const refusalDocument = <C extends Context, T>(
 	}
 };
 
+/** The `Try: ` line of each spelling a refusal or its report holds. */
+export const tryLines = ({
+	try: spellings = [],
+}: Pick<RefusalReport, 'try'>): string[] =>
+	spellings.map(spelling => visibleText(`${TRY_LABEL}${spelling}`));
+
 /**
  * Closes a refusal whose reason is written: each spelling to try on a
  * `Try: ` line of stderr, then, when `json`, its JSON document on
@@ -698,8 +716,7 @@ const reported = <C extends Context, T>(
 	write: RefusalWriters,
 	thrown?: Refusal,
 ) => {
-	for (const spelling of report.try ?? [])
-		write.err(visibleText(`${TRY_LABEL}${spelling}`));
+	for (const line of tryLines(report)) write.err(line);
 	const document = json
 		? refusalDocument(spec, report, thrown)
 		: undefined;
@@ -998,22 +1015,96 @@ const parseError = (lines: readonly string[]) =>
 		.trim()
 		.replace(ERROR_LABEL, '');
 
+/** `variables` as a help page's section, a name then its description. */
+const variablesSection = (
+	variables: readonly DeclaredVariable[],
+): DocFragment => ({
+	type: 'section',
+	title: VARIABLES_SECTION,
+	entries: variables.map(({ name, description }) => ({
+		term: { type: 'literal', value: name },
+		description: prose(description),
+	})),
+});
+
 /**
  * `program`, each help page closed by `closing` after the command's own
- * footer, which Optique's footer option would replace.
+ * footer, which Optique's footer option would replace, and the root's
+ * page listing `variables` after its sections.
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
 	closing: Message,
+	variables: readonly DeclaredVariable[],
 ): Program<C> {
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
-			const fragments = program.getDocFragments(...args);
-			return Object.assign(copyOf(fragments), {
-				footer: footerOf(fragments.footer, closing),
+			const found = program.getDocFragments(...args);
+			const [state] = args;
+			// Optique asks the root's page of a program that matched no
+			// command: with no state, or with the one it starts from.
+			const atRoot =
+				state.kind === 'unavailable'
+				|| state.state === program.initialState;
+			return Object.assign(copyOf(found), {
+				fragments: atRoot
+					? [...found.fragments, variablesSection(variables)]
+					: found.fragments,
+				footer: footerOf(found.footer, closing),
 			});
 		},
 	});
+}
+
+/** `program` closed as every page of `compiled`'s is. */
+const closedFor = <C extends Context, T>(
+	{ spec, config }: Pick<Compiled<C, T>, 'spec' | 'config'>,
+	program: Program<C>,
+): Program<C> => closedBy(program, closingOf(spec), config.variables);
+
+/**
+ * Whether `argv` holds `--json` as a flag: before any `--`, no option's
+ * value.
+ */
+const flagsJson = (
+	argv: readonly string[],
+	valued: ReadonlySet<string>,
+): boolean => {
+	for (let at = 0; at < argv.length; at++) {
+		const token = argv[at] ?? '';
+		if (token === OPTIONS_END) return false;
+		if (token === JSON_OPTION) return true;
+		if (valued.has(token)) at++;
+	}
+	return false;
+};
+
+/**
+ * `help --json` and `help <command path> --json`: the description of
+ * the tree, or of the leaves under that command, as one line of JSON
+ * to `write`. None for any other argv, a path naming no command among
+ * them, and only an argv that asks it loads every route.
+ */
+async function describedHelp<C extends Context, T>(
+	{ whole }: Pick<Compiled<C, T>, 'whole'>,
+	argv: readonly string[],
+	read: ArgvReader,
+	write: (line: string) => void,
+): Promise<number | undefined> {
+	const [lead, ...words] = read.landed(argv);
+	if (lead !== HELP || !argv.includes(JSON_OPTION)) return undefined;
+	const tree = await whole();
+	const landed = landing(tree.commands, words);
+	if (
+		!flagsJson(argv, valuedOptions(tree.program.usage))
+		|| landed.read < words.length
+	)
+		return undefined;
+	const under = leavesOf(tree.commands).filter(leaf =>
+		landed.path.every((name, at) => leaf.path[at] === name),
+	);
+	write(JSON.stringify(await described(tree, under)));
+	return 0;
 }
 
 /** The streams `opts` injects, or the process's. */
@@ -1156,7 +1247,7 @@ async function helpAcross<C extends Context>(
 /** The program a screen opened by one run reaches. */
 function runningOf<C extends Context>({
 	options,
-	closing,
+	closed,
 	builderLeaf,
 	writeErr,
 	tree,
@@ -1166,7 +1257,8 @@ function runningOf<C extends Context>({
 	build,
 }: {
 	readonly options: RunOptions;
-	readonly closing: Message;
+	/** A tree's program, closed as the run's own pages are. */
+	readonly closed: (program: Program<C>) => Program<C>;
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
 	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
@@ -1197,7 +1289,7 @@ function runningOf<C extends Context>({
 
 	const page = async (path: readonly string[]) => {
 		const loaded = await tree([HELP, ...path]);
-		return { ...loaded, program: closedBy(loaded.program, closing) };
+		return { ...loaded, program: closed(loaded.program) };
 	};
 
 	const argv = (words: readonly string[]) => [...globals, ...words];
@@ -1696,7 +1788,7 @@ async function runIn<C extends Context, T>(
 			ctx,
 			runningOf({
 				options,
-				closing: closingOf(spec),
+				closed: next => closedFor(compiled, next),
 				builderLeaf,
 				writeErr,
 				tree,
@@ -1721,7 +1813,7 @@ async function runIn<C extends Context, T>(
 	await configureLogging(level, writeErr);
 	try {
 		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
-		const program = closedBy(loaded.program, closingOf(spec));
+		const program = closedFor(compiled, loaded.program);
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
 		const valued = valuedOptions(program.usage);
@@ -1736,6 +1828,8 @@ async function runIn<C extends Context, T>(
 		});
 		if (fallen !== undefined)
 			return await runIn(compiled, fallen, opts, reentered, notes);
+		const told = await describedHelp(compiled, argv, read, writeOut);
+		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);
@@ -1907,13 +2001,30 @@ function defineProgram<C extends Context, T>(
 	const tree = async (argv: readonly string[], onTerminal = false) =>
 		(await load(argv, onTerminal)).program;
 
+	const whole = async (): Promise<Whole> => {
+		const loaded = await routed(spec.commands, [], {
+			purpose: 'describe',
+			above: [],
+		});
+		return {
+			name: spec.name,
+			exits: spec.exits ?? EXIT_CODES,
+			variables: config.variables,
+			program: over(loaded),
+			commands: loaded as readonly CommandParser<never>[],
+		};
+	};
+
+	const compiled = { spec, config, commands, load, builderLeaf, whole };
+
 	const run = (
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T> = {},
-	): Promise<number> =>
-		runWith({ spec, config, commands, load, builderLeaf }, argv, opts);
+	): Promise<number> => runWith(compiled, argv, opts);
 
-	return { build, tree, run, reader, groupNames };
+	const defined = { build, tree, run, reader, groupNames };
+	declareWhole(defined, whole);
+	return defined;
 }
 
 /** No views of a program's own: cli-core's alone. */

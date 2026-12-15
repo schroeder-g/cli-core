@@ -207,6 +207,19 @@ describe('the config variable and the file a load reads', () => {
 	});
 });
 
+describe('the variables of a config', () => {
+	test('the variables a program reads are the one naming its file, then each declared, by full name', () => {
+		expect(config.variables).toEqual([
+			{
+				name: 'FIXTURE_CONFIG',
+				description: 'The config file, over the default location.',
+			},
+			{ name: 'FIXTURE_GREETING', description: 'How it greets.' },
+			{ name: 'FIXTURE_PORT' },
+		]);
+	});
+});
+
 describe('refuses a bad config', () => {
 	test('names the file and each failing key, without a stack', async () => {
 		const file = join(dir, 'bad.toml');

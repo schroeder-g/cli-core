@@ -41,7 +41,11 @@ export const config = defineConfig({
 		})
 		.prefault({}),
 	variables: {
-		GREETING: { path: ['greeting'], read: verbatim },
+		GREETING: {
+			path: ['greeting'],
+			read: verbatim,
+			description: 'How it greets.',
+		},
 		PORT: { path: ['port'], read: numeral },
 	},
 });

@@ -3,6 +3,7 @@ import {
 	declaredOf,
 	isRoute,
 	names,
+	NOT_BUILT_MARK,
 	standIn,
 } from './builders.ts';
 import { nameOf } from './command.ts';
@@ -13,19 +14,42 @@ import type {
 	Member,
 	Route,
 } from './command.ts';
+import { messageOf } from './errors.ts';
 import { log } from './logging.ts';
 
 /**
  * What a run asks of the commands its words name: to run one, its help,
- * its completions, or the builder at it.
+ * its completions, the builder at it, or the description of them all.
  */
-export type Purpose = 'run' | 'help' | 'complete' | 'build';
+export type Purpose =
+	| 'run'
+	| 'help'
+	| 'complete'
+	| 'build'
+	| 'describe';
+
+const LOADS_ALL: ReadonlySet<Purpose> = new Set(['build', 'describe']);
 
 /** Where a walk is: the purpose it loads for, and the words read so far. */
 interface Walk {
 	readonly purpose: Purpose;
 	readonly above: readonly string[];
 }
+
+/**
+ * Whether `route` is built: a leaf not marked unbuilt, or a group
+ * holding one.
+ */
+const builtRoute = (route: Route<never>): boolean =>
+	route.group === undefined
+		? route.unbuilt !== true
+		: route.group.members.some(builtRoute);
+
+/** `route`'s description as help lists it, marked where it is not built. */
+const listed = (route: Route<never>): string =>
+	builtRoute(route)
+		? route.description
+		: `${route.description}${NOT_BUILT_MARK}`;
 
 /** `route`'s manifest, its nested groups' included. */
 function manifestOf(route: Route<never>): GroupManifest | undefined {
@@ -37,10 +61,10 @@ function manifestOf(route: Route<never>): GroupManifest | undefined {
 	});
 	return {
 		name: route.name,
-		description: route.description,
+		description: listed(route),
 		...(route.aliases === undefined ? {} : { aliases: route.aliases }),
 		leaves: Object.fromEntries(
-			members.map(({ name, description }) => [name, description]),
+			members.map(member => [member.name, listed(member)]),
 		),
 		...(operand === undefined ? {} : { operand }),
 		...(groups.length === 0
@@ -94,11 +118,20 @@ const pastOperand = (
 };
 
 const loading = async <C extends Context>(
-	{ above }: Walk,
+	{ above, purpose }: Walk,
 	load: () => CommandParser<C> | Promise<CommandParser<C>>,
 ): Promise<CommandParser<C>> => {
-	log.debug('loading {command}', { command: above.join(' ') });
-	return load();
+	const command = above.join(' ');
+	log.debug('loading {command}', { command });
+	if (purpose !== 'describe') return load();
+	// A run names the route in its own words; a description loads them all.
+	try {
+		return await load();
+	} catch (cause) {
+		throw new Error(`${command} does not load: ${messageOf(cause)}`, {
+			cause,
+		});
+	}
 };
 
 /** What `route` loads: its group's whole, or its command. */
@@ -114,18 +147,19 @@ async function everything<C extends Context>(
 	member: Member<C>,
 	walk: Walk,
 ): Promise<CommandParser<C>> {
-	if (isRoute(member)) {
-		const into = { ...walk, above: [...walk.above, member.name] };
-		return everything(await loadedBy(member, into), into);
-	}
-	const declared = declaredOf(member);
-	if (declared === undefined) return member;
+	const name = isRoute(member) ? member.name : nameOf(member);
+	const into = { ...walk, above: [...walk.above, name] };
+	const parser = isRoute(member)
+		? await loadedBy(member, into)
+		: member;
+	const declared = declaredOf(parser);
+	if (declared === undefined) return parser;
 	const members = await Promise.all(
 		(declared.members as readonly Member<C>[]).map(inner =>
-			everything(inner, walk),
+			everything(inner, into),
 		),
 	);
-	return remade(member, members);
+	return remade(parser, members);
 }
 
 /** `parser`, remade over `members` where any differs from its own. */
@@ -143,8 +177,8 @@ const remade = <C extends Context>(
 
 /**
  * `members` for a run of `words`: the member they name loaded and
- * walked into, every other route a stand-in; the builder at them loads
- * every command under them.
+ * walked into, every other route a stand-in; the builder at them and a
+ * description load every command under them.
  */
 export function routed<C extends Context>(
 	members: readonly Member<C>[],
@@ -154,7 +188,7 @@ export function routed<C extends Context>(
 ): Promise<CommandParser<C>[]> {
 	const words = pastOperand(operand, members, read);
 	const [word] = words;
-	if (word === undefined && walk.purpose === 'build')
+	if (word === undefined && LOADS_ALL.has(walk.purpose))
 		return Promise.all(members.map(member => everything(member, walk)));
 	return Promise.all(
 		members.map(async member => {
