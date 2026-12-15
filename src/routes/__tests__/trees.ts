@@ -30,6 +30,13 @@ export const TINY = {
 	'doctor.ts': `export const doctor = ${leafOf('doctor')};`,
 };
 
+/** A leaf's source, planned by `notBuilt`. */
+export const unbuiltLeafOf = (
+	name: string,
+	description = `The ${name}.`,
+) =>
+	`leaf({ name: '${name}', description: '${description}', plan: builders().notBuilt })`;
+
 /**
  * A tree of `files` in a scratch directory, each opening on the
  * builders.
