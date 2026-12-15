@@ -42,6 +42,7 @@ test('help --json prints the tree describeProgram answers', async () => {
 	).toEqual({
 		name: 'NT_FILE',
 		description: 'The file the notes are kept in.',
+		key: 'file',
 	});
 	expect(
 		description.leaves.map(({ spelling, effects }) => [
