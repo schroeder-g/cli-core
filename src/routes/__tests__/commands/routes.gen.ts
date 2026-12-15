@@ -81,6 +81,7 @@ export const ROUTES = [
 		description: "Read and write one spec.",
 		group: {
 			operand: { metavar: "SPEC", description: "The spec, by its name." },
+			scope: () => import("./spec/scope.ts").then(module => module.SPEC_SCOPE),
 			whole: () => import("./spec/index.ts").then(module => module.spec),
 			members: [
 				{
@@ -98,6 +99,7 @@ export const ROUTES = [
 					description: "Move a spec's tasks.",
 					group: {
 						operand: { metavar: "TASK", description: "The task, by its id." },
+						scope: () => import("./spec/task/scope.ts").then(module => module.TASK_SCOPE),
 						whole: () => import("./spec/task/index.ts").then(module => module.task),
 						members: [
 							{

@@ -326,6 +326,11 @@ export interface RouteGroup<
 	 * its usage, the builder.
 	 */
 	readonly whole: () => Awaitable<CommandParser<C, R>>;
+	/**
+	 * Loads an operand group's operand and `over` alone, which a run or a
+	 * TAB past its name reads in place of `whole`.
+	 */
+	readonly scope?: () => Awaitable<OperandScope<C>>;
 	/** Its commands, in help's order. */
 	readonly members: readonly Route<C, R>[];
 }
@@ -528,6 +533,20 @@ export interface OperandGroupSpec<
 	 * opens: off a terminal, or under a dry run.
 	 */
 	readonly alone?: string;
+}
+
+/**
+ * An operand group's operand and the context it gives its verbs, apart
+ * from them: what its route's `scope` loads.
+ */
+export interface OperandScope<
+	C extends Context = Context,
+	V = unknown,
+> {
+	readonly operand: OperandSpec<V, C>;
+	// A method returning any context, so a scope over one value and one
+	// context passes for a route's over any.
+	over(ctx: C, operand: Operand<V>): Context;
 }
 
 /** The command builders over one program's context. */
