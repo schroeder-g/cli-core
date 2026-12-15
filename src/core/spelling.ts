@@ -384,22 +384,49 @@ function optionShown(
 }
 
 /**
- * `words` shell-quoted as `line` shows them, one for one. A `--` ends
- * nothing: an option after one is masked as before one.
+ * `line` at an option that stands in for one the run did not recognise:
+ * the option meant is unknown, so a value may follow whatever it reads.
  */
-function shown(line: Line, words: readonly string[]): string[] {
+const unsure = (line: Line): Line => ({
+	names: line.names,
+	read: name => ({ ...line.read(name), value: 'guarded' }),
+});
+
+/**
+ * Whether `word` starts as an option `names` holds, a value attached or
+ * not.
+ */
+const opens = (names: ReadonlySet<string>, word: string): boolean =>
+	names.has(flagName(word))
+	|| (!word.startsWith('--') && names.has(word.slice(0, 2)));
+
+/**
+ * `words` shell-quoted as `line` shows them, one for one. A `--` ends
+ * nothing: an option after one is masked as before one. Where a value
+ * may follow, a dash-led word that opens with no option the command
+ * reads is masked and the next word with it. The option at `unsureAt`
+ * stands in for one the run did not recognise.
+ */
+function shown(
+	line: Line,
+	words: readonly string[],
+	unsureAt?: number,
+): string[] {
 	let due: Read | undefined;
-	return words.map(word => {
+	return words.map((word, at) => {
 		const follows = due;
 		due = undefined;
 		if (follows?.value === 'shown') return shellWord(word);
-		if (
-			follows?.value === 'masked'
-			|| (follows?.value === 'guarded' && !line.names.has(word))
-		)
+		if (follows?.value === 'masked') return follows.as;
+		if (follows?.value === 'guarded' && !opens(line.names, word)) {
+			if (isFlag(word)) due = follows;
 			return follows.as;
+		}
 		if (!isFlag(word)) return shellWord(word);
-		const [text, next] = optionShown(line, word);
+		const [text, next] = optionShown(
+			at === unsureAt ? unsure(line) : line,
+			word,
+		);
 		due = next;
 		return text;
 	});
@@ -416,6 +443,7 @@ function argvShown(
 	run: RefusedRun,
 	line: Line,
 	argv: readonly string[],
+	unsureAt?: number,
 ): string[] {
 	const sealed = new Map(
 		run.landing.operands.flatMap(({ word, at, quoted, metavar }) =>
@@ -424,15 +452,23 @@ function argvShown(
 				: [],
 		),
 	);
-	return shown(line, argv).map((token, at) => sealed.get(at) ?? token);
+	return shown(line, argv, unsureAt).map(
+		(token, at) => sealed.get(at) ?? token,
+	);
 }
 
-/** Near less the dashes, or the same name under other dashes. */
+/**
+ * Near less the dashes, or the same name under other dashes. What was
+ * typed for the refused option is shown only where the command landed
+ * on is wholly known and reads no secret.
+ */
 function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 	const { program, argv, landing } = run;
 	const token = argv[at] ?? '';
 	const name = flagName(token);
 	const line = lineOf(run, landing.path);
+	const { secrets, whole } = run.options(landing.path);
+	const unsureAt = whole && secrets.size === 0 ? undefined : at;
 	return [...line.names]
 		.filter(
 			flag =>
@@ -444,11 +480,16 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 			asTyped(
 				[
 					program,
-					...argvShown(run, line, [
-						...argv.slice(0, at),
-						`${flag}${token.slice(name.length)}`,
-						...argv.slice(at + 1),
-					]),
+					...argvShown(
+						run,
+						line,
+						[
+							...argv.slice(0, at),
+							`${flag}${token.slice(name.length)}`,
+							...argv.slice(at + 1),
+						],
+						unsureAt,
+					),
 				].join(' '),
 			),
 		);
