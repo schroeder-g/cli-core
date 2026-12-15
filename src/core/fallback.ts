@@ -1,0 +1,297 @@
+import { COMPLETION, HELP, isGlobal, RESERVED_WORDS } from './argv.ts';
+import type { ArgvReader, DeclaredGlobals } from './argv.ts';
+import { commandAt, landing, membersOf, namesOf } from './builders.ts';
+import { nameOf } from './command.ts';
+import type { Awaitable, CommandParser, Context } from './command.ts';
+import { Refusal } from './errors.ts';
+import { landedAt } from './landed.ts';
+import type { Streams } from './streams.ts';
+import { suggesting } from './surroundings.ts';
+import type { Surroundings } from './surroundings.ts';
+import type { Environment } from './xdg.ts';
+
+/** Where a word a fallback looks up stands in its run. */
+export interface OperandSite {
+	/** The word after it, if any. */
+	readonly next: string | undefined;
+	/** What the run asks of its words. */
+	readonly purpose: 'run' | 'help' | 'complete' | 'builder';
+	readonly onTerminal: boolean;
+}
+
+/**
+ * What a fallback's lookup answers: the words after the group's name
+ * the word stands for, none, or why it was not looked up.
+ */
+export type Looked<U> =
+	| { readonly words: readonly string[] }
+	| { readonly none: true }
+	| { readonly unread: U };
+
+/** What a fallback's note after a usage error explains. */
+export type FallbackNote<U> =
+	| {
+			readonly kind: 'unread';
+			readonly word: string;
+			/** The lookup's reason, or the refusal the run's context threw. */
+			readonly unread: U | { readonly refused: string };
+			/** The argv that reads the word as the group's operand. */
+			readonly longForm: readonly string[];
+			readonly purpose: OperandSite['purpose'];
+	  }
+	| {
+			readonly kind: 'option';
+			readonly word: string;
+			readonly longForm: readonly string[];
+	  };
+
+/**
+ * A root word naming no root command, looked up as the operand of the
+ * operand group `group` names.
+ */
+export interface Fallback<C extends Context, U = unknown> {
+	readonly group: string;
+	/** A `Refusal` it throws ends the run as the long form's would. */
+	lookup(word: string, ctx: C, site: OperandSite): Awaitable<Looked<U>>;
+	/** The line written to stderr after a usage error. */
+	explain(
+		note: FallbackNote<U>,
+		io: Streams & { readonly env: Environment },
+	): string;
+	/** The words a completion past `word` reads after the group's name. */
+	readonly complete?: (
+		word: string,
+		around: Surroundings,
+	) => Awaitable<readonly string[] | undefined>;
+}
+
+/** A run's argv in another's place, or the note its refusal ends on. */
+export type FellBack =
+	| { readonly argv: string[] }
+	| { readonly note: FallbackNote<unknown> };
+
+/** What a fallback reads of a run beside its argv. */
+export interface FallbackRun<C extends Context> {
+	readonly commands: readonly CommandParser<C>[];
+	readonly read: ArgvReader;
+	readonly valued: ReadonlySet<string>;
+	readonly globals: DeclaredGlobals | undefined;
+	readonly builderLeaf: string;
+	readonly onTerminal: boolean;
+	/** The context the lookup gets; a `Refusal` it throws is a note. */
+	readonly context: () => C;
+}
+
+/** The word a fallback looks up in `argv`, where it stands and why. */
+interface Reached {
+	readonly word: string;
+	readonly index: number;
+	readonly site: OperandSite;
+}
+
+/** The verbs of the group `group` names among `commands`. */
+const verbsOf = <C extends Context>(
+	group: string,
+	commands: readonly CommandParser<C>[],
+): readonly CommandParser<C>[] => {
+	const found = commandAt(commands, [group]);
+	return (found === undefined ? undefined : membersOf(found)) ?? [];
+};
+
+/** Whether `word` is a root command's, a reserved one or a verb's name. */
+function taken<C extends Context>(
+	{ group }: Fallback<C>,
+	{ commands, builderLeaf }: FallbackRun<C>,
+	word: string,
+): boolean {
+	return (
+		commands.some(command => namesOf(command).includes(word))
+		|| (RESERVED_WORDS as readonly string[]).includes(word)
+		|| word === builderLeaf
+		|| verbsOf(group, commands).some(verb => nameOf(verb) === word)
+	);
+}
+
+function reachedAt<C extends Context>(
+	fallback: Fallback<C>,
+	run: FallbackRun<C>,
+	argv: readonly string[],
+): Reached | undefined {
+	const at = landedAt(argv, run.valued);
+	const words = at.map(index => argv[index] ?? '');
+	const [head] = words;
+	const completing = head === COMPLETION;
+	const lead = completing
+		? 2
+		: head === HELP || head === run.builderLeaf
+			? 1
+			: 0;
+	const word = words[lead];
+	const index = at[lead];
+	if (
+		word === undefined
+		|| index === undefined
+		|| argv[index] === '--'
+		|| (completing && lead === words.length - 1)
+		|| taken(fallback, run, word)
+	)
+		return undefined;
+	const purpose: OperandSite['purpose'] = completing
+		? 'complete'
+		: head === run.builderLeaf && lead === 1
+			? 'builder'
+			: lead === 1 || run.read.wantsHelp(argv)
+				? 'help'
+				: 'run';
+	return {
+		word,
+		index,
+		site: {
+			next: words[lead + 1],
+			purpose,
+			onTerminal: run.onTerminal,
+		},
+	};
+}
+
+/**
+ * `argv` with the word at `index` replaced by the group's name and
+ * `words`, the first behind a `--` where it names a verb or starts with
+ * `-`.
+ */
+function rewritten<C extends Context>(
+	{ group }: Fallback<C>,
+	commands: readonly CommandParser<C>[],
+	argv: readonly string[],
+	index: number,
+	words: readonly string[],
+): string[] {
+	const verbs = verbsOf(group, commands).flatMap(namesOf);
+	const [first, ...rest] = words;
+	const operand =
+		first === undefined
+			? []
+			: first.startsWith('-') || verbs.includes(first)
+				? ['--', first]
+				: [first];
+	return [
+		...argv.slice(0, index),
+		group,
+		...operand,
+		...rest,
+		...argv.slice(index + 1),
+	];
+}
+
+/** The first option opening `argv` that is no global, past the globals. */
+function optionFirst(
+	argv: readonly string[],
+	valued: ReadonlySet<string>,
+	globals: DeclaredGlobals | undefined,
+): string | undefined {
+	for (let at = 0; at < argv.length; at++) {
+		const token = argv[at] ?? '';
+		if (token === '--' || !token.startsWith('-')) return undefined;
+		if (!isGlobal(token, globals)) return token;
+		if (valued.has(token)) at++;
+	}
+	return undefined;
+}
+
+/** What `complete` answers for `word` by the request's deadline. */
+async function completedPast<C extends Context>(
+	{ complete }: Fallback<C>,
+	word: string,
+): Promise<readonly string[] | undefined> {
+	if (complete === undefined) return undefined;
+	const { around, end } = suggesting();
+	try {
+		if (Date.now() >= around.deadline) return undefined;
+		return await around
+			.shared(async within => complete(word, within))
+			.catch(() => undefined);
+	} finally {
+		end();
+	}
+}
+
+/**
+ * Where `fallback` takes `argv`: to the argv its lookup's words give,
+ * to a note for the refusal the run ends on, or nowhere.
+ */
+export async function fallenBack<C extends Context>(
+	fallback: Fallback<C>,
+	run: FallbackRun<C>,
+	argv: readonly string[],
+): Promise<FellBack | undefined> {
+	const reached = reachedAt(fallback, run, argv);
+	if (reached === undefined) {
+		const word =
+			argv[0] === COMPLETION
+				? undefined
+				: optionFirst(argv, run.valued, run.globals);
+		return word === undefined
+			? undefined
+			: {
+					note: {
+						kind: 'option',
+						word,
+						longForm: [fallback.group, '--', word],
+					},
+				};
+	}
+	const { word, index, site } = reached;
+
+	const into = (words: readonly string[]) =>
+		rewritten(fallback, run.commands, argv, index, words);
+
+	if (site.purpose === 'complete') {
+		const words = await completedPast(fallback, word);
+		return words === undefined ? undefined : { argv: into(words) };
+	}
+	let ctx: C;
+	try {
+		ctx = run.context();
+	} catch (error) {
+		if (!(error instanceof Refusal)) throw error;
+		return {
+			note: {
+				kind: 'unread',
+				word,
+				unread: { refused: error.message },
+				longForm: into([word]),
+				purpose: site.purpose,
+			},
+		};
+	}
+	const looked = await fallback.lookup(word, ctx, site);
+	if ('words' in looked) return { argv: into(looked.words) };
+	if ('none' in looked) return undefined;
+	return {
+		note: {
+			kind: 'unread',
+			word,
+			unread: looked.unread,
+			longForm: into([word]),
+			purpose: site.purpose,
+		},
+	};
+}
+
+/**
+ * Throws unless `fallback` names one of `commands`' operand groups, as
+ * the program `name` is defined.
+ */
+export function assertFallback<C extends Context>(
+	name: string,
+	fallback: Fallback<C> | undefined,
+	commands: readonly CommandParser<C>[],
+): void {
+	if (
+		fallback !== undefined
+		&& landing(commands, [fallback.group]).operands.length !== 1
+	)
+		throw new Error(
+			`${name}'s fallback, ${fallback.group}, names none of its operand groups`,
+		);
+}

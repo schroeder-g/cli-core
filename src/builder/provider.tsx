@@ -5,12 +5,17 @@ import type { ReactNode } from 'react';
 import { BuilderContext } from './context.ts';
 import type { BuilderContextValue, Stage } from './context.ts';
 import { describe, toArgv } from './fields.ts';
-import type { AnyParser, Filled, Level } from './fields.ts';
+import type { AnyParser, Field, Filled, Level } from './fields.ts';
 
 export interface BuilderProps {
 	readonly name: string;
 	readonly program: AnyParser;
+	/** The names of the commands to the group it opens at. */
 	readonly path: readonly string[];
+	/** The operands typed on the way, filled in. */
+	readonly given: readonly Filled[];
+	/** The operand fields a leaf at a path asks before its own. */
+	readonly asked: (path: readonly string[]) => readonly Field[];
 	readonly onDone: (argv: string[] | undefined) => void;
 	readonly onError: (error: unknown) => void;
 }
@@ -28,6 +33,8 @@ export function BuilderProvider({
 	name,
 	program,
 	path: start,
+	given,
+	asked,
 	onDone,
 	onError,
 	children,
@@ -49,10 +56,11 @@ export function BuilderProvider({
 				if (current) setStage({ kind: 'levels', options });
 				return;
 			}
+			const all = [...asked(path), ...fields];
 			if (current)
 				setStage(
-					fields.length > 0
-						? { kind: 'fields', fields }
+					all.length > 0
+						? { kind: 'fields', fields: all }
 						: { kind: 'confirm' },
 				);
 		};
@@ -63,7 +71,7 @@ export function BuilderProvider({
 		return () => {
 			current = false;
 		};
-	}, [program, path, onError]);
+	}, [program, path, asked, onError]);
 
 	const cancel = useCallback(() => onDone(undefined), [onDone]);
 
@@ -99,19 +107,20 @@ export function BuilderProvider({
 	);
 
 	const run = useCallback(
-		() => onDone(toArgv(path, filled)),
-		[onDone, path, filled],
+		() => onDone(toArgv(path, [...given, ...filled])),
+		[onDone, path, given, filled],
 	);
 
 	const value = useMemo<BuilderContextValue>(
 		() => ({
-			state: { stage, chosen, filled, current, path },
+			state: { stage, chosen, given, filled, current, path },
 			actions: { choose, fill, run, cancel },
 			meta: { name, start },
 		}),
 		[
 			stage,
 			chosen,
+			given,
 			filled,
 			current,
 			path,

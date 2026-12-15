@@ -5,13 +5,21 @@ import { multiple, optional } from '@optique/core/modifiers';
 import { argument, flag, option } from '@optique/core/primitives';
 import { choice, string } from '@optique/core/valueparser';
 
-import { run as runFixture } from '../../core/__tests__/fixture.ts';
+import {
+	config,
+	run as runFixture,
+} from '../../core/__tests__/fixture.ts';
+import {
+	operandProgram,
+	runOf,
+} from '../../core/__tests__/operands.ts';
 import { builders } from '../../core/builders.ts';
 import type { Context } from '../../core/command.ts';
 import type { InputStream } from '../../core/streams.ts';
 import {
 	drive as driveScreen,
 	fixtureTree,
+	hermetic,
 	open,
 	screen as terminalOutput,
 	shown,
@@ -224,5 +232,116 @@ describe('builder gates', () => {
 		await Bun.sleep(POLL_MS);
 		input.end();
 		expect(await opened).toBeUndefined();
+	});
+});
+
+describe('the builder past an operand', () => {
+	const GLOBALS: readonly Step[] = [
+		at('--dry-run', ENTER),
+		at('--config FILE', ENTER),
+		at('-q, --quiet', ENTER),
+		at('-v, --verbose', ENTER),
+		at('Run it?', 'y'),
+	];
+
+	const fx = operandProgram();
+
+	const built = (argv: readonly string[], steps: readonly Step[]) =>
+		driveScreen(
+			open((stdin, stderr) =>
+				fx.run(argv, {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			steps,
+			{ timeoutMs: 2000 },
+		);
+
+	test('opens at the group its words name, each operand typed a field filled in, and asks each other in its slot', async () => {
+		const { result, screen } = await built(
+			['i', 'spec', 'alpha'],
+			[
+				at('❯ show', DOWN),
+				at('❯ status', DOWN),
+				at('❯ task', ENTER),
+				at('❯ claim', ENTER),
+				at('TASK', 'T02'),
+				at('  T02', ENTER),
+				at('--owner OWNER', 'x'),
+				at('  x', ENTER),
+				...GLOBALS,
+			],
+		);
+		expect(result).toBe(0);
+		expect(screen).toContain('SPEC: alpha');
+		expect(screen).toContain('fx spec alpha task T02 claim --owner x');
+		expect(screen).toContain(
+			'{"spec":{"word":"alpha","value":"alpha"},"task":{"word":"T02","value":"alpha:T02"},"owner":"x"}',
+		);
+	});
+
+	test('opens at a group past every operand typed, each a field filled in', async () => {
+		const { result, screen } = await built(
+			['i', 'spec', 'X', 'task', 'T02'],
+			[
+				at('❯ claim', ENTER),
+				at('--owner OWNER', 'x'),
+				at('  x', ENTER),
+				...GLOBALS,
+			],
+		);
+		expect(result).toBe(0);
+		expect(screen).toContain('SPEC: X');
+		expect(screen).toContain('TASK: T02');
+		expect(screen).toContain(
+			'{"spec":{"word":"X","value":"X"},"task":{"word":"T02","value":"X:T02"},"owner":"x"}',
+		);
+	});
+
+	test("asks an operand left out before the leaf's fields, a verb's name put behind a --", async () => {
+		const { result, screen } = await built(
+			['i', 'spec'],
+			[
+				at('❯ show', ENTER),
+				at('SPEC', 'show'),
+				at('  show', ENTER),
+				at('ID', ENTER),
+				...GLOBALS,
+			],
+		);
+		expect(result).toBe(0);
+		expect(screen).toContain('fx spec -- show show');
+		expect(screen).toContain('{"spec":{"word":"show","value":"show"}}');
+	});
+
+	test('asks no operand of a verb it spares', async () => {
+		const { result, screen } = await built(
+			['i', 'spec', 'alpha', 'task'],
+			[at('❯ claim', DOWN), at('❯ log', ENTER), ...GLOBALS],
+		);
+		expect(result).toBe(0);
+		expect(screen).not.toContain('TASK');
+		expect(screen).toContain('fx spec alpha task log');
+		expect(screen).toContain(
+			'{"spec":{"word":"alpha","value":"alpha"},"task":{}}',
+		);
+	});
+
+	test('refuses words that name a command, or nothing, past an operand', async () => {
+		const run = runOf(fx);
+		expect(await run(['i', 'spec', 'alpha', 'show'])).toEqual({
+			code: 2,
+			stdout: '',
+			stderr:
+				'error: `spec alpha show` is a command, not a group; run it with its options\n',
+		});
+		expect(await run(['i', 'spec', 'alpha', 'frob'])).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: 'error: `spec alpha frob` names no command group\n',
+		});
 	});
 });

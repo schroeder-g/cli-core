@@ -61,6 +61,14 @@ interface Built {
 	) => CommandParser<never>;
 	readonly footer?: string | readonly string[];
 	readonly operandDescription?: string;
+	/** An operand group's spec, and the parser of its operand alone. */
+	readonly scope?: Scope;
+}
+
+/** What an operand group reads its operand by and scopes it over. */
+export interface Scope {
+	readonly spec: OperandGroupSpec<Context, unknown, Context>;
+	readonly slot: Parser<Mode, unknown, unknown>;
 }
 
 /** What a group was declared with, as routing and its manifest read it. */
@@ -121,7 +129,7 @@ const notBuilt = () => {
 };
 
 /** Every word that names `parser`: its name, then its aliases. */
-const namesOf = (parser: CommandParser<never>) => {
+export const namesOf = (parser: CommandParser<never>) => {
 	const [term] = parser.usage;
 	return term?.type === 'command'
 		? [term.name, ...(term.aliases ?? [])]
@@ -171,6 +179,12 @@ export const declaredOf = (parser: object): Declared | undefined => {
 							},
 			};
 };
+
+/** The operand group `parser` is, as its operand is read and scoped. */
+export const scopeOf = (
+	parser: object | undefined,
+): Scope | undefined =>
+	parser === undefined ? undefined : GROUPS.get(parser)?.scope;
 
 /** Whether `parser` is a group, which the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);
@@ -410,8 +424,29 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 		spec: OperandGroupSpec<C, V, D>,
 	): CommandParser<C> => {
 		const commands = standingIn(spec.name, spec.commands);
-		return named(spec, operandsOf({ ...spec, commands }), {
+		const { alone } = spec;
+		if (
+			alone !== undefined
+			&& !spec.commands.some(member => names(member, alone))
+		)
+			throw new Error(
+				`${spec.name}'s alone, ${alone}, names none of its commands`,
+			);
+		for (const verb of spec.operand.spareFor ?? [])
+			if (
+				!spec.commands.some(
+					member =>
+						(isRoute(member) ? member.name : nameOf(member)) === verb,
+				)
+			)
+				throw new Error(
+					`${spec.name}'s spareFor, ${verb}, names none of its commands`,
+				);
+		const { parser, slot } = operandsOf({ ...spec, commands });
+		return named(spec, parser, {
 			commands,
+			screen: spec.screen as Screen<never> | undefined,
+			scope: { spec: spec as unknown as Scope['spec'], slot },
 			operand: spec.operand.metavar,
 			declared: spec.commands,
 			remake: built =>

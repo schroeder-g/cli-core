@@ -12,6 +12,8 @@ export type Stage =
 interface BuilderState {
 	readonly stage: Stage;
 	readonly chosen: readonly Level[];
+	/** The operands typed before it opened, filled in. */
+	readonly given: readonly Filled[];
 	readonly filled: readonly Filled[];
 	/** The field awaiting an answer, while the stage is `fields`. */
 	readonly current: Field | undefined;

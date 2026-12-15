@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
 import { object } from '@optique/core/constructs';
-import { flag } from '@optique/core/primitives';
+import { flag, option } from '@optique/core/primitives';
+import { string } from '@optique/core/valueparser';
 
 import {
 	drive,
@@ -13,7 +14,12 @@ import {
 	shown,
 	terminal,
 } from '../../testing/index.ts';
-import type { Context, RunningProgram, Screen } from '../command.ts';
+import type {
+	Context,
+	Operand,
+	RunningProgram,
+	Screen,
+} from '../command.ts';
 import { commands } from '../program.ts';
 import { config } from './fixture.ts';
 
@@ -301,3 +307,142 @@ describe('the running program a screen gets', () => {
 		expect(cancelled.result).toBe(0);
 	});
 });
+
+interface Specced extends Shown {
+	readonly spec: Operand<string>;
+}
+
+/**
+ * `rn spec [SPEC]` over `show --title TITLE`, an unbuilt `log` and
+ * `notes`, whose screen acts on the handle through `act`; `spec` a
+ * route when `routed`.
+ */
+const specOver = (
+	act: (running: RunningProgram, ctx: Specced) => Promise<number>,
+	routed: boolean,
+) => {
+	const specs = commands(config).over<Specced>();
+	const built = commands(config)
+		.over<Shown>()
+		.operandGroup({
+			name: 'spec',
+			description: 'Read one spec.',
+			operand: {
+				metavar: 'SPEC',
+				value: string({ metavar: 'SPEC' }),
+				spareFor: ['list'],
+			},
+			commands: [
+				specs.leaf({
+					name: 'show',
+					description: 'Show it.',
+					args: object({
+						title: option('--title', string({ metavar: 'TITLE' })),
+					}),
+					plan: ({ title }) => ({
+						readOnly: true,
+						run: ctx => {
+							ctx.out(`${ctx.spec.word} ${title} yes=${ctx.yes}`);
+							return 0;
+						},
+					}),
+				}),
+				specs.leaf({
+					name: 'log',
+					description: 'Log it.',
+					plan: notBuilt,
+				}),
+				specs.leaf({
+					name: 'list',
+					description: 'List them.',
+					plan: nothing,
+				}),
+				specs.group({
+					name: 'notes',
+					description: 'Its notes.',
+					commands: [
+						specs.leaf({
+							name: 'add',
+							description: 'Add one.',
+							plan: nothing,
+						}),
+					],
+					screen: (ctx, running) => act(running, ctx),
+				}),
+			],
+			over: (ctx, typed) => ({ ...ctx, spec: typed }),
+		});
+	return program({
+		name: 'rn',
+		globals: { yes: true },
+		commands: [
+			routed
+				? {
+						name: 'spec',
+						description: 'Read one spec.',
+						group: {
+							operand: { metavar: 'SPEC' },
+							whole: () => built,
+							members: [
+								{ name: 'show', description: 'Show it.' },
+								{ name: 'log', description: 'Log it.' },
+								{ name: 'list', description: 'List them.' },
+								{ name: 'notes', description: 'Its notes.' },
+							],
+						},
+					}
+				: built,
+		],
+		session: () => ({
+			context: base => ({ ...base, root: tmpdir(), shown: '' }),
+		}),
+	});
+};
+
+describe.each([false, true])(
+	'the running program past an operand, the group routed: %p',
+	routed => {
+		test('takes operand words in every path it is given', async () => {
+			const seen: unknown[] = [];
+			const ran = await onTerminal(
+				specOver(async (running, ctx) => {
+					seen.push(ctx.spec, running.at, running.argv(['spec']));
+					for (const path of [
+						['spec', 'alpha', 'show'],
+						['spec', '--', 'show', 'log'],
+						['spec', 'alpha', 'notes'],
+						['spec', 'alpha', 'nope'],
+					])
+						seen.push(await running.builds(path));
+					for (const path of [
+						['spec', 'alpha', 'show'],
+						['spec', '--', 'show', 'log'],
+						['spec', 'log'],
+						['spec', 'list'],
+					])
+						seen.push(await running.asks(path));
+					return running.run(['spec', 'beta', 'show', '--title', 'b']);
+				}, routed),
+				['--yes', 'spec', 'alpha', 'notes'],
+			);
+			expect(ran).toEqual({
+				code: 0,
+				stdout: 'beta b yes=true\n',
+				stderr: '→ rn --yes spec beta show --title b\n',
+			});
+			expect(seen).toEqual([
+				{ word: 'alpha', value: 'alpha' },
+				['spec', 'alpha', 'notes'],
+				['--yes', 'spec'],
+				true,
+				false,
+				true,
+				false,
+				true,
+				false,
+				true,
+				false,
+			]);
+		});
+	},
+);

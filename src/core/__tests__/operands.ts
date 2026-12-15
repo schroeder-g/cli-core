@@ -10,7 +10,12 @@ import { overriding } from '../../args/copy.ts';
 import { choiceWord } from '../../args/offers.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
-import type { Action, Context, Operand } from '../command.ts';
+import type {
+	Action,
+	Context,
+	Operand,
+	RunningProgram,
+} from '../command.ts';
 import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
 import { config } from './fixture.ts';
@@ -86,9 +91,26 @@ const seen = (
 	},
 });
 
+/** A screen that writes what it opened over: its context's operands. */
+const screenOf =
+	(screen: string) =>
+	(ctx: TaskContext, program: RunningProgram): number => {
+		ctx.out(
+			JSON.stringify({
+				screen,
+				spec: ctx.spec,
+				task: ctx.task,
+				at: program.at,
+				argv: program.argv(['x']),
+			}),
+		);
+		return 0;
+	};
+
 /**
  * `fx` and its commands: `spec [SPEC]` over `show`, `status`, `notes`
- * and `task [TASK] (claim | log)`, its task derived from the spec; and
+ * and `task [TASK] (claim | log)`, its task derived from the spec and
+ * spared by `log`; and
  * `dev` and `doctor`, which cross no operand.
  */
 export function operandProgram(mode: Mode = 'sync') {
@@ -112,6 +134,7 @@ export function operandProgram(mode: Mode = 'sync') {
 					),
 			}),
 			description: 'The task.',
+			spareFor: ['log'],
 		},
 		commands: [
 			tasks.leaf({
@@ -129,6 +152,7 @@ export function operandProgram(mode: Mode = 'sync') {
 			}),
 		],
 		over: (ctx, typed) => ({ ...ctx, task: typed }),
+		screen: screenOf('task'),
 	});
 	const members = [
 		root.operandGroup({
@@ -165,13 +189,14 @@ export function operandProgram(mode: Mode = 'sync') {
 							plan: () => ({ steps: [] }),
 						}),
 					],
-					screen: ctx => {
-						ctx.out('a screen of notes');
-						return 0;
-					},
+					screen: (ctx, program) =>
+						screenOf('notes')(ctx as TaskContext, program),
 				}),
 			],
 			over: (ctx, typed) => ({ ...ctx, spec: typed }),
+			alone: 'show',
+			screen: (ctx, program) =>
+				screenOf('spec')(ctx as TaskContext, program),
 		}),
 		root.group({
 			name: 'dev',

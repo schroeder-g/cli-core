@@ -12,6 +12,12 @@ export * from './core/confirm.ts';
 export * from './core/errors.ts';
 export * from './core/exit.ts';
 export * from './core/files.ts';
+export type {
+	Fallback,
+	FallbackNote,
+	Looked,
+	OperandSite,
+} from './core/fallback.ts';
 export * from './core/logging.ts';
 export * from './core/plan.ts';
 export * from './core/program.ts';

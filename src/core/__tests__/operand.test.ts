@@ -147,12 +147,116 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
-	test('opens no screen of a group past it', async () => {
-		for (const argv of [
-			['spec', 'notes'],
-			['spec', 'alpha', 'notes'],
-		]) {
-			const { code, stdout } = await run(argv, {}, { tty: true });
+	test('opens its own screen, and that of a group past it, over the context its over gives, the operand typed parsed as a run parses it', async () => {
+		const spec = { word: 'beta', value: 'beta' };
+		for (const [argv, seen] of [
+			[['spec'], { screen: 'spec', spec: {}, at: ['spec'] }],
+			[
+				['spec', 'beta'],
+				{ screen: 'spec', spec, at: ['spec', 'beta'] },
+			],
+			[
+				['spec', 'notes'],
+				{ screen: 'notes', spec: {}, at: ['spec', 'notes'] },
+			],
+			[
+				['spec', 'beta', 'notes'],
+				{ screen: 'notes', spec, at: ['spec', 'beta', 'notes'] },
+			],
+			[
+				['spec', '--', 'show', 'notes'],
+				{
+					screen: 'notes',
+					spec: { word: 'show', value: 'show' },
+					at: ['spec', '--', 'show', 'notes'],
+				},
+			],
+			[
+				['spec', 'beta', 'task', 'T02'],
+				{
+					screen: 'task',
+					spec,
+					task: { word: 'T02', value: 'beta:T02' },
+					at: ['spec', 'beta', 'task', 'T02'],
+				},
+			],
+			[
+				['spec', 'task'],
+				{ screen: 'task', spec: {}, task: {}, at: ['spec', 'task'] },
+			],
+		] as const) {
+			const { code, stdout, stderr } = await run(
+				argv,
+				{},
+				{ tty: true },
+			);
+			expect({ argv, code, stderr }).toEqual({
+				argv,
+				code: 0,
+				stderr: '',
+			});
+			expect(seenBy(stdout)).toEqual({ ...seen, argv: ['x'] });
+		}
+	});
+
+	test('opens no screen past it under a dry run or off a terminal, which list the group', async () => {
+		for (const [argv, tty] of [
+			[['--dry-run', 'spec', 'alpha', 'notes'], true],
+			[['spec', 'alpha', 'notes'], false],
+		] as const) {
+			const { code, stdout, stderr } = await run(
+				argv,
+				{ env: { NO_COLOR: '1' } },
+				{ tty },
+			);
+			expect({ argv, code, stdout }).toEqual({
+				argv,
+				code: 2,
+				stdout: '',
+			});
+			expect(stderr).toStartWith('Usage: fx spec [SPEC] notes ');
+		}
+	});
+
+	test("hands the screen a program whose argv carries the run's globals, a quoting -- left out", async () => {
+		const ran = await run(
+			['-q', 'spec', '--', '-odd', 'notes'],
+			{},
+			{
+				tty: true,
+			},
+		);
+		expect(seenBy(ran.stdout)).toEqual({
+			screen: 'notes',
+			spec: { word: '-odd', value: '-odd' },
+			at: ['spec', '--', '-odd', 'notes'],
+			argv: ['-q', 'x'],
+		});
+	});
+
+	test('runs its alone verb where its operand is all its words hold and no screen opens: off a terminal, or under a dry run', async () => {
+		for (const [argv, long, tty] of [
+			[['spec', 'alpha'], ['spec', 'alpha', 'show'], false],
+			[
+				['-q', 'spec', '--', 'show'],
+				['spec', '--', 'show', 'show'],
+				false,
+			],
+			[
+				['spec', 'alpha', '--dry-run'],
+				['spec', 'alpha', '--dry-run', 'show'],
+				true,
+			],
+		] as const) {
+			const ran = await run(argv, {}, { tty });
+			expect({ argv, ...ran }).toEqual({ argv, ...(await run(long)) });
+			expect(ran.code).toBe(0);
+		}
+	});
+
+	test('lists itself, alone verb or not, where no operand follows its name, and lists a group past it', async () => {
+		for (const argv of [['spec'], ['spec', 'beta', 'task', 'T02']]) {
+			const { code, stdout } = await run(argv);
 			expect({ argv, code, stdout }).toEqual({
 				argv,
 				code: 2,
@@ -370,8 +474,9 @@ interface NoteContext extends Context {
 
 /**
  * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
- * `resolve` and the name by `name`, `show` writing what it got;
- * `note` a route when `routed`.
+ * `resolve` and the name by `name`, `show` writing what it got, and
+ * `list` and `drafts`, a group with a screen, spared the note; `note`
+ * a route when `routed`.
  */
 function noteProgram(
 	resolve: Resolver,
@@ -387,8 +492,35 @@ function noteProgram(
 			metavar: 'NOTE',
 			value: integer({ metavar: 'NOTE' }),
 			resolve,
+			spareFor: ['list', 'drafts'],
 		},
 		commands: [
+			notes.leaf({
+				name: 'list',
+				description: 'List them.',
+				plan: () => ({
+					readOnly: true,
+					run: ctx => {
+						ctx.out(`${JSON.stringify(ctx.note)} listed`);
+						return 0;
+					},
+				}),
+			}),
+			notes.group({
+				name: 'drafts',
+				description: 'Its drafts.',
+				commands: [
+					notes.leaf({
+						name: 'add',
+						description: 'Add one.',
+						plan: () => ({ steps: [] }),
+					}),
+				],
+				screen: ctx => {
+					ctx.out(`${JSON.stringify(ctx.note)} drafts`);
+					return 0;
+				},
+			}),
 			notes.leaf({
 				name: 'show',
 				description: 'Show it.',
@@ -412,6 +544,11 @@ function noteProgram(
 			}),
 		],
 		over: (ctx, note) => ({ ...ctx, note }),
+		alone: 'show',
+		screen: ctx => {
+			ctx.out(JSON.stringify(ctx.note));
+			return 0;
+		},
 	});
 	return root.program({
 		name: 'nt',
@@ -423,7 +560,11 @@ function noteProgram(
 						group: {
 							operand: { metavar: 'NOTE' },
 							whole: () => note,
-							members: [{ name: 'show', description: 'Show it.' }],
+							members: [
+								{ name: 'list', description: 'List them.' },
+								{ name: 'drafts', description: 'Its drafts.' },
+								{ name: 'show', description: 'Show it.' },
+							],
 						},
 					}
 				: note,
@@ -485,6 +626,42 @@ describe('an operand left out, with a resolver', () => {
 			{ metavar: 'NAME', words: ['note', '1', 'show'] },
 		]);
 	});
+
+	test.each([false, true])(
+		'runs its alone verb past a typed operand, its group routed: %p',
+		async routed => {
+			const { resolver } = answering(picked('a'));
+			expect(
+				await runNotes(noteProgram(resolver, resolver, routed), [
+					'note',
+					'2',
+				]),
+			).toEqual({
+				code: 0,
+				stdout: '{"word":"2","value":2} a after note 2 show a\n',
+				stderr: '→ nt note 2 show a\n',
+			});
+		},
+	);
+
+	test.each([false, true])(
+		'is not resolved for a verb it spares, its group routed: %p',
+		async routed => {
+			const { asked, resolver } = answering();
+			const nt = noteProgram(resolver, resolver, routed);
+			expect(await runNotes(nt, ['note', 'list'])).toEqual({
+				code: 0,
+				stdout: '{} listed\n',
+				stderr: '',
+			});
+			expect(await runNotes(nt, ['note', '2', 'list'])).toEqual({
+				code: 0,
+				stdout: '{"word":"2","value":2} listed\n',
+				stderr: '',
+			});
+			expect(asked).toEqual([]);
+		},
+	);
 
 	test('typed asks no resolver', async () => {
 		const { asked, resolver } = answering(picked('a'));
@@ -591,4 +768,96 @@ describe('an operand left out, with a resolver', () => {
 			},
 		);
 	});
+});
+
+describe('a screen past an operand', () => {
+	const onTerminal = (
+		nt: ReturnType<typeof noteProgram>,
+		argv: readonly string[],
+	) =>
+		runCaptured(
+			nt.run,
+			argv,
+			{ load: hermetic(config), env: { NO_COLOR: '1' } },
+			{ tty: true },
+		);
+
+	test('opens once its operand left out is resolved, the run writing its completed line', async () => {
+		const { asked, resolver } = answering(picked('3'));
+		expect(await onTerminal(noteProgram(resolver), ['note'])).toEqual({
+			code: 0,
+			stdout: '{"word":"3","value":3}\n',
+			stderr: '→ nt note 3\n',
+		});
+		expect(asked).toEqual([{ metavar: 'NOTE', words: ['note'] }]);
+	});
+
+	test.each([false, true])(
+		'opens with its operand left out, unresolved, at a group it spares, its group routed: %p',
+		async routed => {
+			const { asked, resolver } = answering();
+			expect(
+				await onTerminal(noteProgram(resolver, resolver, routed), [
+					'note',
+					'drafts',
+				]),
+			).toEqual({ code: 0, stdout: '{} drafts\n', stderr: '' });
+			expect(asked).toEqual([]);
+		},
+	);
+
+	test("refuses a typed operand its value refuses, as a verb's run does, under its group's usage", async () => {
+		const nt = noteProgram(answering().resolver);
+		expect(await onTerminal(nt, ['note', 'x'])).toEqual(
+			await usageError(
+				nt.run,
+				['note', 'x'],
+				'`NOTE`: Expected a valid integer, but got "x".',
+				{ load: hermetic(config) },
+			),
+		);
+	});
+});
+
+test('an operand group throws as it is built when a verb it spares is none of its commands', () => {
+	const { leaf, operandGroup } = commands(config).over();
+	expect(() =>
+		operandGroup({
+			name: 'note',
+			description: 'Read one note.',
+			operand: {
+				metavar: 'NOTE',
+				value: string(),
+				spareFor: ['show', 'list'],
+			},
+			commands: [
+				leaf({
+					name: 'show',
+					description: 'Show it.',
+					plan: () => ({ steps: [] }),
+				}),
+			],
+			over: ctx => ctx,
+		}),
+	).toThrow("note's spareFor, list, names none of its commands");
+});
+
+test('an operand group throws as it is built when its alone verb names none of its commands', () => {
+	const { leaf, operandGroup } = commands(config).over();
+	expect(() =>
+		operandGroup({
+			name: 'note',
+			description: 'Read one note.',
+			operand: { metavar: 'NOTE', value: string() },
+			commands: [
+				leaf({
+					name: 'show',
+					description: 'Show it.',
+					plan: () => ({ steps: [] }),
+				}),
+			],
+			over: ctx => ctx,
+			alone: 'list',
+		}),
+	).toThrow("note's alone, list, names none of its commands");
 });
