@@ -396,6 +396,53 @@ describe('a refused word', () => {
 	});
 });
 
+describe('a word typed for a group', () => {
+	test("near a group's alias is spelled in full through that group, as one near its name is, built or routed", async () => {
+		const trail = group({
+			name: 'audit',
+			description: 'Read the audit trail.',
+			aliases: ['au'],
+			commands: [
+				leaf({ name: 'log', description: 'Its log.', plan: nothing }),
+			],
+		});
+		const aliased = program({
+			name: 'pr',
+			commands: [
+				trail,
+				{
+					name: 'ship',
+					description: 'Ship it.',
+					aliases: ['sh'],
+					group: {
+						whole: () => {
+							throw new Error('ship was loaded');
+						},
+						members: [{ name: 'now', description: 'Ship it now.' }],
+					},
+				},
+			],
+			session: () => ({ context: base => base }),
+		});
+		for (const [argv, spelt] of [
+			[['ua', 'log'], 'pr audit log'],
+			[['adit', 'log'], 'pr audit log'],
+			[['hs', 'now'], 'pr ship now'],
+			[['shpi', 'now'], 'pr ship now'],
+		] as const)
+			expect({ argv, ...(await run(argv, aliased)) }).toEqual({
+				argv,
+				...(await usageError(
+					aliased.run,
+					[],
+					UNEXPECTED(argv[0]),
+					opts,
+					[`Try: ${spelt}`],
+				)),
+			});
+	});
+});
+
 describe('a refused flag', () => {
 	test("is spelled from the leaf's own flags and the globals alone, never as itself, and not at all when none is near", async () => {
 		expect(

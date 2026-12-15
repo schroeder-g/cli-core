@@ -16,6 +16,8 @@ const NO_FILLS: ReadonlyMap<string, string> = new Map();
 export interface Leaf {
 	readonly path: readonly string[];
 	readonly names: readonly string[];
+	/** Each group on its path: its name, then its aliases. */
+	readonly groups: readonly (readonly string[])[];
 	readonly operands: readonly {
 		/** The path to the operand's group. */
 		readonly group: readonly string[];
@@ -41,63 +43,77 @@ const listed = (
 	return '';
 };
 
-const routed = (
-	route: Route<never>,
-	above: readonly string[],
-	sites: Sites,
-): Leaf[] => {
-	const path = [...above, route.name];
+/** Where a walk stands: the groups it came through, and their operands. */
+interface Above {
+	readonly path: readonly string[];
+	readonly groups: Leaf['groups'];
+	readonly sites: Sites;
+}
+
+const TOP: Above = { path: [], groups: [], sites: [] };
+
+/** `above`, then the group `names` name, with the operand it takes. */
+const within = (
+	above: Above,
+	names: readonly string[],
+	operand: { readonly metavar: string } | undefined,
+): Above => {
+	const path = [...above.path, names[0] ?? ''];
+	return {
+		path,
+		groups: [...above.groups, names],
+		sites:
+			operand === undefined
+				? above.sites
+				: [...above.sites, { group: path, metavar: operand.metavar }],
+	};
+};
+
+const routed = (route: Route<never>, above: Above): Leaf[] => {
+	const names = [route.name, ...(route.aliases ?? [])];
 	if (route.group === undefined)
 		return [
 			{
-				path,
-				names: [route.name, ...(route.aliases ?? [])],
-				operands: sites,
+				path: [...above.path, route.name],
+				names,
+				groups: above.groups,
+				operands: above.sites,
 				description: route.description,
 				built: route.unbuilt !== true,
 			},
 		];
 	const { operand, members } = route.group;
-	const within =
-		operand === undefined
-			? sites
-			: [...sites, { group: path, metavar: operand.metavar }];
-	return members.flatMap(member => routed(member, path, within));
+	const inside = within(above, names, operand);
+	return members.flatMap(member => routed(member, inside));
 };
 
-const under = (
-	member: Member<never>,
-	above: readonly string[],
-	sites: Sites,
-): Leaf[] => {
-	if (isRoute(member)) return routed(member, above, sites);
-	const names = namesOf(member);
-	const path = [...above, nameOf(member)];
+const under = (member: Member<never>, above: Above): Leaf[] => {
+	if (isRoute(member)) return routed(member, above);
+	const names = [
+		nameOf(member),
+		...namesOf(member).filter(name => name !== nameOf(member)),
+	];
 	const declared = declaredOf(member);
 	if (declared === undefined)
 		return [
 			{
-				path,
-				names,
-				operands: sites,
+				path: [...above.path, nameOf(member)],
+				names: namesOf(member),
+				groups: above.groups,
+				operands: above.sites,
 				description: declaredDescription(member) ?? listed(member),
 				built: isBuilt(member),
 			},
 		];
-	const within =
-		declared.operand === undefined
-			? sites
-			: [...sites, { group: path, metavar: declared.operand.metavar }];
-	return declared.members.flatMap(inner => under(inner, path, within));
+	const inside = within(above, names, declared.operand);
+	return declared.members.flatMap(inner => under(inner, inside));
 };
 
 /** Every leaf under `members`, in the tree's order; loads no route. */
 export function leavesOf<C extends Context>(
 	members: readonly Member<C>[],
 ): Leaf[] {
-	return members.flatMap(member =>
-		under(member as Member<never>, [], []),
-	);
+	return members.flatMap(member => under(member as Member<never>, TOP));
 }
 
 /**

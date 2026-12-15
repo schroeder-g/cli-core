@@ -389,7 +389,8 @@ function nearCommands(
 			continue;
 		seen.add(name);
 		const ends = leaf.path.length === depth + 1;
-		if (near(word, ends ? leaf.names : [name]).length === 0) continue;
+		const names = ends ? leaf.names : (leaf.groups[depth] ?? [name]);
+		if (near(word, names).length === 0) continue;
 		found.push(
 			ends
 				? leaf
