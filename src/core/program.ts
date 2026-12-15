@@ -132,6 +132,7 @@ import {
 	isWithin,
 	optionsOf,
 	refusalOf,
+	spellingsFor,
 	siteKey,
 	takesWords,
 	withoutHint,
@@ -1265,15 +1266,35 @@ const leavesUnder = (
 ): Leaf[] => leavesOf(commands).filter(leaf => isWithin(leaf, path));
 
 /**
+ * The spellings a bare run of `words` is refused with, each operand its
+ * metavar: help builds no context to fill one from.
+ */
+const nearSpellings = <C extends Context, T>(
+	compiled: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
+	{ program, commands }: Whole,
+	words: readonly string[],
+): string[] => {
+	const tree = { program, commands } as unknown as Loaded<C>;
+	const run = refusedRun(
+		compiled,
+		tree,
+		words,
+		landing(tree.commands, words),
+	);
+	return run === undefined ? [] : spellingsFor(run);
+};
+
+/**
  * What `help <word>…` finds and `help --all` lists, as JSON or one line
  * a leaf. The text reads no leaf's page, so it runs no default.
  */
 async function found<C extends Context, T>(
-	{ spec, searched }: Pick<Compiled<C, T>, 'spec' | 'searched'>,
+	compiled: Pick<Compiled<C, T>, 'spec' | 'searched' | 'builderLeaf'>,
 	words: readonly string[],
 	json: boolean,
 	write: RefusalWriters,
 ): Promise<number> {
+	const { spec, searched } = compiled;
 	const tree = await searched();
 	for (const command of tree.unloaded)
 		write.err(`${spec.name}: ${command} does not load`);
@@ -1290,7 +1311,10 @@ async function found<C extends Context, T>(
 					: [
 							`Records a command reads or writes: ${records.join(', ')}`,
 						],
-			try: [`${spec.name} ${HELP} ${ALL_OPTION}`],
+			try: [
+				...nearSpellings(compiled, tree, words),
+				`${spec.name} ${HELP} ${ALL_OPTION}`,
+			],
 		});
 		// The search is cli-core's own, so its JSON needs no declared --json.
 		if (json) return refused(none, spec, true, write);

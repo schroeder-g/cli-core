@@ -270,6 +270,42 @@ describe('help <word>', () => {
 		);
 	});
 
+	test('names a near command under help ahead of the way to list them all, as the bare run spells it, on stderr and as data', async () => {
+		const records =
+			'  Records a command reads or writes: spec, handoff, board';
+		for (const [words, spelt] of [
+			[['stak', 'sync'], 'pr stack sync'],
+			[['initt'], 'pr init'],
+		] as const) {
+			const bare = await run(words);
+			expect(bare.stderr).toEndWith(lines(`Try: ${spelt}`));
+			expect(await run(['help', ...words])).toEqual({
+				code: 2,
+				stdout: '',
+				stderr: lines(
+					`error: no command matches ${words.join(' ')}`,
+					records,
+					`Try: ${spelt}`,
+					'Try: pr help --all',
+				),
+			});
+			expect(
+				JSON.parse((await run(['help', ...words, '--json'])).stdout),
+			).toEqual({
+				error: `no command matches ${words.join(' ')}`,
+				detail: [records.trim()],
+				try: [spelt, 'pr help --all'],
+			});
+		}
+		expect((await run(['help', 'lnad'])).stderr).toBe(
+			lines(
+				'error: no command matches lnad',
+				records,
+				'Try: pr help --all',
+			),
+		);
+	});
+
 	test('finds by word no command a first word names: its help page prints, as it did', async () => {
 		for (const [asked, flagged] of [
 			[
