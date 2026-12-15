@@ -113,6 +113,13 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
+/** What closes the description of a command that only refuses. */
+export const NOT_BUILT_MARK = ' (not built)';
+
+/** `description` as a listing prints it: marked unless `built`. */
+const described = (description: string, built: boolean): Message =>
+	doc(built ? description : `${description}${NOT_BUILT_MARK}`);
+
 /** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
 	footer: string | readonly string[] | undefined,
@@ -264,7 +271,8 @@ export function commandAt<C extends Context>(
 
 /**
  * Whether `parser` is built: a leaf whose planner is not `notBuilt`,
- * or a group any command under which is.
+ * or a group any command under which is; a route's stand-in answers
+ * for its route.
  */
 export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
@@ -363,7 +371,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 				},
 			})),
 			{
-				description: doc(spec.description),
+				description: described(spec.description, plan !== notBuilt),
 				footer: footerMessage(spec.footer),
 			},
 		);
@@ -391,7 +399,7 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 	): CommandParser<C> => {
 		const [alias, ...more] = aliases;
 		const parsed = command(name, inner, {
-			description: doc(description),
+			description: described(description, built.commands.some(isBuilt)),
 			footer: footerMessage(footer),
 			usageLine: synopsis,
 			...(alias === undefined ? {} : { aliases: [alias, ...more] }),
@@ -481,8 +489,9 @@ const unloaded = (name: string) => () => {
 
 /**
  * The command `route` stands for, as help and completion show it: a
- * leaf that takes nothing, or a group of `commands`, its members'
- * stand-ins by default, its operand read as any word.
+ * leaf that takes nothing, unbuilt where its route says so, or a group
+ * of `commands`, its members' stand-ins by default, its operand read as
+ * any word.
  */
 export function standIn<C extends Context>(
 	route: Route<C>,
@@ -492,17 +501,19 @@ export function standIn<C extends Context>(
 	const { name, description, aliases = [] } = route;
 	if (route.group === undefined) {
 		const [alias, ...more] = aliases;
-		return command(
+		const stood = command(
 			name,
 			map(section(FLAGS_SECTION, NO_ARGS), (): Command<C> => ({
 				plan: unloaded(name),
 			})),
 			{
-				description: doc(description),
+				description: described(description, route.unbuilt !== true),
 				footer: NO_FOOTER,
 				...(alias === undefined ? {} : { aliases: [alias, ...more] }),
 			},
 		);
+		if (route.unbuilt === true) UNBUILT.add(stood);
+		return stood;
 	}
 	const { operand, footer, members } = route.group;
 	const held = commands ?? members.map(member => standIn(member));

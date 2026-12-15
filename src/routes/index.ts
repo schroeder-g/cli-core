@@ -6,7 +6,12 @@ import { formatMessage } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { getDocPage } from '@optique/core/parser';
 
-import { declaredOf, isRoute } from '../core/builders.ts';
+import {
+	declaredOf,
+	isBuilt,
+	isRoute,
+	NOT_BUILT_MARK,
+} from '../core/builders.ts';
 import { nameOf } from '../core/command.ts';
 import type {
 	CommandParser,
@@ -70,6 +75,7 @@ interface Node {
 	readonly name: string;
 	readonly description: string;
 	readonly aliases: readonly string[];
+	readonly unbuilt?: true;
 	readonly load?: Export;
 	readonly group?: {
 		readonly operand?: OperandManifest;
@@ -101,13 +107,18 @@ const textOf = (description: Message): string =>
 		? description.map(term => term.text).join('')
 		: formatMessage(description, { colors: false, quotes: false });
 
-/** A command's description, as help lists it. */
+/**
+ * A command's description as it was declared: as help lists it, less
+ * the mark an unbuilt one's ends on, which its route's stand-in adds.
+ */
 async function descriptionOf(parser: CommandParser<never>) {
 	const page = await getDocPage(or(parser), []);
 	const entry = page?.sections.flatMap(section => section.entries)[0];
-	return entry?.description === undefined
-		? ''
-		: textOf(entry.description);
+	const listed =
+		entry?.description === undefined ? '' : textOf(entry.description);
+	return !isBuilt(parser) && listed.endsWith(NOT_BUILT_MARK)
+		? listed.slice(0, -NOT_BUILT_MARK.length)
+		: listed;
 }
 
 const aliasesOf = (parser: CommandParser<never>): readonly string[] => {
@@ -200,11 +211,14 @@ export async function routesOf({
 		const declared = declaredOf(parser);
 		if (declared === undefined) {
 			commands += 1;
-			if (found !== undefined) return { ...named, load: found };
+			const leaf: Node = isBuilt(parser)
+				? named
+				: { ...named, unbuilt: true };
+			if (found !== undefined) return { ...leaf, load: found };
 			if (above.length === 0)
 				throw new Refusal(`${words} is a command no module exports`);
 			notes.push(`${words} loads with its group`);
-			return named;
+			return leaf;
 		}
 		if (found === undefined)
 			throw new Refusal(`${words} is a group no module exports`);
@@ -252,6 +266,7 @@ function nodeLines(node: Node, depth: number): string[] {
 		lines.push(
 			`${at}aliases: [${node.aliases.map(quoted).join(', ')}],`,
 		);
+	if (node.unbuilt === true) lines.push(`${at}unbuilt: true,`);
 	if (node.load !== undefined)
 		lines.push(`${at}load: ${loader(node.load)},`);
 	const { group } = node;
