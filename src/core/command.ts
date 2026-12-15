@@ -279,16 +279,18 @@ export interface OperandManifest {
 /**
  * A group as help and completion show it: its name, its description
  * and each command's, in order, and each group's under it. A
- * description closes on the not-built mark where its `built` is false.
+ * description closes on the not-built mark for a command not built.
+ * `manifestAt` writes `built` and `leavesBuilt` beside it; where one is
+ * given it is the state, and where absent the mark is.
  */
 export interface GroupManifest {
 	readonly name: string;
 	readonly description: string;
 	/** Whether any leaf under it is built. */
-	readonly built: boolean;
+	readonly built?: boolean;
 	readonly leaves: Readonly<Record<string, string>>;
 	/** Whether each command of `leaves` is built, by the same names. */
-	readonly leavesBuilt: Readonly<Record<string, boolean>>;
+	readonly leavesBuilt?: Readonly<Record<string, boolean>>;
 	readonly aliases?: readonly string[];
 	readonly operand?: OperandManifest;
 	readonly groups?: Readonly<Record<string, GroupManifest>>;

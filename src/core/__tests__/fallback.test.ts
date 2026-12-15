@@ -371,14 +371,12 @@ describe.each([false, true])(
 			const env = { NO_COLOR: '1', FX_LOGS: '1' };
 			const shown = '{"spec":{"word":"claim","value":"claim"}}\n';
 
-			// Less the lines a route's load logs at debug.
-			const ran = async (argv: readonly string[], tty = false) => {
-				const { stderr, ...rest } = await run(argv, { env }, tty);
-				return {
-					...rest,
-					stderr: stderr.replaceAll(/^debug: loading .*\n/gm, ''),
-				};
-			};
+			const ran = (argv: readonly string[], tty = false) =>
+				run(argv, { env }, tty);
+
+			// What a route's load logs at debug, before any screen opens.
+			const loading = (tty: boolean) =>
+				routed ? 'debug: loading spec\n'.repeat(tty ? 1 : 2) : '';
 
 			for (const tty of [false, true])
 				for (const lead of [['claimed'], ['spec', '--', 'claim']]) {
@@ -388,8 +386,7 @@ describe.each([false, true])(
 					).toEqual({
 						code: 0,
 						stdout,
-						stderr:
-							'warning: greeting from the file\ndebug: at debug\n',
+						stderr: `${loading(tty)}warning: greeting from the file\ndebug: at debug\n`,
 					});
 					expect(
 						await ran([...lead, `--config=${configFile}`, '-q'], tty),
@@ -400,6 +397,14 @@ describe.each([false, true])(
 						stderr: 'warning: greeting hello\n',
 					});
 				}
+			// A run refused past the operand reads its level as typed too.
+			for (const lead of [['claimed'], ['spec', '--', 'claim']]) {
+				const refused = await ran([...lead, '-v', 'nope']);
+				expect(refused.code).toBe(2);
+				expect(refused.stderr.startsWith('debug: loading spec\n')).toBe(
+					routed,
+				);
+			}
 			// The run's own `--` ends its options: `-q` is the verb's word.
 			expect(await ran(['alpha', 'show', '--', '-q'])).toEqual({
 				code: 0,

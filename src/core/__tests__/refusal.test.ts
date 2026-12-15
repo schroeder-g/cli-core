@@ -296,7 +296,8 @@ describe('a refused word', () => {
 			stdout: '',
 			stderr: (
 				await usageError(plain.run, ['spec'], UNEXPECTED('log'), opts, [
-					"Try: pr spec x task log --text 'it is done'", // audit's log reads no `--text`, so its value is not shown.
+					"Try: pr spec x task log --text 'it is done'",
+					// audit's log reads no `--text`, so its value is not shown.
 					'Try: pr audit log --text <VALUE>',
 				])
 			).stderr,

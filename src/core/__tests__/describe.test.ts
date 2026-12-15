@@ -8,7 +8,12 @@ import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { computed, secret } from '../command.ts';
-import type { Command, Context, Operand } from '../command.ts';
+import type {
+	Command,
+	Context,
+	GroupManifest,
+	Operand,
+} from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
 import type {
@@ -57,7 +62,6 @@ const GLOBALS: FieldDescription[] = [
 		names: ['-q', '--quiet'],
 		description: 'Log errors only.',
 		required: false,
-		excludes: ['-v'],
 	},
 	{
 		kind: 'flag',
@@ -65,7 +69,6 @@ const GLOBALS: FieldDescription[] = [
 		description: 'Be more verbose. Can be repeated.',
 		required: false,
 		repeats: true,
-		excludes: ['-q'],
 	},
 	{
 		kind: 'flag',
@@ -463,7 +466,8 @@ describe('describeProgram', () => {
 			kind: 'operand',
 			metavar: 'ENV',
 			group: ['env'],
-			verbs: ['deploy', 'logs'],
+			// A leaf below the group needs the `--` as a verb does.
+			verbs: ['deploy', 'logs', 'tail'],
 			description: 'The environment.',
 			required: false,
 		};
@@ -502,16 +506,12 @@ describe('describeProgram', () => {
 							metavar: 'ID',
 							description: 'By its id.',
 							required: false,
-							excludes: ['--by-name'],
-							oneRequired: true,
 						},
 						{
 							kind: 'flag',
 							names: ['--by-name'],
 							metavar: 'NAME',
 							required: false,
-							excludes: ['--by-id'],
-							oneRequired: true,
 						},
 					],
 				},
@@ -533,6 +533,33 @@ describe('describeProgram', () => {
 				COMPLETION_LEAF,
 			],
 		});
+
+		// Built by hand as before these keys, each type still checks.
+		const byHand: ProgramDescription = {
+			version: 1,
+			name: 'pr',
+			exits: [],
+			variables: [{ name: 'PR_HOME' }],
+			globals: [],
+			leaves: [
+				{
+					path: ['env', 'deploy'],
+					spelling: 'pr env <ENV> deploy',
+					description: 'Deploy to it.',
+					built: true,
+					fields: [{ kind: 'operand', metavar: 'ENV', required: true }],
+				},
+			],
+		};
+		const manifest: GroupManifest = {
+			name: 'env',
+			description: 'Work in one environment.',
+			leaves: { deploy: 'Deploy to it.' },
+		};
+		expect([byHand.groups, manifest.built]).toEqual([
+			undefined,
+			undefined,
+		]);
 	});
 
 	test('the whole tree shares no list with the program: a change to what it answered reaches no later answer', async () => {
@@ -782,7 +809,7 @@ describe('describeProgram', () => {
 		expect(described).toEqual(
 			jsonOf({
 				...whole,
-				groups: whole.groups.filter(({ path }) => path[0] === 'spec'),
+				groups: whole.groups?.filter(({ path }) => path[0] === 'spec'),
 				leaves: whole.leaves.filter(({ path }) => path[0] === 'spec'),
 			}),
 		);
@@ -795,7 +822,15 @@ describe('describeProgram', () => {
 				kind: 'operand',
 				metavar: 'SPEC',
 				group: ['spec'],
-				verbs: ['show', 'status', 'task', 'notes'],
+				verbs: [
+					'show',
+					'status',
+					'task',
+					'notes',
+					'claim',
+					'log',
+					'add',
+				],
 				description: 'The spec.',
 				required: false,
 			},

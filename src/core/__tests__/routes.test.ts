@@ -521,7 +521,7 @@ describe('manifestAt', () => {
 		},
 	];
 
-	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one, and answers built beside each', () => {
+	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one, and answers built beside each, one of the further keys', () => {
 		const manifest = manifestAt(MARKED, ['ship']);
 		expect(manifest?.description).toBe('Ship it.');
 		expect(manifest?.leaves).toEqual({

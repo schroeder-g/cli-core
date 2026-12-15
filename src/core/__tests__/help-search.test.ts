@@ -303,6 +303,61 @@ describe('help <word>', () => {
 		);
 	});
 
+	test('prints no word typed where an operand or a positional goes beside a near command under help, on stderr or as data', async () => {
+		const TYPED = 'PLACEHOLDER-VALUE';
+		const vault = program({
+			name: 'pr',
+			brief: 'Work on pull requests.',
+			commands: [
+				...TREE,
+				operandGroup({
+					name: 'vault',
+					description: 'Read the vault.',
+					operand: {
+						metavar: 'TOKEN',
+						value: string({ metavar: 'TOKEN' }),
+					},
+					commands: [
+						leaf({
+							name: 'open',
+							description: 'Open it.',
+							plan: nothing,
+						}),
+					],
+					over: ctx => ctx,
+				}),
+			],
+			session,
+		});
+		for (const [words, spelt] of [
+			[['valt', TYPED, 'open'], ['pr vault <TOKEN> open']],
+			[['valt', TYPED, 'opne'], ['pr vault']],
+			[['valt', TYPED], ['pr vault']],
+			[['spek', TYPED, 'show'], ['pr spec <SPEC> show']],
+			[['spek', TYPED, 'task', TYPED, 'claim'], [CLAIM]],
+			[['initt', TYPED], ['pr init']],
+		] as const) {
+			const { stderr } = await runOf(vault)(['help', ...words]);
+			expect(
+				stderr.split('\n').filter(line => line.startsWith('Try: ')),
+			).toEqual(
+				[...spelt, 'pr help --all'].map(line => `Try: ${line}`),
+			);
+			const { stdout } = await runOf(vault)([
+				'help',
+				...words,
+				'--json',
+			]);
+			expect(JSON.parse(stdout).try).toEqual([
+				...spelt,
+				'pr help --all',
+			]);
+			expect(JSON.stringify(JSON.parse(stdout).try)).not.toContain(
+				TYPED,
+			);
+		}
+	});
+
 	test('finds by word no command a first word names: its help page prints, as it did', async () => {
 		for (const [asked, flagged] of [
 			[
@@ -337,7 +392,7 @@ describe('help <word>', () => {
 		expect(stdout.trimEnd().split('\n')).toHaveLength(1);
 		expect(JSON.parse(stdout)).toEqual({
 			...whole,
-			groups: whole.groups.filter(({ path }) => path[0] !== 'stack'),
+			groups: whole.groups?.filter(({ path }) => path[0] !== 'stack'),
 			leaves: whole.leaves.filter(({ path }) =>
 				['log', 'land'].includes(path.at(-1) ?? ''),
 			),

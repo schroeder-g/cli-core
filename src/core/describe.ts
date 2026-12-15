@@ -18,6 +18,7 @@ import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './program.ts';
+import { isUnder } from './spelling.ts';
 
 interface FieldFacts {
 	readonly description?: string;
@@ -34,13 +35,6 @@ interface FieldFacts {
 	readonly repeats?: true;
 	/** Its default and its choices are withheld. */
 	readonly secret?: true;
-	/**
-	 * The fields no run takes beside it, each by its first name or
-	 * metavar.
-	 */
-	readonly excludes?: readonly string[];
-	/** Exactly one of it and the fields it excludes is required. */
-	readonly oneRequired?: true;
 }
 
 /** One operand, argument or flag; a key with nothing to say is left out. */
@@ -55,9 +49,9 @@ export type FieldDescription = FieldFacts
 				readonly kind: 'operand';
 				readonly metavar: string;
 				/** The path to the group whose name it follows. */
-				readonly group: readonly string[];
+				readonly group?: readonly string[];
 				/** A value that is one of these needs a `--` before it. */
-				readonly verbs: readonly string[];
+				readonly verbs?: readonly string[];
 		  }
 		| {
 				readonly kind: 'argument';
@@ -108,7 +102,7 @@ export interface ProgramDescription {
 	readonly variables: readonly VariableDescription[];
 	readonly globals: readonly FieldDescription[];
 	/** Every group above a leaf described, in the tree's order. */
-	readonly groups: readonly GroupDescription[];
+	readonly groups?: readonly GroupDescription[];
 	readonly leaves: readonly LeafDescription[];
 }
 
@@ -195,10 +189,6 @@ const fieldOf = (field: Field): FieldDescription => {
 		required,
 		...(field.kind === 'multi' ? { repeats: true } : {}),
 		...(secret ? { secret: true } : {}),
-		...(field.excludes === undefined
-			? {}
-			: { excludes: [...field.excludes] }),
-		...(field.oneRequired === true ? { oneRequired: true } : {}),
 	};
 };
 
@@ -221,16 +211,12 @@ const effectsDescribed = ({
 /** A field's name: its flag names joined by `between`, else its metavar. */
 export const fieldName = (
 	{
-		names,
+		names = [],
 		metavar,
-	}: { readonly names: readonly string[]; readonly metavar?: string },
+	}: { readonly names?: readonly string[]; readonly metavar?: string },
 	between = ' ',
 ): string =>
 	names.length === 0 ? (metavar ?? '') : names.join(between);
-
-const isAbove = (group: readonly string[], { path }: Leaf): boolean =>
-	group.length < path.length
-	&& group.every((word, at) => path[at] === word);
 
 const groupsUnder = (
 	commands: Whole['commands'],
@@ -263,7 +249,6 @@ export async function described(
 ): Promise<ProgramDescription> {
 	const { name, brief, description, program, commands } = whole;
 	const { exits, variables, versioned, core } = whole;
-	const every = leavesOf(commands);
 	const pages = new Map<string, Promise<Field[]>>();
 
 	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
@@ -294,17 +279,22 @@ export async function described(
 		...(brief === undefined ? {} : { brief }),
 		...(description === undefined ? {} : { description }),
 		exits: exits.map(({ code, means }) => ({ code, means })),
-		variables: variables.map(variable => ({ ...variable })),
+		variables: variables.map(
+			({ name: variable, description, key }) => ({
+				name: variable,
+				...(description === undefined ? {} : { description }),
+				...(key === undefined ? {} : { key }),
+			}),
+		),
+		// In the order the root's page lists them.
 		globals: [
 			...globals.map(fieldOf),
-			HELP_FLAG,
 			...(versioned === true ? [VERSION_FLAG] : []),
+			HELP_FLAG,
 		],
 		// A group none of whose leaves is asked about is left out.
-		groups: groupsUnder(commands, commands, []).filter(
-			({ path }) =>
-				leaves.some(leaf => isAbove(path, leaf))
-				|| !every.some(leaf => isAbove(path, leaf)),
+		groups: groupsUnder(commands, commands, []).filter(({ path }) =>
+			leaves.some(leaf => isUnder(leaf, path)),
 		),
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {

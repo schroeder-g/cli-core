@@ -238,6 +238,27 @@ describe('a declared version', () => {
 		);
 		const { globals } = await describeProgram(listing);
 		expect(globals).toContainEqual(VERSION_FLAG);
+		// The document lists the globals in the page's order, `--version`
+		// ahead of help, whose text is the page's own.
+		const page = (await ran(['--help'], listing)).stdout.split('\n');
+
+		const lineOf = (field: FieldDescription) =>
+			page.findIndex(
+				line =>
+					field.kind === 'flag'
+					&& line.trimStart().startsWith(field.names.join(', ')),
+			);
+
+		const at = globals.map(lineOf);
+		expect(at).not.toContain(-1);
+		expect(at).toEqual(at.toSorted((a, b) => a - b));
+		expect(globals.slice(-2)).toEqual([
+			VERSION_FLAG,
+			expect.objectContaining({ names: ['-h', '--help'] }),
+		]);
+		expect(page[at.at(-1) ?? -1]).toEndWith(
+			globals.at(-1)?.description ?? 'none',
+		);
 		expect(
 			JSON.parse((await ran(['help', '--json'], listing)).stdout)
 				.globals,
@@ -247,6 +268,18 @@ describe('a declared version', () => {
 				'Try: pr --version',
 			]),
 		);
+		// A value typed beside the mistyped option is never spelled.
+		for (const [argv, spelt] of [
+			[['--verison', 'PLACEHOLDER-VALUE'], 'pr --version <VALUE>'],
+			[['--verison=PLACEHOLDER-VALUE'], 'pr --version=<VALUE>'],
+			[
+				['--verison', 'PLACEHOLDER-VALUE', 'task'],
+				'pr --version <VALUE> task',
+			],
+		] as const)
+			expect((await ran(argv, listing)).stderr.split('\n').at(-2)).toBe(
+				`Try: ${spelt}`,
+			);
 		await assertAgentReady(listing);
 
 		const bare = defined({ session });

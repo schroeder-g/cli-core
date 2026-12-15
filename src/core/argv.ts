@@ -106,7 +106,7 @@ export const flagged =
 		return false;
 	};
 
-const flagsHelp = flagged(HELP_FLAGS);
+export const flagsHelp = flagged(HELP_FLAGS);
 
 /** The tokens before `--`, the only ones the reader reads. */
 const beforeTerminator = (

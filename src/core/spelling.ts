@@ -501,7 +501,6 @@ export const isWithin = (
 	path: readonly string[],
 ): boolean => path.every((name, at) => leaf.path[at] === name);
 
-/** Whether `leaf` is below the group at `group`. */
 export const isUnder = (
 	leaf: Pick<Leaf, 'path'>,
 	group: readonly string[],
@@ -688,6 +687,21 @@ function inFull(
 	}));
 }
 
+/**
+ * The commands the word `run` was refused at names, else those near it;
+ * none for an option, or under a leaf.
+ */
+export function commandsNear(
+	run: RefusedRun,
+): Pick<Leaf, 'path' | 'operands'>[] {
+	const at = refusedAt(run);
+	const word = at === undefined ? undefined : run.argv[at];
+	if (word === undefined || isFlag(word)) return [];
+	if (run.leaf !== undefined || word === OPTIONS_END) return [];
+	const named = run.leaves.filter(({ names }) => names.includes(word));
+	return named.length > 0 ? named : nearCommands(run, word);
+}
+
 function spellingsOf(
 	run: RefusedRun,
 	wrong: Misplaced | undefined,
@@ -704,13 +718,7 @@ function spellingsOf(
 	const word = at === undefined ? undefined : run.argv[at];
 	if (at === undefined || word === undefined) return [];
 	if (isFlag(word)) return flagSpellings(run, at);
-	if (run.leaf !== undefined || word === OPTIONS_END) return [];
-	const named = run.leaves.filter(({ names }) => names.includes(word));
-	return inFull(
-		run,
-		named.length > 0 ? named : nearCommands(run, word),
-		at,
-	);
+	return inFull(run, commandsNear(run), at);
 }
 
 /**

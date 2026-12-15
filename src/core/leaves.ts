@@ -89,16 +89,13 @@ const routed = (route: Route<never>, above: Above): Leaf[] => {
 
 const under = (member: Member<never>, above: Above): Leaf[] => {
 	if (isRoute(member)) return routed(member, above);
-	const names = [
-		nameOf(member),
-		...namesOf(member).filter(name => name !== nameOf(member)),
-	];
+	const names = namesOf(member);
 	const declared = declaredOf(member);
 	if (declared === undefined)
 		return [
 			{
 				path: [...above.path, nameOf(member)],
-				names: namesOf(member),
+				names,
 				groups: above.groups,
 				operands: above.sites,
 				description: declaredDescription(member) ?? listed(member),

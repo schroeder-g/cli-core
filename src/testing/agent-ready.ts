@@ -9,10 +9,7 @@ import type { DefinedProgram } from '../core/program.ts';
 const nameOf = (field: FieldDescription): string =>
 	field.kind === 'passthrough'
 		? 'what it passes through'
-		: fieldName(
-				field.kind === 'flag' ? field : { ...field, names: [] },
-				'/',
-			);
+		: fieldName(field, '/');
 
 const undescribed = (fields: readonly FieldDescription[]): string[] =>
 	fields

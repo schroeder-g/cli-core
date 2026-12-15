@@ -66,13 +66,6 @@ export interface Field {
 	readonly staticDefault?: string;
 	/** Each run computes its default, so it has no `staticDefault`. */
 	readonly computedDefault?: true;
-	/**
-	 * The fields no run takes beside it, each by its first name or
-	 * metavar.
-	 */
-	readonly excludes?: readonly string[];
-	/** Exactly one of it and the fields it excludes is required. */
-	readonly oneRequired?: true;
 }
 
 export interface Level {
@@ -161,66 +154,6 @@ const indexUsage = (
 	}
 };
 
-/** What a field is called by: its first name, else its metavar. */
-const calledBy = (term: FieldTerm): string => {
-	if (term.type === 'option') return term.names[0] ?? '';
-	return term.type === 'argument' ? term.metavar : PASSTHROUGH_KEY;
-};
-
-const heldBy = (usage: Usage): FieldTerm[] =>
-	usage.flatMap(term => {
-		if (isFieldTerm(term)) return [term];
-		if (term.type === 'exclusive') return term.terms.flatMap(heldBy);
-		return 'terms' in term ? heldBy(term.terms) : [];
-	});
-
-const requires = (branch: Usage): boolean => {
-	const shapes = new Map<string, Shape>();
-	indexUsage(branch, ROOT_SHAPE, shapes);
-	return [...shapes.values()].some(({ optional }) => !optional);
-};
-
-interface Rivalry {
-	readonly excludes: readonly string[];
-	readonly oneRequired: boolean;
-}
-
-// Alternatives that each open on a command are the tree, not fields.
-const indexRivals = (
-	usage: Usage,
-	optional: boolean,
-	into: Map<string, Rivalry>,
-): void => {
-	for (const term of usage) {
-		if (term.type !== 'exclusive') {
-			if ('terms' in term)
-				indexRivals(
-					term.terms,
-					optional
-						|| term.type === 'optional'
-						|| (term.type === 'multiple' && term.min === 0),
-					into,
-				);
-			continue;
-		}
-		const branches = term.terms.map(heldBy);
-		const fields = !term.terms.some(branch =>
-			branch.some(({ type }) => type === 'command'),
-		);
-		const oneRequired = !optional && term.terms.every(requires);
-		for (const [at, branch] of fields ? branches.entries() : [])
-			for (const held of branch)
-				if (!into.has(termKey(held)))
-					into.set(termKey(held), {
-						excludes: branches.flatMap((other, index) =>
-							index === at ? [] : other.map(calledBy),
-						),
-						oneRequired,
-					});
-		for (const branch of term.terms) indexRivals(branch, true, into);
-	}
-};
-
 const kindOf = (
 	term: FieldTerm,
 	shape: Shape,
@@ -306,8 +239,6 @@ async function fieldsOf(
 ): Promise<Field[]> {
 	const shapes = new Map<string, Shape>();
 	indexUsage(found?.usage ?? [], ROOT_SHAPE, shapes);
-	const rivals = new Map<string, Rivalry>();
-	indexRivals(found?.usage ?? [], false, rivals);
 	const seen = new Set<string>();
 	const entries = entriesOf(found).filter(({ term }) => {
 		if (!isFieldTerm(term) || seen.has(termKey(term))) return false;
@@ -325,7 +256,6 @@ async function fieldsOf(
 					: await choicesOf(program, path, term, entry.choices);
 			const kind = kindOf(term, shape, choices !== undefined);
 			const computed = isComputedTerm(term);
-			const rivalry = rivals.get(termKey(term));
 			return {
 				kind,
 				names: term.type === 'option' ? term.names : [],
@@ -339,10 +269,6 @@ async function fieldsOf(
 					entry.default === undefined || computed || secret
 						? undefined
 						: plain(entry.default),
-				...(rivalry === undefined
-					? {}
-					: { excludes: rivalry.excludes }),
-				...(rivalry?.oneRequired === true ? { oneRequired: true } : {}),
 			};
 		}),
 	);

@@ -165,6 +165,27 @@ function reachedAt<C extends Context>(
 }
 
 /**
+ * The words read as a command where the operand of the group at `group`
+ * goes: its verbs and every leaf below it, aliases too.
+ */
+export const wordsBelow = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	group: readonly string[],
+): string[] => {
+	const found = commandAt(commands, group);
+	const verbs =
+		(found === undefined ? undefined : membersOf(found)) ?? [];
+	return [
+		...new Set([
+			...verbs.flatMap(namesOf),
+			...leavesOf(commands).flatMap(leaf =>
+				isUnder(leaf, group) ? leaf.names : [],
+			),
+		]),
+	];
+};
+
+/**
  * `argv` with the word at `index` replaced by the group's name and
  * `words`, the first behind a `--` where it starts with `-` or names a
  * verb or a leaf below the group, which unquoted is refused as one.
@@ -176,12 +197,7 @@ function rewritten<C extends Context>(
 	index: number,
 	words: readonly string[],
 ): string[] {
-	const quoted = [
-		...verbsOf(group, commands).flatMap(namesOf),
-		...leavesOf(commands).flatMap(leaf =>
-			isUnder(leaf, [group]) ? leaf.names : [],
-		),
-	];
+	const quoted = wordsBelow(commands, [group]);
 	const [first, ...rest] = words;
 	const operand =
 		first === undefined
