@@ -1,5 +1,5 @@
 import { object, or } from '@optique/core/constructs';
-import { lineBreak, text } from '@optique/core/message';
+import { formatMessage, lineBreak, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
 import type {
@@ -141,6 +141,25 @@ const described = (description: string, built: boolean): Message =>
 export const declaredDescription = (
 	parser: object,
 ): string | undefined => DECLARED.get(parser);
+
+/**
+ * `operand`, its description as text: code that is not type-checked
+ * may hand a message, as a leaf's argument takes.
+ */
+const worded = <O extends { readonly description?: string }>(
+	operand: O,
+): O => {
+	const description: unknown = operand.description;
+	return Array.isArray(description)
+		? {
+				...operand,
+				description: formatMessage(description as Message, {
+					colors: false,
+					quotes: false,
+				}),
+			}
+		: operand;
+};
 
 /** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
@@ -518,8 +537,9 @@ export function builders<
 	};
 
 	const operandGroup = <V, D extends C>(
-		spec: OperandGroupSpec<C, V, D, R>,
+		given: OperandGroupSpec<C, V, D, R>,
 	): CommandParser<C, R> => {
+		const spec = { ...given, operand: worded(given.operand) };
 		const commands = standingIn(spec.name, spec.commands);
 		const { alone } = spec;
 		if (

@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { object, option, optional, string } from '../../args/index.ts';
+import {
+	message,
+	object,
+	option,
+	optional,
+	string,
+} from '../../args/index.ts';
 import {
 	hermetic,
 	runCaptured,
@@ -604,6 +610,63 @@ describe('an operand group left without its operand', () => {
 					opts,
 				)
 			).stderr,
+		});
+	});
+});
+
+describe('an operand', () => {
+	test('described by a message, by code that is not type-checked, reads as the same text given as a string', async () => {
+		const described = (description: unknown) =>
+			root.program({
+				name: 'pr',
+				commands: [
+					root.operandGroup({
+						name: 'spec',
+						description: 'Read one spec.',
+						operand: {
+							metavar: 'SPEC',
+							value: string({ metavar: 'SPEC' }),
+							description: description as string,
+						},
+						over: ctx => ctx,
+						commands: [
+							root.leaf({
+								name: 'show',
+								description: 'Show it.',
+								plan: nothing,
+							}),
+						],
+					}),
+					AUDIT,
+				],
+				session: () => ({ context: base => base }),
+			});
+
+		const worded = described('The spec, by its name.');
+		const messaged = described(message`The spec, by its name.`);
+		for (const argv of [
+			['help', '--json'],
+			['help', 'show'],
+			['help', '--all'],
+			['spec', '--help'],
+			['spec', 'x', 'show', '--help'],
+			['show'],
+			['spec', 'show', 'x'],
+		]) {
+			const ran = await run(argv, worded);
+			expect(ran.code).not.toBe(1);
+			expect({ argv, ...(await run(argv, messaged)) }).toEqual({
+				argv,
+				...ran,
+			});
+		}
+		expect(
+			JSON.parse((await run(['help', '--json'], messaged)).stdout)
+				.leaves[0].fields[0],
+		).toMatchObject({
+			kind: 'operand',
+			metavar: 'SPEC',
+			description: 'The spec, by its name.',
 		});
 	});
 });
