@@ -2,7 +2,6 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import type { LandedOperand, Landing } from './builders.ts';
 import { OPTIONS_END } from './landed.ts';
-import { spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import { shellWord } from './plan.ts';
 
@@ -21,9 +20,12 @@ const HINT = new RegExp(
 
 const VALUE_SIGN = '=';
 
-type Fills = ReadonlyMap<string, string>;
+/** A value masked where no loaded usage names its metavar. */
+const UNKNOWN_VALUE = '<VALUE>';
 
-const NO_FILLS: Fills = new Map();
+const NOTHING_KNOWN: ReadonlyMap<string, Known> = new Map();
+
+const NO_QUOTES: ReadonlySet<number> = new Set();
 
 /** An option whose name or metavar holds one has a value never shown. */
 export const SECRET_NAME = /password|passphrase|secret|token/i;
@@ -106,6 +108,22 @@ export const takesWords = (usage: Usage): boolean =>
 		({ type }) => type === 'argument' || type === 'passthrough',
 	);
 
+/** The one key of an operand group among a run's: its path. */
+export const siteKey = (group: readonly string[]): string =>
+	group.join(' ');
+
+/**
+ * What a spelling reads of an operand group whose operand the run left
+ * out.
+ */
+export interface Known {
+	readonly fill?: string;
+	/** The names of the group's commands, aliases too. */
+	readonly verbs: readonly string[];
+}
+
+type Knowns = ReadonlyMap<string, Known>;
+
 export interface RefusedRun {
 	readonly program: string;
 	readonly leaves: readonly Leaf[];
@@ -113,29 +131,34 @@ export interface RefusedRun {
 	readonly valued: ReadonlySet<string>;
 	readonly stands: readonly number[];
 	readonly landing: Pick<Landing<never>, 'path' | 'read' | 'operands'>;
-	readonly onLeaf: boolean;
-	/** Whether the landed leaf reads a word of its own, past its name. */
-	readonly wordy?: boolean;
+	/** The leaf landed on; `wordy` where it reads a word past its name. */
+	readonly leaf?: { readonly wordy: boolean };
+	/**
+	 * The command names, aliases too, of the innermost operand group
+	 * landed through.
+	 */
+	readonly verbs: readonly string[];
 	readonly flags: readonly string[];
 	readonly secrets: ReadonlyMap<string, string>;
-	readonly fills?: Fills;
 }
 
-/** A word a run typed on the wrong side of an operand group's verbs. */
-export interface Misplaced {
-	/**
-	 * A `verb` typed where the operand goes, or the `operand` typed after
-	 * a verb.
-	 */
-	readonly kind: 'verb' | 'operand';
-	readonly word: string;
-	readonly at: number;
-	readonly site: LandedOperand;
-}
+export type Misplaced =
+	| {
+			readonly kind: 'verb';
+			readonly at: number;
+			readonly site: LandedOperand & { readonly word: string };
+	  }
+	| {
+			readonly kind: 'operand';
+			readonly word: string;
+			readonly at: number;
+			readonly site: LandedOperand;
+	  };
 
-interface Spelling {
+export interface Spelling {
+	/** Each operand group it passes with no word typed, read from `known`. */
 	readonly sites: readonly (readonly string[])[];
-	readonly spell: (fills: Fills) => string;
+	readonly spell: (known: Knowns) => string;
 }
 
 const asTyped = (line: string): Spelling => ({
@@ -176,21 +199,58 @@ function refusedAt(run: RefusedRun): number | undefined {
 	return unread;
 }
 
-/** Shell-quoted, a secret option's value as `<METAVAR>`. */
+/**
+ * Whether `name` reads as a secret option the loaded usage does not
+ * hold: one behind a route the run never loaded, say.
+ */
+const isUnknownSecret = (
+	{ valued, flags }: RefusedRun,
+	name: string,
+): boolean =>
+	isFlag(name)
+	&& SECRET_NAME.test(name)
+	&& !valued.has(name)
+	&& !flags.includes(name);
+
+/** Where in `argv` a `--` quotes an operand, and so ends no options. */
+const quotesOf = ({
+	stands,
+	landing,
+}: RefusedRun): ReadonlySet<number> =>
+	new Set(
+		landing.operands.flatMap(({ quoted, at }) => {
+			const index = stands[at];
+			return quoted && index !== undefined ? [index] : [];
+		}),
+	);
+
+/**
+ * Shell-quoted, a secret option's value as `<METAVAR>`, up to the `--`
+ * that ends the options: none of `quotes`.
+ */
 function shown(
-	{ secrets }: RefusedRun,
+	run: RefusedRun,
 	words: readonly string[],
+	quotes: ReadonlySet<number> = NO_QUOTES,
 ): string[] {
-	const end = words.indexOf(OPTIONS_END);
+	const { secrets } = run;
+	const end = words.findIndex(
+		(word, at) => word === OPTIONS_END && !quotes.has(at),
+	);
 	return words.map((word, at) => {
 		if (end !== -1 && at > end) return shellWord(word);
-		const follows = secrets.get(words[at - 1] ?? '');
+		const before = words[at - 1] ?? '';
+		const follows = secrets.get(before);
 		if (follows !== undefined) return `<${follows}>`;
+		if (isUnknownSecret(run, before) && !isFlag(word))
+			return UNKNOWN_VALUE;
 		const name = flagName(word);
-		const joins = name === word ? undefined : secrets.get(name);
-		return joins === undefined
-			? shellWord(word)
-			: `${name}${VALUE_SIGN}<${joins}>`;
+		if (name === word) return shellWord(word);
+		const joins = secrets.get(name);
+		if (joins !== undefined) return `${name}${VALUE_SIGN}<${joins}>`;
+		return isUnknownSecret(run, name)
+			? `${name}${VALUE_SIGN}${UNKNOWN_VALUE}`
+			: shellWord(word);
 	});
 }
 
@@ -210,15 +270,26 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 			asTyped(
 				[
 					program,
-					...shown(run, [
-						...argv.slice(0, at),
-						`${flag}${token.slice(name.length)}`,
-						...argv.slice(at + 1),
-					]),
+					...shown(
+						run,
+						[
+							...argv.slice(0, at),
+							`${flag}${token.slice(name.length)}`,
+							...argv.slice(at + 1),
+						],
+						quotesOf(run),
+					),
 				].join(' '),
 			),
 		);
 }
+
+const isUnder = (
+	leaf: Pick<Leaf, 'path'>,
+	group: readonly string[],
+): boolean =>
+	leaf.path.length > group.length
+	&& group.every((name, at) => leaf.path[at] === name);
 
 function nearCommands(
 	{ leaves, landing: { path } }: RefusedRun,
@@ -229,11 +300,7 @@ function nearCommands(
 	const found: Pick<Leaf, 'path' | 'operands'>[] = [];
 	for (const leaf of leaves) {
 		const name = leaf.path[depth];
-		if (
-			name === undefined
-			|| seen.has(name)
-			|| path.some((above, at) => leaf.path[at] !== above)
-		)
+		if (name === undefined || seen.has(name) || !isUnder(leaf, path))
 			continue;
 		seen.add(name);
 		const ends = leaf.path.length === depth + 1;
@@ -252,10 +319,6 @@ function nearCommands(
 	return found;
 }
 
-const isUnder = (leaf: Leaf, group: readonly string[]): boolean =>
-	leaf.path.length > group.length
-	&& group.every((name, at) => leaf.path[at] === name);
-
 const namedUnder = (
 	leaves: readonly Leaf[],
 	group: readonly string[],
@@ -265,18 +328,32 @@ const namedUnder = (
 		leaf => isUnder(leaf, group) && leaf.names.includes(word),
 	);
 
-const isVerb = (
-	leaves: readonly Leaf[],
-	group: readonly string[],
+/**
+ * An operand's word as a run reads it for one: behind a `--` where it
+ * would read as an option or as one of its group's `verbs`.
+ */
+const operandWords = (
 	word: string,
-): boolean =>
-	leaves.some(
-		leaf =>
-			isUnder(leaf, group)
-			&& (leaf.path.length === group.length + 1
-				? leaf.names.includes(word)
-				: leaf.path[group.length] === word),
-	);
+	verbs: readonly string[],
+	quoted = false,
+): string[] =>
+	quoted || word.startsWith('-') || verbs.includes(word)
+		? [OPTIONS_END, shellWord(word)]
+		: [shellWord(word)];
+
+/**
+ * An operand left out: its fill, else `<METAVAR>`, as for a fill no run
+ * can read.
+ */
+const filled = (
+	{ group, metavar }: Leaf['operands'][number],
+	known: Knowns,
+): string[] => {
+	const { fill, verbs = [] } = known.get(siteKey(group)) ?? {};
+	return fill === undefined || fill === '' || fill === OPTIONS_END
+		? [`<${metavar}>`]
+		: operandWords(fill, verbs);
+};
 
 /**
  * The word `run` typed on the wrong side of an operand group's verbs.
@@ -284,11 +361,12 @@ const isVerb = (
  * of its own and only where the innermost operand was left out:
  * elsewhere the word Optique refused cannot be told from here.
  */
-export function misplaced(run: RefusedRun): Misplaced | undefined {
-	const { argv, stands, landing } = run;
+function misplaced(run: RefusedRun): Misplaced | undefined {
+	const { argv, stands, landing, leaf } = run;
 	const site = landing.operands.at(-1);
 	if (site === undefined) return undefined;
-	if (run.onLeaf) {
+	const { word: typed } = site;
+	if (leaf !== undefined) {
 		const at = refusedAt(run);
 		const word = at === undefined ? undefined : argv[at];
 		return at === undefined
@@ -296,87 +374,118 @@ export function misplaced(run: RefusedRun): Misplaced | undefined {
 			|| at !== stands[landing.read]
 			|| isFlag(word)
 			|| word === OPTIONS_END
-			|| site.word !== undefined
-			|| run.wordy === true
+			|| typed !== undefined
+			|| leaf.wordy
 			? undefined
 			: { kind: 'operand', word, at, site };
 	}
 	const at = stands[site.at];
 	return at === undefined
-		|| site.word === undefined
+		|| typed === undefined
 		|| site.quoted
 		|| site.group.length !== landing.path.length
-		|| namedUnder(run.leaves, site.group, site.word).length === 0
+		|| namedUnder(run.leaves, site.group, typed).length === 0
 		? undefined
-		: { kind: 'verb', word: site.word, at, site };
+		: { kind: 'verb', at, site: { ...site, word: typed } };
 }
 
-/** A word that names a verb of its group moves behind a `--`. */
 function moved(
 	run: RefusedRun,
-	{ word, at, site }: Misplaced,
+	{ word, at, site }: Misplaced & { kind: 'operand' },
 ): Spelling {
-	const { program, argv, stands, landing, leaves } = run;
-	const typed = shown(run, argv);
+	const { program, argv, stands, landing, verbs } = run;
+	const typed = shown(run, argv, quotesOf(run));
 	const left = landing.operands.filter(
 		({ word: given }) => given === undefined,
 	);
-	const above = left.filter(other => other !== site);
 
-	const after = (index: number, fills: Fills): string[] => {
+	const after = (index: number, known: Knowns): string[] => {
 		const here = left.find(other => stands[other.at - 1] === index);
 		if (here === undefined) return [];
-		if (here === site)
-			return [
-				...(isVerb(leaves, site.group, word) ? [OPTIONS_END] : []),
-				shellWord(word),
-			];
-		const fill = fills.get(here.group.join(' '));
-		return [fill === undefined ? `<${here.metavar}>` : shellWord(fill)];
+		return here === site
+			? operandWords(word, verbs)
+			: filled(here, known);
 	};
 
 	return {
-		sites: above.map(({ group }) => group),
-		spell: fills =>
+		sites: left
+			.filter(other => other !== site)
+			.map(({ group }) => group),
+		spell: known =>
 			[
 				program,
 				...typed.flatMap((token, index) => [
 					...(index === at ? [] : [token]),
-					...after(index, fills),
+					...after(index, known),
 				]),
 			].join(' '),
 	};
 }
 
+/**
+ * Each leaf of `found` in place of the word at `at`. A word the run
+ * typed for an operand on the way stays; `verb`, typed in an operand's
+ * place, is none.
+ */
 function inFull(
 	run: RefusedRun,
 	found: readonly Pick<Leaf, 'path' | 'operands'>[],
 	at: number,
+	verb?: LandedOperand,
 ): Spelling[] {
 	const words = new Set(run.stands);
 	const options = run.argv.slice(0, at).filter((_, i) => !words.has(i));
 	const opening = [run.program, ...shown(run, options)].join(' ');
 	const rest = shown(run, run.argv.slice(at + 1));
-	return found.map(leaf => ({
-		sites: leaf.operands.map(({ group }) => group),
-		spell: fills => [spelled(opening, leaf, fills), ...rest].join(' '),
+
+	const typed = (group: readonly string[]): string[] | undefined => {
+		const key = siteKey(group);
+		const given = run.landing.operands.find(
+			other => siteKey(other.group) === key,
+		);
+		return given?.word === undefined
+			|| (verb !== undefined && siteKey(verb.group) === key)
+			? undefined
+			: operandWords(given.word, [], given.quoted);
+	};
+
+	return found.map(({ path, operands }) => ({
+		sites: operands
+			.filter(({ group }) => typed(group) === undefined)
+			.map(({ group }) => group),
+		spell: known =>
+			[
+				opening,
+				...path.flatMap((name, depth) => {
+					const site = operands.find(
+						({ group }) => group.length === depth + 1,
+					);
+					return site === undefined
+						? [name]
+						: [name, ...(typed(site.group) ?? filled(site, known))];
+				}),
+				...rest,
+			].join(' '),
 	}));
 }
 
-function spellingsOf(run: RefusedRun): Spelling[] {
-	const wrong = misplaced(run);
+function spellingsOf(
+	run: RefusedRun,
+	wrong: Misplaced | undefined,
+): Spelling[] {
 	if (wrong?.kind === 'verb')
 		return inFull(
 			run,
-			namedUnder(run.leaves, wrong.site.group, wrong.word),
+			namedUnder(run.leaves, wrong.site.group, wrong.site.word),
 			wrong.at,
+			wrong.site,
 		);
 	if (wrong !== undefined) return [moved(run, wrong)];
 	const at = refusedAt(run);
 	const word = at === undefined ? undefined : run.argv[at];
 	if (at === undefined || word === undefined) return [];
 	if (isFlag(word)) return flagSpellings(run, at);
-	if (run.onLeaf || word === OPTIONS_END) return [];
+	if (run.leaf !== undefined || word === OPTIONS_END) return [];
 	const named = run.leaves.filter(({ names }) => names.includes(word));
 	return inFull(
 		run,
@@ -386,22 +495,27 @@ function spellingsOf(run: RefusedRun): Spelling[] {
 }
 
 /**
- * Command lines to try for the word a parse refused: an option from
- * `flags`, a word from every leaf of that name, else those near it.
+ * What `run` was refused for, read once: the word on the wrong side of
+ * an operand group's verbs, if one, and the command lines to try. A
+ * spelling is written over what is `Known` of its `sites`, so no caller
+ * can spell one without them.
  */
-export function spellingsFor(run: RefusedRun): string[] {
-	return spellingsOf(run).map(({ spell }) =>
-		spell(run.fills ?? NO_FILLS),
-	);
+export function refusalOf(run: RefusedRun): {
+	readonly wrong: Misplaced | undefined;
+	readonly spellings: readonly Spelling[];
+} {
+	const wrong = misplaced(run);
+	return { wrong, spellings: spellingsOf(run, wrong) };
 }
 
 /**
- * The path to each operand group a spelling of `run` passes, outermost
- * first.
+ * Command lines to try for what a run was refused for: an option from
+ * `flags`, a word from every leaf of that name, else those near it, a
+ * verb typed in an operand's place, or an operand typed after its verb.
  */
-export function sitesFor(run: RefusedRun): (readonly string[])[] {
-	const found = new Map<string, readonly string[]>();
-	for (const { sites } of spellingsOf(run))
-		for (const group of sites) found.set(group.join(' '), group);
-	return [...found.values()].toSorted((a, b) => a.length - b.length);
+export function spellingsFor(
+	run: RefusedRun,
+	known: Knowns = NOTHING_KNOWN,
+): string[] {
+	return refusalOf(run).spellings.map(({ spell }) => spell(known));
 }

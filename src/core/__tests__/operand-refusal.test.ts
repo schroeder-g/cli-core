@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { escapeRegExp } from 'es-toolkit';
 
 import { object, option, optional, string } from '../../args/index.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
@@ -18,26 +19,23 @@ type Fill<C extends Context = Context> = (
 	ctx: C,
 ) => Awaitable<string | undefined>;
 
-/** What a tree of `pr` is built over. */
 interface Shape {
-	/** `SPEC`'s fill. */
 	readonly fill?: Fill;
 	/** `TASK`'s fill, which makes `task` an operand group. */
 	readonly task?: Fill<SpecContext>;
 	/** Whether `task` is an operand group with no fill. */
 	readonly nested?: boolean;
-	/** Whether `spec` opens a screen. */
 	readonly screen?: boolean;
+	/** Whether `spec` runs `show` named alone. */
+	readonly alone?: boolean;
 }
 
 const root = commands(config).over();
 
 const specs = commands(config).over<SpecContext>();
 
-/** Each call of an operand's `resolve`, for a test to count. */
 const resolved: string[] = [];
 
-/** Each load of a route, by its name, for a test to count. */
 const loaded: string[] = [];
 
 const nothing = () => ({ steps: [] });
@@ -54,6 +52,9 @@ const TASK_VERBS = [
 	specs.leaf({
 		name: 'claim',
 		description: 'Claim it.',
+		args: object({
+			token: optional(option('--token', string({ metavar: 'TOKEN' }))),
+		}),
 		plan: nothing,
 	}),
 ];
@@ -71,11 +72,13 @@ const taskOf = ({ task, nested }: Shape) =>
 		? specs.group({
 				name: 'task',
 				description: 'Work on its tasks.',
+				aliases: ['t'],
 				commands: TASK_VERBS,
 			})
 		: specs.operandGroup({
 				name: 'task',
 				description: 'Work on one task.',
+				aliases: ['t'],
 				operand: {
 					metavar: 'TASK',
 					value: string({ metavar: 'TASK' }),
@@ -90,7 +93,6 @@ const SCREEN = (ctx: SpecContext): number => {
 	return 0;
 };
 
-/** `spec [SPEC]` over `show` and `task`, a group or an operand group. */
 const specOf = (shape: Shape) =>
 	root.operandGroup({
 		name: 'spec',
@@ -106,6 +108,7 @@ const specOf = (shape: Shape) =>
 		},
 		over: (ctx, spec) => ({ ...ctx, spec }),
 		screen: shape.screen === true ? SCREEN : undefined,
+		alone: shape.alone === true ? 'show' : undefined,
 		commands: [
 			specs.leaf({
 				name: 'show',
@@ -122,7 +125,6 @@ const specOf = (shape: Shape) =>
 		],
 	});
 
-/** `pr`: `spec [SPEC] (show | task (log | claim))` and `audit log`. */
 const pr = (
 	shape: Shape = {},
 	spec: Partial<ProgramSpec<Context, FixtureConfig>> = {},
@@ -134,7 +136,6 @@ const pr = (
 		...spec,
 	});
 
-/** `pr` with `spec` a route, loaded whole, and `audit` one never loaded. */
 const routedPr = (shape: Shape) => {
 	const routes: Route[] = [
 		{
@@ -195,7 +196,6 @@ const run = (
 		capturing,
 	);
 
-/** What a refusal prints under one usage line: its error, each spelling. */
 const refusedWith = (
 	usage: string,
 	error: string,
@@ -203,11 +203,11 @@ const refusedWith = (
 ) =>
 	expect.stringMatching(
 		new RegExp(
-			`^Usage: ${usage}[^\\n]*\\n${[
+			`^Usage: ${escapeRegExp(usage)}[^\\n]*\\n${[
 				`Error: ${error}`,
 				...spellings.map(spelt => `Try: ${spelt}`),
 			]
-				.map(line => line.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+				.map(escapeRegExp)
 				.join('\\n')}\\n$`,
 		),
 	);
@@ -233,20 +233,21 @@ describe('a verb from below an operand group', () => {
 		expect(await run(['spec', 'log'], screened, { tty: true })).toEqual(
 			refusal,
 		);
-		// An option typed before it stays after the program's name.
 		expect(await run(['--dry-run', 'spec', 'log'], screened)).toEqual({
 			...refusal,
 			stderr: refusedWith('pr spec ', UNPLACED('log'), [
 				'pr --dry-run spec <SPEC> task log',
 			]),
 		});
-		// The words after it are carried, a word no verb of the group too.
 		expect(await run(['spec', 'log', '--text', 'a b'])).toEqual({
 			...refusal,
 			stderr: refusedWith('pr spec ', UNPLACED('log'), [
 				"pr spec <SPEC> task log --text 'a b'",
 			]),
 		});
+		expect(await run(['spec', 'log'], pr({ alone: true }))).toEqual(
+			refusal,
+		);
 		expect(await run(['spec', 'claim', 'zzz'])).toEqual({
 			...refusal,
 			stderr: refusedWith('pr spec ', UNPLACED('claim'), [
@@ -260,7 +261,6 @@ describe('a verb from below an operand group', () => {
 		expect(
 			await run(['spec', '--', 'log'], screened, { tty: true }),
 		).toEqual({ code: 0, stdout: 'screen log\n', stderr: '' });
-		// Off a terminal the group has nothing to run: Optique's own error.
 		const piped = await run(['spec', '--', 'log'], screened);
 		expect(piped.code).toBe(2);
 		expect(piped.stderr).toStartWith('Usage: pr spec ');
@@ -274,7 +274,6 @@ describe('a verb from below an operand group', () => {
 		expect(await run(['spec', 'zzz'], screened, { tty: true })).toEqual(
 			{ code: 0, stdout: 'screen zzz\n', stderr: '' },
 		);
-		// `audit` is no leaf, and names nothing below `spec`.
 		expect(
 			await run(['spec', 'audit'], screened, { tty: true }),
 		).toEqual({ code: 0, stdout: 'screen audit\n', stderr: '' });
@@ -319,10 +318,6 @@ describe('a spelling through an operand group', () => {
 		expect(await refused(['claim', 'T02'], alpha)).toEqual([
 			'pr spec alpha task claim T02',
 		]);
-		expect(await refused(['spec', 'x', 'lgo'], alpha)).toEqual([]);
-		expect(await refused(['spec', 'x', 'task', 'lgo'], alpha)).toEqual([
-			'pr spec alpha task log',
-		]);
 		expect(
 			await refused(['spec', 'task', 'claim', 'T02'], {
 				fill: () => Promise.resolve('a b'),
@@ -334,9 +329,61 @@ describe('a spelling through an operand group', () => {
 				fill: () => 'alpha',
 				task: ctx => `T-${ctx.spec.word ?? 'none'}`,
 			}),
-		).toEqual(['pr spec alpha task T-none log']);
-		// A fill only spells: the operand's resolver never ran.
+		).toEqual(['pr spec alpha task T-alpha log']);
 		expect(resolved).toEqual([]);
+	});
+
+	test('keeps the word a run typed over an operand filled, which scopes the fill of an operand below it', async () => {
+		const alpha = { fill: () => 'alpha' };
+		expect(await refused(['spec', 'x', 'task', 'lgo'], alpha)).toEqual([
+			'pr spec x task log',
+		]);
+		expect(await refused(['spec', 'x', 'claim'], alpha)).toEqual([
+			'pr spec x task claim',
+		]);
+		expect(
+			await refused(['spec', '--', 'show', 'claim'], alpha),
+		).toEqual(['pr spec -- show task claim']);
+		const tasks = {
+			...alpha,
+			task: (ctx: SpecContext) => `T-${ctx.spec.word ?? 'none'}`,
+		};
+		expect(await refused(['spec', 'x', 'claim'], tasks)).toEqual([
+			'pr spec x task T-x claim',
+		]);
+		expect(
+			await refused(['spec', 'x', 'task', 'T01', 'lgo'], tasks),
+		).toEqual(['pr spec x task T01 log']);
+	});
+
+	test('quotes an operand filled by a word a run would read as a verb or an option, and spells one no run can read as its metavar', async () => {
+		for (const [fill, spelt] of [
+			['show', '-- show'],
+			['t', '-- t'],
+			['--help', '-- --help'],
+			['-x', '-- -x'],
+			['', '<SPEC>'],
+			['--', '<SPEC>'],
+		] as const)
+			expect(
+				await refused(['spec', 'log'], { fill: () => fill }),
+			).toEqual([`pr spec ${spelt} task log`]);
+		expect(
+			await refused(['spec', 'task', 'claim', 'T02'], {
+				fill: () => 'show',
+				nested: true,
+			}),
+		).toEqual(['pr spec -- show task T02 claim']);
+	});
+
+	test('hands an operand filled a context that asks nothing', async () => {
+		expect(
+			await refused(
+				['spec', 'log'],
+				{ fill: ctx => ctx.prompt('Which spec? ') },
+				{ tty: true },
+			),
+		).toEqual(['pr spec <SPEC> task log']);
 	});
 
 	test('spells an operand filled by nothing, by a refusal or over a context that refuses as its metavar, and throws any other error on', async () => {
@@ -382,6 +429,18 @@ describe('a spelling through an operand group', () => {
 		expect(broken.code).toBe(1);
 		expect(broken.stderr).toContain('the branch reader broke');
 		expect(broken.stderr).not.toContain('Try: ');
+		expect(
+			(
+				await run(
+					['claim'],
+					pr({
+						fill: () => {
+							throw new Error('the branch reader broke');
+						},
+					}),
+				)
+			).code,
+		).toBe(1);
 	});
 
 	test("carries an operand filled from a route's group, loaded whole for it, and loads nothing else", async () => {
@@ -394,7 +453,13 @@ describe('a spelling through an operand group', () => {
 			]),
 		);
 		expect(loaded).toEqual(['spec']);
-		// No spelling passes an operand group, so none is loaded for one.
+		loaded.length = 0;
+		expect((await run(['spec', 'log'], defined)).stderr).toEqual(
+			refusedWith('pr spec ', UNPLACED('log'), [
+				'pr spec alpha task log',
+			]),
+		);
+		expect(loaded).toEqual(['spec']);
 		loaded.length = 0;
 		expect((await run(['audit', 'lgo'], defined)).stderr).toEqual(
 			refusedWith('pr audit ', UNEXPECTED('lgo'), ['pr audit log']),
@@ -409,7 +474,7 @@ describe('an operand group left without its operand', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith(
-				'pr spec \\[SPEC\\] show ',
+				'pr spec [SPEC] show ',
 				'SPEC goes before the command.',
 				['pr spec x show'],
 			),
@@ -420,7 +485,7 @@ describe('an operand group left without its operand', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith(
-				'pr spec \\[SPEC\\] task log ',
+				'pr spec [SPEC] task log ',
 				'SPEC goes before the command.',
 				["pr spec x task log --text 'a b'"],
 			),
@@ -435,7 +500,7 @@ describe('an operand group left without its operand', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith(
-				'pr spec \\[SPEC\\] task \\[TASK\\] claim ',
+				'pr spec [SPEC] task [TASK] claim ',
 				'TASK goes before the command.',
 				['pr spec x task T02 claim'],
 			),
@@ -445,7 +510,7 @@ describe('an operand group left without its operand', () => {
 				code: 2,
 				stdout: '',
 				stderr: refusedWith(
-					'pr spec \\[SPEC\\] task \\[TASK\\] claim ',
+					'pr spec [SPEC] task [TASK] claim ',
 					'TASK goes before the command.',
 					['pr spec <SPEC> task T02 claim'],
 				),
@@ -453,15 +518,44 @@ describe('an operand group left without its operand', () => {
 		);
 	});
 
+	test('quotes an operand after its verb that names a verb of its group by an alias, and shows no secret value past a -- that quotes an operand', async () => {
+		expect((await run(['spec', 'show', 't'])).stderr).toEqual(
+			refusedWith(
+				'pr spec [SPEC] show ',
+				'SPEC goes before the command.',
+				['pr spec -- t show'],
+			),
+		);
+		expect(
+			(
+				await run(
+					[
+						'spec',
+						'--',
+						'x',
+						'task',
+						'claim',
+						'--token',
+						'hunter2',
+						'T02',
+					],
+					pr({ nested: true }),
+				)
+			).stderr,
+		).toEqual(
+			refusedWith(
+				'pr spec [SPEC] task [TASK] claim ',
+				'TASK goes before the command.',
+				['pr spec -- x task T02 claim --token <TOKEN>'],
+			),
+		);
+	});
+
 	test("keeps Optique's error, not an operand after its verb, for a stray word where the operand was typed", async () => {
 		expect(await run(['spec', 'x', 'show', 'y'])).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith(
-				'pr spec \\[SPEC\\] show ',
-				UNEXPECTED('y'),
-				[],
-			),
+			stderr: refusedWith('pr spec [SPEC] show ', UNEXPECTED('y'), []),
 		});
 		expect(
 			await run(
@@ -472,7 +566,7 @@ describe('an operand group left without its operand', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith(
-				'pr spec \\[SPEC\\] task \\[TASK\\] claim ',
+				'pr spec [SPEC] task [TASK] claim ',
 				UNEXPECTED('T02'),
 				[],
 			),

@@ -288,9 +288,7 @@ describe('a refused word', () => {
 		expect(await run(['spec', 'x', 'land'], plain)).toEqual({
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec ', 'land', [
-				'pr spec <SPEC> task land',
-			]),
+			stderr: refusedWith('pr spec ', 'land', ['pr spec x task land']),
 		});
 		expect(
 			await run(['spec', 'x', 'log', '--text', 'it is done'], plain),
@@ -298,7 +296,7 @@ describe('a refused word', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith('pr spec ', 'log', [
-				"pr spec <SPEC> task log --text 'it is done'",
+				"pr spec x task log --text 'it is done'",
 				"pr audit log --text 'it is done'",
 			]),
 		});
@@ -341,7 +339,7 @@ describe('a refused word', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith('pr spec [SPEC] task ', 'lnad', [
-				'pr spec <SPEC> task land',
+				'pr spec x task land',
 			]),
 		});
 		expect(await run(['evn', 'get', 'HOME'], plain)).toEqual({
@@ -473,13 +471,13 @@ describe('a refusal under --json', () => {
 		const word = await run(['--json', 'spec', 'x', 'log'], withJson);
 		expect(word.stderr).toEqual(
 			refusedWith('pr spec ', 'log', [
-				'pr --json spec <SPEC> task log',
+				'pr --json spec x task log',
 				'pr --json audit log',
 			]),
 		);
 		expect(JSON.parse(word.stdout)).toEqual({
 			error: UNEXPECTED('log'),
-			try: ['pr --json spec <SPEC> task log', 'pr --json audit log'],
+			try: ['pr --json spec x task log', 'pr --json audit log'],
 		});
 		expect(await answered(['audit', 'lgo', '--json'])).toEqual({
 			error: UNEXPECTED('lgo'),
@@ -620,7 +618,7 @@ describe('a refusal under --json', () => {
 			schema: 'pr.error.v2',
 			message: UNEXPECTED('land'),
 			detail: [],
-			try: ['pr --json spec <SPEC> task land'],
+			try: ['pr --json spec x task land'],
 			code: 2,
 			usage: true,
 		});
