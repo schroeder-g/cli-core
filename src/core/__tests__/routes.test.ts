@@ -176,6 +176,54 @@ describe('a program over routes', () => {
 			expect((await asEager(argv, [])).code).toBe(0);
 	});
 
+	test('prints the same page for help on a leaf past operand groups as for its help flag, each operand after its group', async () => {
+		const pages = new Map<string, string>();
+		const claim =
+			'Usage: ft spec [SPEC] task [TASK] claim [--owner OWNER] ';
+		for (const [path, usage, loaded] of [
+			[['spec', 'show'], 'Usage: ft spec [SPEC] show ', 'spec show'],
+			[
+				['spec', 'alpha', 'show'],
+				'Usage: ft spec [SPEC] show ',
+				'spec show',
+			],
+			[['spec', 'task', 'claim'], claim, 'spec task claim'],
+			[
+				['spec', 'alpha', 'task', 'T02', 'claim'],
+				claim,
+				'spec task claim',
+			],
+		] as const) {
+			const asked = await asEager(['help', ...path], [loaded]);
+			const flagged = await asEager([...path, '--help'], [loaded]);
+			expect({ path, help: asked.stdout }).toEqual({
+				path,
+				help: flagged.stdout,
+			});
+			expect(asked.stdout).toStartWith(usage);
+			pages.set(path.join(' '), asked.stdout);
+		}
+		const fx = runOperands(operandProgram());
+		for (const path of [
+			['spec', 'status'],
+			['spec', 'beta', 'status'],
+			['spec', 'task', 'claim'],
+			['spec', 'alpha', 'task', 'alpha-T01', 'claim'],
+			['spec', '--', 'alpha', 'task', '--', 'alpha-T01', 'claim'],
+		]) {
+			const asked = await fx(['help', ...path]);
+			const flagged = await fx([...path, '--help']);
+			expect({ path, help: asked.stdout }).toEqual({
+				path,
+				help: flagged.stdout,
+			});
+			expect(asked.stdout).toMatch(/^Usage: fx spec \[SPEC\] /);
+		}
+		expect(pages.get('spec task claim')).toBe(
+			pages.get('spec alpha task T02 claim'),
+		);
+	});
+
 	test('loads every command under the group the builder opens at (R6)', async () => {
 		LOADED.length = 0;
 		await routed.tree(['i', 'deploy']);
