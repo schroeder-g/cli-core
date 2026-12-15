@@ -312,3 +312,89 @@ describe('--help --json', () => {
 		}
 	});
 });
+
+describe('the line that points to the search', () => {
+	const FIND = 'Find a command: pr help <word>';
+	const EVERY =
+		'Every command: pr help --all, or as JSON: pr help --json';
+
+	test('points to the search at the end of the root page and of a group page, ahead of the exit table', async () => {
+		for (const argv of [['help'], ['--help'], []]) {
+			const ran = await run(argv);
+			expect(ran.stdout + ran.stderr).toMatch(
+				new RegExp(
+					String.raw`\n\n${EVERY}\n\n${FIND}\n\nExit codes: [^\n]+\.\n$`,
+				),
+			);
+		}
+		for (const argv of [
+			['help', 'spec'],
+			['spec', 'task', '--help'],
+			['stack', '--help'],
+			['stack'],
+		]) {
+			const ran = await run(argv);
+			const page = ran.stdout + ran.stderr;
+			expect(page).toMatch(
+				new RegExp(String.raw`\n\n${FIND}\n\nExit codes: [^\n]+\.\n$`),
+			);
+			expect(page).not.toContain('Every command:');
+		}
+	});
+
+	test('points to the search on no page of a leaf', async () => {
+		for (const argv of [
+			['help', 'init'],
+			['spec', 'show', '--help'],
+			['help', 'i'],
+		])
+			expect((await run(argv)).stdout).not.toContain('Find a command');
+	});
+
+	test('points to the search after the error of a refused word that is near no command', async () => {
+		expect((await run(['zebra'])).stderr).toMatch(
+			new RegExp(
+				String.raw`^Usage: pr [^\n]*\nError: [^\n]*zebra[^\n]*\n${FIND}\n$`,
+			),
+		);
+		expect((await run(['stack', 'zebra'])).stderr).toEndWith(
+			`"zebra".\n${FIND}\n`,
+		);
+	});
+
+	test('points to the search after no refusal that spells a command, names a flag of a leaf or is a leaf of its own', async () => {
+		for (const argv of [
+			['inti'],
+			['sync'],
+			['init', '--bogus'],
+			['init', 'zebra'],
+			['stack', '--bogus'],
+			['help', 'spec', 'zebra', 'nope'],
+		]) {
+			const { code, stderr } = await run(argv);
+			expect({ argv, code }).toEqual({ argv, code: 2 });
+			expect(stderr).not.toContain('Find a command');
+		}
+	});
+
+	test('points to the search nowhere under search: false, and help <word> still finds', async () => {
+		const quiet = defined({ search: false });
+		for (const argv of [
+			['help'],
+			['help', 'spec'],
+			['stack'],
+			['zebra'],
+			['stack', 'zebra'],
+		]) {
+			const { stdout, stderr } = await run(argv, quiet);
+			expect(stdout + stderr).not.toContain('Find a command');
+			expect(stdout + stderr).not.toContain('Every command');
+		}
+		expect((await run(['help', 'claim'], quiet)).stdout).toBe(
+			lines(`${CLAIM}  Claim it. (not built)`),
+		);
+		expect((await run(['help', '--all'], quiet)).stdout).toBe(
+			lines(...EVERY_LEAF),
+		);
+	});
+});

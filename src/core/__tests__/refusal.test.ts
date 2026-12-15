@@ -20,6 +20,8 @@ import type { FixtureConfig } from './fixture.ts';
 
 const SPELLINGS = ['pr env get KEY', 'pr logs'];
 
+const FIND = 'Find a command: pr help <word>';
+
 const { leaf, group, operandGroup, program } = commands(config).over();
 
 const refusing = (refusal: Refusal) => () => {
@@ -271,12 +273,14 @@ const refusedWith = (
 	usage: string,
 	word: string,
 	spellings: readonly string[] = [],
+	after: readonly string[] = [],
 ) =>
 	expect.stringMatching(
 		new RegExp(
 			`^${escapeRegExp(`Usage: ${usage}`)}[^\\n]*\\n${[
 				`Error: ${UNEXPECTED(word)}`,
 				...spellings.map(spelt => `Try: ${spelt}`),
+				...after,
 			]
 				.map(escapeRegExp)
 				.join('\\n')}\\n$`,
@@ -356,7 +360,12 @@ describe('a refused word', () => {
 				argv,
 				code: 2,
 				stdout: '',
-				stderr: refusedWith(`pr ${argv[0]} `, argv[1] ?? ''),
+				stderr: refusedWith(
+					`pr ${argv[0]} `,
+					argv[1] ?? '',
+					[],
+					[FIND],
+				),
 			});
 	});
 });
@@ -400,11 +409,12 @@ describe('a refused flag', () => {
 				),
 			});
 		// `--text` is log's and `--secret` dump's: neither is get's.
-		for (const [argv, usage, word] of [
+		for (const [argv, usage, word, after = []] of [
 			[['env', 'get', 'k', '--txt'], 'pr env get ', '--txt'],
 			[['env', 'get', 'k', '--secre'], 'pr env get ', '--secre'],
 			[['env', 'get', '--json'], 'pr env get ', '--json'],
-			[['--json', 'bogus'], 'pr ', '--json'],
+			// `bogus` names no command either, so the search is pointed to.
+			[['--json', 'bogus'], 'pr ', '--json', [FIND]],
 			[['--secre'], 'pr ', '--secre'],
 			[['logs', '-x'], 'pr logs ', '-x'],
 		] as const)
@@ -412,7 +422,7 @@ describe('a refused flag', () => {
 				argv,
 				code: 2,
 				stdout: '',
-				stderr: refusedWith(usage, word),
+				stderr: refusedWith(usage, word, [], after),
 			});
 	});
 });

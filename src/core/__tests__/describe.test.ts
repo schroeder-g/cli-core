@@ -534,6 +534,10 @@ describe('the variables', () => {
 				`  PR_ROOT                     ${ROOT_DESCRIPTION}`,
 				'  PR_REMOTE',
 				'',
+				'Every command: pr help --all, or as JSON: pr help --json',
+				'',
+				'Find a command: pr help <word>',
+				'',
 				'Exit codes: 0 landed; 3 held.',
 			].join('\n'),
 		);

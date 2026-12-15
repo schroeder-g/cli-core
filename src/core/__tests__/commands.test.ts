@@ -482,8 +482,8 @@ describe('the globals a program declares', () => {
 			stdout: 'json=false yes=false\n',
 		});
 		expect((await runOf(plain)(['asked', '--json'])).code).toBe(2);
-		expect((await runOf(plain)(['--help'])).stdout).not.toContain(
-			'--json',
+		expect((await runOf(plain)(['--help'])).stdout).not.toMatch(
+			/^\s+--json\s/m,
 		);
 	});
 });
@@ -523,7 +523,7 @@ describe("a command's own footer", () => {
 			/\n\nThe leaf closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
 		);
 		expect(await help(['help', 'say'])).toMatch(
-			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n\nExit codes: [^\n]+\.\n$/,
+			/\n\nThe group closes its own page\.\n\nThe program closes every page\.\n\nFind a command: ft help <word>\n\nExit codes: [^\n]+\.\n$/,
 		);
 	});
 
@@ -564,14 +564,14 @@ describe("a command's own footer", () => {
 				context: base => ({ ...base, greeting: 'hello' }),
 			}),
 		});
-		for (const argv of [
-			['say', 'hush', '--help'],
-			['help', 'say'],
-		])
+		for (const [argv, after] of [
+			[['say', 'hush', '--help'], ''],
+			[['help', 'say'], 'Find a command: ln help <word>\n\n'],
+		] as const)
 			expect(
 				(await runCaptured(lined.run, argv, { load: hermetic(config) }))
 					.stdout,
-			).toContain(`\n\n${LINES.join('\n')}\n\nExit codes: `);
+			).toContain(`\n\n${LINES.join('\n')}\n\n${after}Exit codes: `);
 	});
 });
 

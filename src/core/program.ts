@@ -286,6 +286,11 @@ export interface ProgramSpec<C extends Context, T> {
 	 * operand of one operand group.
 	 */
 	readonly fallback?: Fallback<C>;
+	/**
+	 * `false` prints `Find a command: <name> help <word>` on no help page
+	 * and after no refusal; `help <word>` still searches.
+	 */
+	readonly search?: false;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -582,15 +587,36 @@ const exitsOf = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
 
+/** The line that points to the search, unless `spec` turns it off. */
+const searchLine = <C extends Context, T>({
+	name,
+	search,
+}: ProgramSpec<C, T>): string | undefined =>
+	search === false ? undefined : `Find a command: ${name} help <word>`;
+
 /**
- * What closes every help page of `spec`: its footer, then its exit
- * codes.
+ * What closes a help page of `spec`: its footer, then its exit codes,
+ * a page that `lists` commands pointing to the search between them.
  */
-const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
+const closingOf = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	lists?: 'root' | 'group',
+) => {
+	const { name } = spec;
 	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
 		.join('; ');
-	return paragraphs(prose(spec.footer), doc(`Exit codes: ${exits}.`));
+	const find = lists === undefined ? undefined : searchLine(spec);
+	return paragraphs(
+		prose(spec.footer),
+		prose(
+			find === undefined || lists !== 'root'
+				? undefined
+				: `Every command: ${name} help ${ALL_OPTION}, or as JSON: ${name} help ${JSON_OPTION}`,
+		),
+		prose(find),
+		doc(`Exit codes: ${exits}.`),
+	);
 };
 
 /** A refusal's reason after `label`, then its detail indented. */
@@ -968,12 +994,20 @@ function usageRefusals<C extends Context, T>(
 				detail: [],
 				try: await written(tree, landed, read),
 			};
-			return read.wrong?.kind === 'operand'
+			await (read.wrong?.kind === 'operand'
 				? misused(tree, opened, {
 						...refusal,
 						message: goesBefore(read.wrong.site.metavar),
 					})
-				: misused(tree, opened, refusal, shown);
+				: misused(tree, opened, refusal, shown));
+			const find = searchLine(compiled.spec);
+			if (
+				find !== undefined
+				&& refusal.try.length === 0
+				&& run.leaf === undefined
+				&& run.stands[landed.read] !== undefined
+			)
+				write.err(find);
 		},
 		displaced: async (tree, opened, landed) => {
 			if (
@@ -1047,18 +1081,23 @@ const variablesSection = (
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
-	closing: Message,
+	closing: (listsCommands: boolean) => Message,
 	variables: readonly VariableDescription[],
 ): Program<C> {
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const found = program.getDocFragments(...args);
+			const lists = found.fragments.some(
+				fragment =>
+					fragment.type === 'section'
+					&& fragment.title === COMMANDS_SECTION,
+			);
 			return Object.assign(copyOf(found), {
 				fragments:
 					variables.length === 0
 						? found.fragments
 						: [...found.fragments, variablesSection(variables)],
-				footer: paragraphs(found.footer, closing),
+				footer: paragraphs(found.footer, closing(lists)),
 			});
 		},
 	});
@@ -1078,7 +1117,8 @@ const closedFor = <C extends Context, T>(
 		lead === undefined || (lead === HELP && rest.length === 0);
 	return closedBy(
 		program,
-		closingOf(spec),
+		lists =>
+			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : undefined),
 		atRoot ? (config.variables ?? []) : [],
 	);
 };
@@ -1174,7 +1214,8 @@ const sharedOptions = <C extends Context, T>(
 	programName: spec.name,
 	brief: prose(spec.brief),
 	description: prose(spec.description),
-	footer: closingOf(spec),
+	// The root's page alone closes on this one: closedBy closes the rest.
+	footer: closingOf(spec, 'root'),
 	help: {
 		command: { group: COMMANDS_SECTION },
 		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
