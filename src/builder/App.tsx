@@ -37,11 +37,12 @@ function Frame({ children }: FrameProps) {
 
 function Heading() {
 	const {
+		state: { given },
 		meta: { name, start },
 	} = useBuilder();
 	return (
 		<Title
-			name={`${commandLine(name, start)}: pick a command and fill it in`}
+			name={`${commandLine(name, toArgv(start, given))}: pick a command and fill it in`}
 		/>
 	);
 }
@@ -91,9 +92,9 @@ function Levels() {
 /** The fields answered so far, one dim line each, secrets hidden. */
 function Answers() {
 	const {
-		state: { filled },
+		state: { given, filled },
 	} = useBuilder();
-	return filled.map(entry => (
+	return [...given, ...filled].map(entry => (
 		<Text
 			key={label(entry.field)}
 			dimColor
@@ -123,7 +124,7 @@ function Prompt() {
 /** The assembled line behind a yes/no that defaults to no. */
 function Confirmation() {
 	const {
-		state: { stage, path, filled },
+		state: { stage, path, given, filled },
 		actions: { run, cancel },
 		meta: { name },
 	} = useBuilder();
@@ -134,7 +135,10 @@ function Confirmation() {
 			marginTop={1}
 		>
 			<Text color='green'>
-				{commandLine(name, toArgv(path, filled.map(masked)))}
+				{commandLine(
+					name,
+					toArgv(path, [...given, ...filled].map(masked)),
+				)}
 			</Text>
 			<Box>
 				<Text>Run it? </Text>

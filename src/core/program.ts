@@ -19,14 +19,16 @@ import {
 	flag,
 	option,
 } from '@optique/core/primitives';
-import { choice, string } from '@optique/core/valueparser';
+import { string } from '@optique/core/valueparser';
+import type { ValueParser } from '@optique/core/valueparser';
 import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 
-import { copyOf } from '../args/copy.ts';
+import { copyOf, overriding } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
 import { form, place } from '../builder/fields.ts';
+import { operandsAsked } from '../builder/operands.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './completion.ts';
@@ -780,6 +782,7 @@ function runningOf<C extends Context>({
 		const landed = landing(commands, path);
 		return {
 			program,
+			commands,
 			names: landed.path,
 			found: landed.read === path.length ? landed.command : undefined,
 		};
@@ -805,10 +808,13 @@ function runningOf<C extends Context>({
 			return found !== undefined && isBuilt(found);
 		},
 		asks: async path => {
-			const { program, names, found } = await atPath(path);
+			const { program, commands, names, found } = await atPath(path);
 			if (found === undefined || membersOf(found) !== undefined)
 				return false;
-			return (await form(program, names)).some(field => field.required);
+			return (
+				operandsAsked(commands, path).length > 0
+				|| (await form(program, names)).some(field => field.required)
+			);
 		},
 		help: async (path = []) =>
 			helpPage(options, await page(path), path, writeErr),
@@ -1159,6 +1165,7 @@ async function runIn<C extends Context, T>(
 			loaded.program,
 			[...path],
 			{ stdin, stdout, stderr },
+			loaded.commands,
 		);
 		if (assembled === undefined) return 0;
 		return runWith(
@@ -1315,8 +1322,9 @@ async function runIn<C extends Context, T>(
 		json = value.json;
 		if (value.level !== level)
 			await configureLogging(value.level, writeErr);
+		// The words past the leaf, each `--` that quotes an operand kept.
 		if ('builder' in value)
-			return await reenter(loaded, read, value.builder);
+			return await reenter(loaded, read, read.landed(argv).slice(1));
 		return await performed(value, contextOf(value), writeOut).catch(
 			refusedUsage(closed, opened),
 		);
@@ -1326,6 +1334,21 @@ async function runIn<C extends Context, T>(
 	} finally {
 		prompts.close();
 	}
+}
+
+/**
+ * A word of the builder's path, completed from the groups' names: any
+ * word passes, as an operand may stand among them.
+ */
+function groupWord(
+	groupNames: readonly string[],
+): ValueParser<'sync', string> {
+	return overriding(string({ metavar: 'GROUP' }), {
+		*suggest(prefix: string) {
+			for (const text of groupNames)
+				if (text.startsWith(prefix)) yield { kind: 'literal', text };
+		},
+	});
 }
 
 /**
@@ -1358,9 +1381,7 @@ function defineProgram<C extends Context, T>(
 					command(
 						builderLeaf,
 						object({
-							builder: multiple(
-								argument(choice(groupNames, { metavar: 'GROUP' })),
-							),
+							builder: multiple(argument(groupWord(groupNames))),
 						}),
 						{
 							description: doc(

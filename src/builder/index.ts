@@ -1,9 +1,12 @@
+import type { CommandParser } from '../core/command.ts';
 import { Refusal } from '../core/errors.ts';
 import type { Streams } from '../core/streams.ts';
 import { presentView } from '../ui/screen.ts';
 import type { Exit } from '../ui/screen.ts';
 import { place } from './fields.ts';
 import type { AnyParser } from './fields.ts';
+import { openedAt, operandsAsked } from './operands.ts';
+import type { Opened } from './operands.ts';
 
 export * from './fields.ts';
 
@@ -15,8 +18,8 @@ export * from './fields.ts';
 async function assertGroup(
 	program: AnyParser,
 	path: readonly string[],
-): Promise<void> {
-	if (path.length === 0) return;
+): Promise<Opened> {
+	if (path.length === 0) return { path, given: [] };
 	const { path: resolved, levels } = await place(program, path);
 	if (resolved.length < path.length)
 		throw new Refusal(
@@ -26,20 +29,27 @@ async function assertGroup(
 		throw new Refusal(
 			`\`${path.join(' ')}\` is a command, not a group; run it with its options`,
 		);
+	return { path, given: [] };
 }
 
 /**
  * Opens the builder over `program` at the group `path`, on stderr, and
  * answers the argv it assembled, or `undefined` on cancel. Refuses a
- * path naming no group and a run `assertTerminal` refuses.
+ * path naming no group and a run `assertTerminal` refuses. Given the
+ * program's `commands`, the path may hold operands, and each operand on
+ * the way is a field in its slot, those typed filled in.
  */
 export async function openBuilder(
 	name: string,
 	program: AnyParser,
 	path: string[],
 	io: Streams,
+	commands?: readonly CommandParser<never>[],
 ): Promise<string[] | undefined> {
-	await assertGroup(program, path);
+	const opened =
+		commands === undefined
+			? await assertGroup(program, path)
+			: openedAt(commands, path);
 	return presentView({
 		io,
 		refusal:
@@ -48,7 +58,12 @@ export async function openBuilder(
 		props: (exit: Exit<string[] | undefined>) => ({
 			name,
 			program,
-			path,
+			path: opened.path,
+			given: opened.given,
+			asked: (at: readonly string[]) =>
+				commands === undefined
+					? []
+					: operandsAsked(commands, at, opened.given),
 			onDone: argv => exit.done(argv),
 			onError: error => exit.fail(error),
 		}),

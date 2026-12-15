@@ -298,6 +298,56 @@ describe('builds the argv', () => {
 		).toEqual(['fx']);
 	});
 
+	test("puts each operand after its group's name, behind a -- where it starts with - or names a verb there", () => {
+		const operand = (
+			metavar: string,
+			group: readonly string[],
+			verbs: readonly string[],
+		): Field => ({
+			kind: 'operand',
+			names: [],
+			metavar,
+			description: '',
+			required: true,
+			secret: false,
+			operand: { group, verbs },
+		});
+
+		const spec = operand('SPEC', ['spec'], ['show', 'task']);
+		const task = operand('TASK', ['spec', 'task'], ['claim', 'log']);
+		const owner: Field = {
+			kind: 'value',
+			names: ['--owner'],
+			metavar: 'OWNER',
+			description: '',
+			required: true,
+			secret: false,
+		};
+		const path = ['spec', 'task', 'claim'];
+		expect(
+			toArgv(path, [
+				{ field: spec, value: 'alpha' },
+				{ field: task, value: 'T02' },
+				{ field: owner, value: 'x' },
+			]),
+		).toEqual([
+			'spec',
+			'alpha',
+			'task',
+			'T02',
+			'claim',
+			'--owner',
+			'x',
+		]);
+		expect(
+			toArgv(path, [
+				{ field: task, value: 'claim' },
+				{ field: spec, value: '-x' },
+			]),
+		).toEqual(['spec', '--', '-x', 'task', '--', 'claim', 'claim']);
+		expect(toArgv(path, [{ field: spec, value: '' }])).toEqual(path);
+	});
+
 	test('an empty form is the path alone', () => {
 		expect(toArgv(['doctor'], [])).toEqual(['doctor']);
 		expect(commandLine('f7', ['doctor'])).toBe('f7 doctor');

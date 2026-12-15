@@ -129,7 +129,7 @@ const notBuilt = () => {
 };
 
 /** Every word that names `parser`: its name, then its aliases. */
-const namesOf = (parser: CommandParser<never>) => {
+export const namesOf = (parser: CommandParser<never>) => {
 	const [term] = parser.usage;
 	return term?.type === 'command'
 		? [term.name, ...(term.aliases ?? [])]

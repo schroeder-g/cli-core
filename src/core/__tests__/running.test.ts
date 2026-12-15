@@ -407,6 +407,7 @@ describe.each([false, true])(
 					for (const path of [
 						['spec', 'alpha', 'show'],
 						['spec', '--', 'show', 'log'],
+						['spec', 'log'],
 					])
 						seen.push(await running.asks(path));
 					return running.run(['spec', 'beta', 'show', '--title', 'b']);
@@ -428,6 +429,7 @@ describe.each([false, true])(
 				false,
 				true,
 				false,
+				true,
 			]);
 		});
 	},

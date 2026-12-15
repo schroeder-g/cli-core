@@ -35,17 +35,27 @@ type FieldKind =
 	| 'choice'
 	| 'multi'
 	| 'positional'
-	| 'passthrough';
+	| 'passthrough'
+	| 'operand';
+
+/** Where an operand field's word goes: after its group's name. */
+export interface OperandSlot {
+	/** The names of the commands to its group, the group's last. */
+	readonly group: readonly string[];
+	/** The words its group reads as a verb, which a `--` quotes. */
+	readonly verbs: readonly string[];
+}
 
 /**
  * One input of a leaf's form: an option (`names`), an argument
- * (`metavar` alone) or a pass-through term. A `multi` repeats: an
- * option per word, a positional per word after `--`, or a flag as many
- * times as its count when it has no metavar. A `secret` field's value
- * is never shown.
+ * (`metavar` alone), a pass-through term or an operand group's operand
+ * (`operand`). A `multi` repeats: an option per word, a positional per
+ * word after `--`, or a flag as many times as its count when it has no
+ * metavar. A `secret` field's value is never shown.
  */
 export interface Field {
 	readonly kind: FieldKind;
+	readonly operand?: OperandSlot;
 	readonly names: readonly string[];
 	readonly metavar?: string;
 	readonly description: string;
@@ -395,17 +405,44 @@ const repeated = (field: Field, value: string): string[] => {
 };
 
 /**
- * The argv of a filled form: the path, then each field in documented
- * order, then `--` and the words of every repeated positional and
- * pass-through, which the parser reads there and nowhere an option
- * token could be mistaken for one of its own. Nothing is validated
- * here; the parser judges the result.
+ * `path`, each operand filled put after its group's name, behind a `--`
+ * where it starts with `-` or names one of the group's verbs.
+ */
+function withOperands(
+	path: readonly string[],
+	filled: readonly Filled[],
+): string[] {
+	const argv = [...path];
+	const slotted = filled.flatMap(({ field: { operand }, value }) =>
+		operand === undefined || value === '' ? [] : [{ operand, value }],
+	);
+	// The deepest first, so each shallower slot stands where it did.
+	slotted.sort(
+		(a, b) => b.operand.group.length - a.operand.group.length,
+	);
+	for (const { operand, value } of slotted)
+		argv.splice(
+			operand.group.length,
+			0,
+			...(value.startsWith('-') || operand.verbs.includes(value)
+				? ['--', value]
+				: [value]),
+		);
+	return argv;
+}
+
+/**
+ * The argv of a filled form: the path, each operand after its group's
+ * name, then each field in documented order, then `--` and the words of
+ * every repeated positional and pass-through, which the parser reads
+ * there and nowhere an option token could be mistaken for one of its
+ * own. Nothing is validated here; the parser judges the result.
  */
 export function toArgv(
 	path: readonly string[],
 	filled: readonly Filled[],
 ): string[] {
-	const argv = [...path];
+	const argv = withOperands(path, filled);
 	const after: string[] = [];
 	for (const { field, value } of filled) {
 		if (value === '') continue;
@@ -430,6 +467,8 @@ export function toArgv(
 				break;
 			case 'passthrough':
 				after.push(...splitWords(value));
+				break;
+			case 'operand':
 				break;
 		}
 	}
