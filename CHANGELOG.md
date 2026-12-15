@@ -1,5 +1,21 @@
 # @four7/cli-core
 
+## 0.2.0-next.5
+
+### Minor Changes
+
+- [#23](https://github.com/schroeder-g/cli-core/pull/23) [`154ccc5`](https://github.com/schroeder-g/cli-core/commit/154ccc5c1baa39a58ab1370200c91cd1a9f809e8) Thanks [@schroeder-g](https://github.com/schroeder-g)! - Help text changes: a command that only refuses now ends its description with ` (not built)` wherever cli-core prints that description. A leaf planned by `notBuilt`, and a `group` or `operandGroup` none of whose commands `isBuilt`, carries the mark in its own description, so its group's page, the root's page, its own help page and a completion candidate's description all print it, and a group with one built command prints none. A suite that pins the listing line of an unbuilt command adds the mark to it, and a description that already said so in its own words drops them, or it says so twice.
+
+  `routes.gen.ts` changes text for a program with such a leaf: `Route` gains `unbuilt?: true`, which `cli-core routes` and `routesOf` write as `unbuilt: true,` after the route's aliases for each leaf `isBuilt` denies, the route's `description` staying as the command declared it, without the mark. A route's stand-in is marked from that record and `isBuilt` answers false for it, so help marks an unbuilt leaf, and a route group none of whose leaves is built, with nothing loaded. A generated file written before this release is stale where it has such a leaf: `cli-core routes --check` and `assertRoutes(entry)` fail on it until `cli-core routes` runs again.
+
+  A hand-written route of an unbuilt leaf takes `unbuilt: true`, and a group's route takes none, since its commands answer for it. `cli-core routes` and `routesOf` now refuse a hand-written route whose `unbuilt` disagrees with the command it loads, in either direction, and one that sets it on a group. Nothing else checks it: on a tree `routesOf` never reads, a route that leaves it out lists an unbuilt leaf unmarked, and `isBuilt` answers true for it, until the leaf loads, and one that sets it on a built leaf marks a command that runs.
+
+- [#28](https://github.com/schroeder-g/cli-core/pull/28) [`339ef7d`](https://github.com/schroeder-g/cli-core/commit/339ef7d8bfc2e0636cbbcedb83669055ee99656f) Thanks [@schroeder-g](https://github.com/schroeder-g)! - A screen without a key table fits its hint line to the terminal: `hintsFitting` from `/ui` keeps the hints a screen names as kept and adds the rest in the order given while they fit, ending `…` where some were left off. `hintsWithin` fits a key table's line through it.
+
+### Patch Changes
+
+- [#28](https://github.com/schroeder-g/cli-core/pull/28) [`7569c13`](https://github.com/schroeder-g/cli-core/commit/7569c137c68a3947c4b89c9257aff760d03eedaf) Thanks [@schroeder-g](https://github.com/schroeder-g)! - `ChecklistView` fits its hint line to the terminal: on a narrow one it keeps Enter's and q's hints and cuts the others from the end with `…`, where the line used to be cut at the edge and lose q first.
+
 ## 0.2.0-next.4
 
 ### Minor Changes
