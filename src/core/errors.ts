@@ -7,6 +7,13 @@ export interface RefusalOptions {
 	readonly detail?: readonly string[];
 	/** The code the run exits with, `REFUSED` by default. */
 	readonly code?: number;
+	/**
+	 * Spellings that run in place of what was refused, each a whole
+	 * command line from the program's name: stderr prints one `Try: `
+	 * line for each under the reason, and a `--json` run answers them as
+	 * `try`.
+	 */
+	readonly try?: readonly string[];
 }
 
 /**
@@ -17,14 +24,21 @@ export class Refusal extends Error {
 	override readonly name = 'Refusal';
 	readonly detail: readonly string[];
 	readonly exitCode: number;
+	/** The spellings to try instead; none unless it was given some. */
+	readonly try: readonly string[];
 
 	constructor(
 		message: string,
-		{ detail = [], code = REFUSED }: RefusalOptions = {},
+		{
+			detail = [],
+			code = REFUSED,
+			try: spellings = [],
+		}: RefusalOptions = {},
 	) {
 		super(message);
 		this.detail = detail;
 		this.exitCode = code;
+		this.try = spellings;
 	}
 }
 

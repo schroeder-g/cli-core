@@ -1,0 +1,14 @@
+---
+'@four7/cli-core': minor
+---
+
+A refused word or flag changes what a run prints on stderr and, under `--json`, on stdout, so a suite that pins a refusal's text re-reads it: Optique's blank line and ``Did you mean `…`?`` are gone, and in their place each spelling that runs follows the `Error:` line on a line of its own, `Try: <spelling>`, a whole command line from the program's name.
+
+- A word refused at a group or at the root that names a leaf anywhere in the tree is answered with every such leaf's full spelling, in the tree's order, through each group and each operand group's operand as `<METAVAR>`, the words typed after the refused word carried: `pr spec x log --text done` prints `Try: pr spec <SPEC> task log --text done`.
+- Else a word near a command of the group it was typed at is answered with that command's spelling: within two edits, two adjacent letters swapped counting as one, and at most half the longer word's length, so `pr task lgo` prints `Try: pr task log` and `pr task x` prints no `Try:` line.
+- A refused flag is answered only from the flags of the leaf the words landed on and the program's globals, or the globals alone at a group or the root, by the same measure over the names less their dashes, never as itself, in the run's own words: `pr task log --txt x` prints `Try: pr task log --text x`, and `pr --json bogus` in a program that declares no `--json` prints no `Try:` line.
+- A refusal with no spelling prints the usage and the `Error:` line alone, as before.
+
+Under `--json`, stdout carries `{"error": <reason>, "detail": [<lines>], "try": [<spelling>, …]}`: `error` holds the reason alone, where it held Optique's hint after a blank line, `detail` is left out when empty as before, and `try` is left out when there is no spelling. That document is now printed where the leaf the words landed on takes a `--json` of its own, too, in a program that declares no `--json` global: a parse it refuses, its `UsageError` and its `Refusal` each answer it, so a leaf that already printed its own JSON for a refusal prints one document, not two, by leaving this one to cli-core or shaping it through `refusalJson`. A refusal that lands on no leaf answers JSON only where the program declares `--json`, as before.
+
+`new Refusal(reason, { try: [spelling, …] })` gives a refusal its own spellings, held as `refusal.try`: they print as `Try:` lines under its reason, whichever writer wrote the reason, and as `try` in its JSON. `RefusalReport`, which a spec's `refusal` writer receives, gains `try`, the spellings, and `usage`, whether the refusal is a usage error, Optique's or a `UsageError`. A spec's `refusalJson(report)` answers what a refused `--json` run prints in place of the default shape, for every refusal alike; cli-core prints its answer as one JSON document.
