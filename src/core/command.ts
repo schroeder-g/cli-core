@@ -374,6 +374,13 @@ export interface OperandSpec<V, C extends Context = Context> {
 	 * after the group's name.
 	 */
 	readonly resolve?: Resolver<C>;
+	/**
+	 * The word a spelling a refusal says to try carries in the operand's
+	 * place, where it answers one; `<METAVAR>` stands there otherwise. It
+	 * only spells: no run reads it, and `resolve` is never called for a
+	 * spelling. A `Refusal` it throws answers none.
+	 */
+	readonly fill?: (ctx: C) => Awaitable<string | undefined>;
 }
 
 /** An operand as its group's verbs plan over it; neither when untyped. */

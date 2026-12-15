@@ -72,13 +72,29 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
-	test('takes no word after its verb, nor a second operand', async () => {
-		const stderr = await refuses(['spec', 'status', 'alpha'], 'alpha');
-		expect(stderr).toStartWith(
-			`Usage: fx spec [SPEC] status ${FLAGS}\n`,
-		);
+	test('takes no word after its verb, which names the operand left out and where it goes, nor a second operand', async () => {
+		expect(await run(['spec', 'status', 'alpha'])).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: `Usage: fx spec [SPEC] status ${FLAGS}\nError: SPEC goes before the command.\nTry: fx spec alpha status\n`,
+		});
 		await refuses(['spec', 'alpha', 'beta', 'show'], 'beta');
-		await refuses(['spec', 'alpha', 'task', 'claim', 'T02'], 'T02');
+		const { code, stderr } = await run([
+			'spec',
+			'alpha',
+			'task',
+			'claim',
+			'T02',
+		]);
+		expect(code).toBe(2);
+		expect(stderr).toEndWith(
+			'\nError: TASK goes before the command.\nTry: fx spec alpha task T02 claim\n',
+		);
+		// A word past a typed operand is no operand: Optique's error stands.
+		await refuses(
+			['spec', 'alpha', 'task', 'T01', 'claim', 'T02'],
+			'T02',
+		);
 	});
 
 	test('quotes the one word after a --, the options after it read as options', async () => {

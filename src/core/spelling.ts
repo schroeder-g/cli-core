@@ -1,10 +1,10 @@
 import type { Usage } from '@optique/core/usage';
 
-import type { Landing } from './builders.ts';
+import type { LandedOperand, Landing } from './builders.ts';
 import { landedAt } from './landed.ts';
 import { spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
-import { shellLine } from './plan.ts';
+import { shellLine, shellWord } from './plan.ts';
 
 /** The most edits between a word and a name near it. */
 const MAX_EDITS = 2;
@@ -25,6 +25,11 @@ const HINT = new RegExp(
 const OPTIONS_END = '--';
 
 const VALUE_SIGN = '=';
+
+/** Each operand a spelling carries a value for, as `spelled` reads them. */
+type Fills = ReadonlyMap<string, string>;
+
+const NO_FILLS: Fills = new Map();
 
 /**
  * The edits between `a` and `b` under optimal string alignment: an
@@ -109,7 +114,28 @@ export const optionNames = (usage: Usage): string[] =>
 		}
 	});
 
-/** A run Optique's parse refused, as the spellings to try are read. */
+/** Whether `usage` reads a word of its own: an argument, or the rest. */
+export const takesWords = (usage: Usage): boolean =>
+	usage.some(term => {
+		switch (term.type) {
+			case 'argument':
+			case 'passthrough':
+				return true;
+			case 'exclusive':
+				return term.terms.some(takesWords);
+			case 'optional':
+			case 'multiple':
+			case 'sequence':
+				return takesWords(term.terms);
+			default:
+				return false;
+		}
+	});
+
+/**
+ * A run refused, by Optique's parse or at an operand group, as the
+ * spellings to try are read.
+ */
 export interface RefusedRun {
 	/** The program's name, which opens every spelling. */
 	readonly program: string;
@@ -120,9 +146,11 @@ export interface RefusedRun {
 	/** The option names whose next word is their value. */
 	readonly valued: ReadonlySet<string>;
 	/** Where the words `landedAt` keeps of `argv` landed. */
-	readonly landing: Pick<Landing<never>, 'path' | 'read'>;
+	readonly landing: Pick<Landing<never>, 'path' | 'read' | 'operands'>;
 	/** Whether they landed on a leaf, not at a group or the root. */
 	readonly onLeaf: boolean;
+	/** Whether that leaf reads a word of its own, past its name. */
+	readonly wordy?: boolean;
 	/**
 	 * The option names the run takes where it landed, in help's order:
 	 * the leaf's own, then the program's globals.
@@ -131,8 +159,45 @@ export interface RefusedRun {
 	/** Whether the run takes `token`, an option as typed, there. */
 	readonly takes: (token: string) => boolean;
 	/** Each operand to spell by a value, as `spelled` reads them. */
-	readonly fills?: ReadonlyMap<string, string>;
+	readonly fills?: Fills;
 }
+
+/** A word a run typed on the wrong side of an operand group's verbs. */
+export interface Misplaced {
+	/**
+	 * What the word is: a `verb` from below the group, typed where its
+	 * operand goes, or the `operand`, typed after one of its verbs.
+	 */
+	readonly kind: 'verb' | 'operand';
+	readonly word: string;
+	/** Where in the run's `argv` the word stands. */
+	readonly at: number;
+	/** The operand's site: the innermost on the way. */
+	readonly site: LandedOperand;
+}
+
+/** One spelling to try, written once its operands' values are known. */
+interface Spelling {
+	/** The path to each operand group whose operand it spells. */
+	readonly sites: readonly (readonly string[])[];
+	readonly spell: (fills: Fills) => string;
+}
+
+/** A spelling that passes no operand: `line` as it stands. */
+const asTyped = (line: string): Spelling => ({
+	sites: [],
+	spell: () => line,
+});
+
+/** `leaf`'s full spelling from `program`'s name, then `rest`. */
+const inFull = (
+	program: string,
+	leaf: Pick<Leaf, 'path' | 'operands'>,
+	rest: readonly string[],
+): Spelling => ({
+	sites: leaf.operands.map(({ group }) => group),
+	spell: fills => spelled(program, leaf, fills, rest),
+});
 
 /** An option's name as typed, less the value an `=` joins to it. */
 const flagName = (token: string): string =>
@@ -179,19 +244,21 @@ function refusedAt({
 function flagSpellings(
 	{ program, argv, flags }: RefusedRun,
 	at: number,
-): string[] {
+): Spelling[] {
 	const token = argv[at] ?? '';
 	const name = flagName(token);
 	const others = flags.filter(flag => flag !== name);
 	return others
 		.filter(flag => isNear(undashed(name), undashed(flag)))
 		.map(flag =>
-			shellLine([
-				program,
-				...argv.slice(0, at),
-				`${flag}${token.slice(name.length)}`,
-				...argv.slice(at + 1),
-			]),
+			asTyped(
+				shellLine([
+					program,
+					...argv.slice(0, at),
+					`${flag}${token.slice(name.length)}`,
+					...argv.slice(at + 1),
+				]),
+			),
 		);
 }
 
@@ -200,13 +267,13 @@ function flagSpellings(
  * each from the program's name: a leaf in full, a group to its name.
  */
 function nearSpellings(
-	{ program, leaves, landing: { path }, fills }: RefusedRun,
+	{ program, leaves, landing: { path } }: RefusedRun,
 	word: string,
 	rest: readonly string[],
-): string[] {
+): Spelling[] {
 	const depth = path.length;
 	const seen = new Set<string>();
-	const found: string[] = [];
+	const found: Spelling[] = [];
 	for (const leaf of leaves) {
 		const name = leaf.path[depth];
 		if (
@@ -219,7 +286,7 @@ function nearSpellings(
 		const ends = leaf.path.length === depth + 1;
 		if (near(word, ends ? leaf.names : [name]).length === 0) continue;
 		found.push(
-			spelled(
+			inFull(
 				program,
 				ends
 					? leaf
@@ -229,7 +296,6 @@ function nearSpellings(
 								({ group }) => group.length <= depth,
 							),
 						},
-				fills,
 				rest,
 			),
 		);
@@ -237,15 +303,121 @@ function nearSpellings(
 	return found;
 }
 
+/** Whether `leaf` stands under the group at `group`, at any depth. */
+const isUnder = (leaf: Leaf, group: readonly string[]): boolean =>
+	leaf.path.length > group.length
+	&& group.every((name, at) => leaf.path[at] === name);
+
+/** The leaves under the group at `group` that `word` names. */
+const namedUnder = (
+	leaves: readonly Leaf[],
+	group: readonly string[],
+	word: string,
+): Leaf[] =>
+	leaves.filter(
+		leaf => isUnder(leaf, group) && leaf.names.includes(word),
+	);
+
+/** Whether `word` names a command of the group at `group` itself. */
+const isVerb = (
+	leaves: readonly Leaf[],
+	group: readonly string[],
+	word: string,
+): boolean =>
+	leaves.some(
+		leaf =>
+			isUnder(leaf, group)
+			&& (leaf.path.length === group.length + 1
+				? leaf.names.includes(word)
+				: leaf.path[group.length] === word),
+	);
+
 /**
- * The spellings to try in place of the word a parse refused, each from
- * the program's name and in the tree's order; none when nothing fits.
- * A refused option is spelled as each option near it that the run takes
- * where it landed, in the run's own words. A word refused at a group
- * is spelled as every leaf of that name anywhere in the tree, else as
- * each command of that group near it, the words typed after it carried.
+ * The word `run` typed on the wrong side of an operand group's verbs,
+ * read from where its words landed; none for any other run. A run that
+ * stops at an operand group, its operand typed with no `--` and naming
+ * a leaf below the group, typed a verb in the operand's place. A leaf
+ * that reads no word of its own, reached with the innermost operand on
+ * the way left out, was typed that operand after it: the first word
+ * past the leaf, unless an option the run does not take comes first.
  */
-export function spellingsFor(run: RefusedRun): string[] {
+export function misplaced(run: RefusedRun): Misplaced | undefined {
+	const { argv, valued, landing } = run;
+	const site = landing.operands.at(-1);
+	if (site === undefined) return undefined;
+	const landed = landedAt(argv, valued);
+	if (run.onLeaf) {
+		const at = refusedAt(run);
+		const word = at === undefined ? undefined : argv[at];
+		return at === undefined
+			|| word === undefined
+			|| at !== landed[landing.read]
+			|| isFlag(word)
+			|| word === OPTIONS_END
+			|| site.word !== undefined
+			|| run.wordy === true
+			? undefined
+			: { kind: 'operand', word, at, site };
+	}
+	const at = landed[site.at];
+	return at === undefined
+		|| site.word === undefined
+		|| site.quoted
+		|| site.group.length !== landing.path.length
+		|| namedUnder(run.leaves, site.group, site.word).length === 0
+		? undefined
+		: { kind: 'verb', word: site.word, at, site };
+}
+
+/**
+ * The run's own words with the operand at `at` moved to its `site`,
+ * behind a `--` where it names a verb of its group, and each operand
+ * left out above it spelled after its group's name.
+ */
+function moved(
+	{ program, argv, valued, landing, leaves }: RefusedRun,
+	{ word, at, site }: Misplaced,
+): Spelling {
+	const landed = landedAt(argv, valued);
+	const left = landing.operands.filter(
+		({ word: typed }) => typed === undefined,
+	);
+	const above = left.filter(other => other !== site);
+
+	/** What follows the token at `index`: an operand its group left out. */
+	const after = (index: number, fills: Fills): string[] => {
+		const here = left.find(other => landed[other.at - 1] === index);
+		if (here === undefined) return [];
+		if (here === site)
+			return [
+				...(isVerb(leaves, site.group, word) ? [OPTIONS_END] : []),
+				shellWord(word),
+			];
+		const fill = fills.get(here.group.join(' '));
+		return [fill === undefined ? `<${here.metavar}>` : shellWord(fill)];
+	};
+
+	return {
+		sites: above.map(({ group }) => group),
+		spell: fills =>
+			[
+				program,
+				...argv.flatMap((token, index) => [
+					...(index === at ? [] : [shellWord(token)]),
+					...after(index, fills),
+				]),
+			].join(' '),
+	};
+}
+
+/** Each spelling to try for `run`, its operands not yet filled. */
+function spellingsOf(run: RefusedRun): Spelling[] {
+	const wrong = misplaced(run);
+	if (wrong?.kind === 'verb')
+		return namedUnder(run.leaves, wrong.site.group, wrong.word).map(
+			leaf => inFull(run.program, leaf, run.argv.slice(wrong.at + 1)),
+		);
+	if (wrong !== undefined) return [moved(run, wrong)];
 	const at = refusedAt(run);
 	const word = at === undefined ? undefined : run.argv[at];
 	if (at === undefined || word === undefined) return [];
@@ -254,6 +426,36 @@ export function spellingsFor(run: RefusedRun): string[] {
 	const rest = run.argv.slice(at + 1);
 	const named = run.leaves.filter(({ names }) => names.includes(word));
 	return named.length > 0
-		? named.map(leaf => spelled(run.program, leaf, run.fills, rest))
+		? named.map(leaf => inFull(run.program, leaf, rest))
 		: nearSpellings(run, word, rest);
+}
+
+/**
+ * The spellings to try in place of what `run` was refused for, each
+ * from the program's name and in the tree's order; none when nothing
+ * fits. A verb typed in an operand's place is spelled as every leaf of
+ * that name below the group, and an operand typed after its verb as the
+ * run's own words with it moved before the verb. A refused option is
+ * spelled as each option near it that the run takes where it landed,
+ * in the run's own words. A word refused at a group is spelled as every
+ * leaf of that name anywhere in the tree, else as each command of that
+ * group near it. A leaf's spelling carries the words typed after the
+ * refused one, and each operand it passes as `run.fills` holds it, else
+ * as `<METAVAR>`.
+ */
+export function spellingsFor(run: RefusedRun): string[] {
+	return spellingsOf(run).map(({ spell }) =>
+		spell(run.fills ?? NO_FILLS),
+	);
+}
+
+/**
+ * The path to each operand group whose operand a spelling of `run`
+ * passes, outermost first and once each: the operands to fill.
+ */
+export function sitesFor(run: RefusedRun): (readonly string[])[] {
+	const found = new Map<string, readonly string[]>();
+	for (const { sites } of spellingsOf(run))
+		for (const group of sites) found.set(group.join(' '), group);
+	return [...found.values()].toSorted((a, b) => a.length - b.length);
 }

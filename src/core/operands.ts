@@ -1,5 +1,5 @@
 import { object, or } from '@optique/core/constructs';
-import { message, metavar as metavarOf } from '@optique/core/message';
+import { message, text } from '@optique/core/message';
 import { map, optional } from '@optique/core/modifiers';
 import type { DocFragment } from '@optique/core/doc';
 import type {
@@ -55,6 +55,14 @@ const SPARED = new WeakSet<object>();
 // the commands read so far, the innermost last.
 const commandPathOf = (context: ParserContext<unknown>) =>
 	(context as Exec).exec?.commandPath;
+
+/**
+ * What refuses an operand typed after one of its group's verbs. The
+ * slot's own error never prints, an `object` putting its own in its
+ * place, so the run writes this from where its words landed.
+ */
+export const goesBefore = (metavar: string): string =>
+	`${metavar} goes before the command.`;
 
 const answered = <T>(mode: Mode, value: T): T | Promise<T> =>
 	mode === 'async' ? Promise.resolve(value) : value;
@@ -126,7 +134,7 @@ function slotOf<V, C extends Context>(
 				: answered(inner.mode, {
 						success: false,
 						consumed: 0,
-						error: message`${metavarOf(metavar)} goes before the command.`,
+						error: message`${text(goesBefore(metavar))}`,
 					}),
 		suggest: (context, prefix) =>
 			atGroup(context)
