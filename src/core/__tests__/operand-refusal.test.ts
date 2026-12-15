@@ -233,9 +233,13 @@ describe('a verb from below an operand group', () => {
 		expect(await run(['spec', 'log'], screened, { tty: true })).toEqual(
 			refusal,
 		);
-		expect(await run(['--dry-run', 'spec', 'log'], screened)).toEqual(
-			refusal,
-		);
+		// An option typed before it stays after the program's name.
+		expect(await run(['--dry-run', 'spec', 'log'], screened)).toEqual({
+			...refusal,
+			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+				'pr --dry-run spec <SPEC> task log',
+			]),
+		});
 		// The words after it are carried, a word no verb of the group too.
 		expect(await run(['spec', 'log', '--text', 'a b'])).toEqual({
 			...refusal,
@@ -284,7 +288,7 @@ describe('a verb from below an operand group', () => {
 		expect(code).toBe(2);
 		expect(JSON.parse(stdout)).toEqual({
 			error: UNPLACED('log'),
-			try: ['pr spec <SPEC> task log'],
+			try: ['pr --json spec <SPEC> task log'],
 		});
 	});
 });
