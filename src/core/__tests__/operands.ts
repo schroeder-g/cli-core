@@ -109,7 +109,8 @@ const screenOf =
 
 /**
  * `fx` and its commands: `spec [SPEC]` over `show`, `status`, `notes`
- * and `task [TASK] (claim | log)`, its task derived from the spec; and
+ * and `task [TASK] (claim | log)`, its task derived from the spec and
+ * spared by `log`; and
  * `dev` and `doctor`, which cross no operand.
  */
 export function operandProgram(mode: Mode = 'sync') {
@@ -133,6 +134,7 @@ export function operandProgram(mode: Mode = 'sync') {
 					),
 			}),
 			description: 'The task.',
+			spareFor: ['log'],
 		},
 		commands: [
 			tasks.leaf({

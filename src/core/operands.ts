@@ -13,7 +13,7 @@ import type {
 import { argument } from '@optique/core/primitives';
 
 import { overriding } from '../args/copy.ts';
-import { isAction, prose } from './command.ts';
+import { isAction, nameOf, prose } from './command.ts';
 import type {
 	Action,
 	Awaitable,
@@ -47,6 +47,9 @@ interface Read<V, D extends Context> {
 
 // The word each operand was read from, by the state its parse left.
 const WORDS = new WeakMap<object, string>();
+
+// What a verb its group's operand spares parsed to.
+const SPARED = new WeakSet<object>();
 
 // Internal to Optique, and pinned by src/args/__tests__/optique.test.ts:
 // the commands read so far, the innermost last.
@@ -204,6 +207,31 @@ function orderedOver(
 	} as Partial<AnyParser>);
 }
 
+/**
+ * Whether `operand` spares `verb`, the name of one of its group's
+ * verbs.
+ */
+export const spares = (
+	{ spareFor = [] }: Pick<OperandSpec<unknown>, 'spareFor'>,
+	verb: string | undefined,
+): boolean => verb !== undefined && spareFor.includes(verb);
+
+/** `verb`, what it parses to known as spared. */
+const spared = (verb: AnyParser): AnyParser =>
+	overriding(verb, {
+		complete: (state, exec) =>
+			then(verb.complete(state, exec), result => {
+				const { value } = result as { value?: unknown };
+				if (
+					result.success
+					&& typeof value === 'object'
+					&& value !== null
+				)
+					SPARED.add(value);
+				return result;
+			}),
+	} as Partial<AnyParser>);
+
 /** `action`, run over `ctx` whatever context its run is handed. */
 const runOver = <D extends Context>(
 	action: Action<D>,
@@ -250,7 +278,9 @@ function plannedOver<C extends Context, V, D extends C>(
 	return async ctx => {
 		const scoped = over(
 			ctx,
-			await settledOperand(ctx, name, spec, operand),
+			SPARED.has(verb)
+				? operand
+				: await settledOperand(ctx, name, spec, operand),
 		);
 		return boundTo(await verb.plan(scoped), scoped);
 	};
@@ -269,8 +299,13 @@ export function operandsOf<C extends Context, V, D extends C>(
 	readonly parser: Parser<Mode, Command<C>, unknown>;
 	readonly slot: AnyParser;
 } {
-	const { name, operand, commands } = spec;
-	const [first, ...rest] = commands;
+	const { name, operand } = spec;
+	const commands: readonly CommandParser<D>[] = spec.commands;
+	const [first, ...rest] = commands.map(verb =>
+		spares(operand, nameOf(verb))
+			? (spared(verb) as typeof verb)
+			: verb,
+	);
 	if (first === undefined) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
 	const parser = map(

@@ -360,6 +360,11 @@ export interface OperandSpec<V, C extends Context = Context> {
 	/** The line beside the operand on help pages. */
 	readonly description?: string;
 	/**
+	 * Verbs that run without it: the builder asks none of them for it,
+	 * `asks` counts none, and none resolves it.
+	 */
+	readonly spareFor?: readonly string[];
+	/**
 	 * Supplies the word when it is left out, before a verb plans, spliced
 	 * after the group's name.
 	 */

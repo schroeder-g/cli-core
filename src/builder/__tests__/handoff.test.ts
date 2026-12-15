@@ -317,6 +317,19 @@ describe('the builder past an operand', () => {
 		expect(screen).toContain('{"spec":{"word":"show","value":"show"}}');
 	});
 
+	test('asks no operand of a verb it spares', async () => {
+		const { result, screen } = await built(
+			['i', 'spec', 'alpha', 'task'],
+			[at('❯ claim', DOWN), at('❯ log', ENTER), ...GLOBALS],
+		);
+		expect(result).toBe(0);
+		expect(screen).not.toContain('TASK');
+		expect(screen).toContain('fx spec alpha task log');
+		expect(screen).toContain(
+			'{"spec":{"word":"alpha","value":"alpha"},"task":{}}',
+		);
+	});
+
 	test('refuses words that name a command, or nothing, past an operand', async () => {
 		const run = runOf(fx);
 		expect(await run(['i', 'spec', 'alpha', 'show'])).toEqual({

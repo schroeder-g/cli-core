@@ -474,8 +474,9 @@ interface NoteContext extends Context {
 
 /**
  * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
- * `resolve` and the name by `name`, `show` writing what it got;
- * `note` a route when `routed`.
+ * `resolve` and the name by `name`, `show` writing what it got, and
+ * `list` and `drafts`, a group with a screen, spared the note; `note`
+ * a route when `routed`.
  */
 function noteProgram(
 	resolve: Resolver,
@@ -491,8 +492,35 @@ function noteProgram(
 			metavar: 'NOTE',
 			value: integer({ metavar: 'NOTE' }),
 			resolve,
+			spareFor: ['list', 'drafts'],
 		},
 		commands: [
+			notes.leaf({
+				name: 'list',
+				description: 'List them.',
+				plan: () => ({
+					readOnly: true,
+					run: ctx => {
+						ctx.out(`${JSON.stringify(ctx.note)} listed`);
+						return 0;
+					},
+				}),
+			}),
+			notes.group({
+				name: 'drafts',
+				description: 'Its drafts.',
+				commands: [
+					notes.leaf({
+						name: 'add',
+						description: 'Add one.',
+						plan: () => ({ steps: [] }),
+					}),
+				],
+				screen: ctx => {
+					ctx.out(`${JSON.stringify(ctx.note)} drafts`);
+					return 0;
+				},
+			}),
 			notes.leaf({
 				name: 'show',
 				description: 'Show it.',
@@ -532,7 +560,11 @@ function noteProgram(
 						group: {
 							operand: { metavar: 'NOTE' },
 							whole: () => note,
-							members: [{ name: 'show', description: 'Show it.' }],
+							members: [
+								{ name: 'list', description: 'List them.' },
+								{ name: 'drafts', description: 'Its drafts.' },
+								{ name: 'show', description: 'Show it.' },
+							],
 						},
 					}
 				: note,
@@ -609,6 +641,25 @@ describe('an operand left out, with a resolver', () => {
 				stdout: '{"word":"2","value":2} a after note 2 show a\n',
 				stderr: '→ nt note 2 show a\n',
 			});
+		},
+	);
+
+	test.each([false, true])(
+		'is not resolved for a verb it spares, its group routed: %p',
+		async routed => {
+			const { asked, resolver } = answering();
+			const nt = noteProgram(resolver, resolver, routed);
+			expect(await runNotes(nt, ['note', 'list'])).toEqual({
+				code: 0,
+				stdout: '{} listed\n',
+				stderr: '',
+			});
+			expect(await runNotes(nt, ['note', '2', 'list'])).toEqual({
+				code: 0,
+				stdout: '{"word":"2","value":2} listed\n',
+				stderr: '',
+			});
+			expect(asked).toEqual([]);
 		},
 	);
 
@@ -741,6 +792,20 @@ describe('a screen past an operand', () => {
 		expect(asked).toEqual([{ metavar: 'NOTE', words: ['note'] }]);
 	});
 
+	test.each([false, true])(
+		'opens with its operand left out, unresolved, at a group it spares, its group routed: %p',
+		async routed => {
+			const { asked, resolver } = answering();
+			expect(
+				await onTerminal(noteProgram(resolver, resolver, routed), [
+					'note',
+					'drafts',
+				]),
+			).toEqual({ code: 0, stdout: '{} drafts\n', stderr: '' });
+			expect(asked).toEqual([]);
+		},
+	);
+
 	test("refuses a typed operand its value refuses, as a verb's run does, under its group's usage", async () => {
 		const nt = noteProgram(answering().resolver);
 		expect(await onTerminal(nt, ['note', 'x'])).toEqual(
@@ -752,6 +817,29 @@ describe('a screen past an operand', () => {
 			),
 		);
 	});
+});
+
+test('an operand group throws as it is built when a verb it spares is none of its commands', () => {
+	const { leaf, operandGroup } = commands(config).over();
+	expect(() =>
+		operandGroup({
+			name: 'note',
+			description: 'Read one note.',
+			operand: {
+				metavar: 'NOTE',
+				value: string(),
+				spareFor: ['show', 'list'],
+			},
+			commands: [
+				leaf({
+					name: 'show',
+					description: 'Show it.',
+					plan: () => ({ steps: [] }),
+				}),
+			],
+			over: ctx => ctx,
+		}),
+	).toThrow("note's spareFor, list, names none of its commands");
 });
 
 test('an operand group throws as it is built when its alone verb names none of its commands', () => {

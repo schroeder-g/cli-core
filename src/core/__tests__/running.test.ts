@@ -327,7 +327,11 @@ const specOver = (
 		.operandGroup({
 			name: 'spec',
 			description: 'Read one spec.',
-			operand: { metavar: 'SPEC', value: string({ metavar: 'SPEC' }) },
+			operand: {
+				metavar: 'SPEC',
+				value: string({ metavar: 'SPEC' }),
+				spareFor: ['list'],
+			},
 			commands: [
 				specs.leaf({
 					name: 'show',
@@ -347,6 +351,11 @@ const specOver = (
 					name: 'log',
 					description: 'Log it.',
 					plan: notBuilt,
+				}),
+				specs.leaf({
+					name: 'list',
+					description: 'List them.',
+					plan: nothing,
 				}),
 				specs.group({
 					name: 'notes',
@@ -377,6 +386,7 @@ const specOver = (
 							members: [
 								{ name: 'show', description: 'Show it.' },
 								{ name: 'log', description: 'Log it.' },
+								{ name: 'list', description: 'List them.' },
 								{ name: 'notes', description: 'Its notes.' },
 							],
 						},
@@ -408,6 +418,7 @@ describe.each([false, true])(
 						['spec', 'alpha', 'show'],
 						['spec', '--', 'show', 'log'],
 						['spec', 'log'],
+						['spec', 'list'],
 					])
 						seen.push(await running.asks(path));
 					return running.run(['spec', 'beta', 'show', '--title', 'b']);
@@ -430,6 +441,7 @@ describe.each([false, true])(
 				true,
 				false,
 				true,
+				false,
 			]);
 		});
 	},

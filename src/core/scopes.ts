@@ -8,7 +8,7 @@ import { commandAt, landing, scopeOf } from './builders.ts';
 import type { Scope } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import { UsageError } from './errors.ts';
-import { settledOperand } from './operands.ts';
+import { settledOperand, spares } from './operands.ts';
 
 type AnyParser = Parser<Mode, unknown, unknown>;
 
@@ -71,12 +71,10 @@ export async function scopedAt<C extends Context>(
 	for (const [at, { group, word }] of operands.entries()) {
 		const spec = scopes[group.length - 1]?.spec;
 		if (spec === undefined) continue;
-		const operand = await settledOperand(
-			scoped,
-			spec.name,
-			spec.operand,
-			{ word, value: values[at] },
-		);
+		const typed = { word, value: values[at] };
+		const operand = spares(spec.operand, path[group.length])
+			? typed
+			: await settledOperand(scoped, spec.name, spec.operand, typed);
 		scoped = spec.over(scoped, operand);
 	}
 	return scoped as C;

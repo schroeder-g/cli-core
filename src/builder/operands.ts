@@ -7,6 +7,7 @@ import {
 	scopeOf,
 } from '../core/builders.ts';
 import type { CommandParser } from '../core/command.ts';
+import { spares } from '../core/operands.ts';
 import type { Field, Filled } from './fields.ts';
 
 type Commands = readonly CommandParser<never>[];
@@ -77,12 +78,17 @@ export const operandsAsked = (
 	commands: Commands,
 	path: readonly string[],
 	given: readonly Filled[] = [],
-): Field[] =>
-	landing(commands, path).operands.flatMap(({ group, word }) =>
-		word !== undefined
-		|| given.some(
-			({ field }) => field.operand?.group.length === group.length,
-		)
+): Field[] => {
+	const landed = landing(commands, path);
+	return landed.operands.flatMap(({ group, word }) => {
+		const spec = scopeOf(commandAt(commands, group))?.spec;
+		return word !== undefined
+			|| given.some(
+				({ field }) => field.operand?.group.length === group.length,
+			)
+			|| (spec !== undefined
+				&& spares(spec.operand, landed.path[group.length]))
 			? []
-			: operandField(commands, group),
-	);
+			: operandField(commands, group);
+	});
+};

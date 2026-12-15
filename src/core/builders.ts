@@ -432,6 +432,16 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			throw new Error(
 				`${spec.name}'s alone, ${alone}, names none of its commands`,
 			);
+		for (const verb of spec.operand.spareFor ?? [])
+			if (
+				!spec.commands.some(
+					member =>
+						(isRoute(member) ? member.name : nameOf(member)) === verb,
+				)
+			)
+				throw new Error(
+					`${spec.name}'s spareFor, ${verb}, names none of its commands`,
+				);
 		const { parser, slot } = operandsOf({ ...spec, commands });
 		return named(spec, parser, {
 			commands,
