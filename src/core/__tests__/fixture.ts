@@ -21,7 +21,6 @@ export const LAZY = {
 /** Each time the routed group loaded. */
 export const LOADS: string[] = [];
 
-/** A planner of no step. */
 export const nothing = () => Promise.resolve({ steps: [] });
 
 const environment = option('-e', '--env', string({ metavar: 'ENV' }));
@@ -61,7 +60,6 @@ const { leaf, group, program } = commands(config).over<
 
 export type FixtureConfig = typeof config.defaults;
 
-/** A session over the base context, rooted where the test runs. */
 export const session = () => ({
 	context: (base: Context) => ({ ...base, root: process.cwd() }),
 });
