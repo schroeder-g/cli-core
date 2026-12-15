@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import { object } from '@optique/core/constructs';
+import { message } from '@optique/core/message';
 import { flag } from '@optique/core/primitives';
 
+import { copyOf } from '../../args/copy.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
+import { nameOf } from '../command.ts';
 import type { Context } from '../command.ts';
-import { effectLines, effectsOf } from '../effects.ts';
+import { effectsOf } from '../effects.ts';
 import type { Effects, Write } from '../effects.ts';
 import { commands } from '../program.ts';
 import { config, run } from './fixture.ts';
@@ -21,15 +24,40 @@ const DECLARED: Effects<Kept> = {
 	writes: [APPENDED, { record: 'board', mode: 'replaces' }],
 };
 
-const { leaf, program } = commands(config).over<Context, Kept>();
+const PARAGRAPHS = 'First paragraph.\n\nSecond paragraph.';
+
+const LINES = ['First, kept.', '  indented', '', 'after a blank'];
+
+const CLOSING = '\n\nThe program closes every page.\n\nExit codes: ';
+
+const FORCE = object({ force: flag('--force') });
+
+const { leaf, group, program } = commands(config).over<Context, Kept>();
 
 const nothing = () => ({ steps: [] });
+
+const reading = (name: string, footer?: string | readonly string[]) =>
+	leaf({
+		name,
+		description: `Does ${name}.`,
+		footer,
+		effects: { reads: ['spec'] },
+		plan: nothing,
+	});
+
+/** Args that report a footer of their own, as a program's wrapper may. */
+const footed = Object.defineProperty(copyOf(FORCE), 'getDocFragments', {
+	value: (...args: Parameters<typeof FORCE.getDocFragments>) => ({
+		...FORCE.getDocFragments(...args),
+		footer: message`The args close the page.`,
+	}),
+});
 
 const land = leaf({
 	name: 'land',
 	description: 'Land it.',
 	footer: OWN_FOOTER,
-	args: object({ force: flag('--force') }),
+	args: FORCE,
 	effects: DECLARED,
 	plan: nothing,
 });
@@ -65,7 +93,30 @@ const empty = leaf({
 const kept = program({
 	name: 'kp',
 	footer: 'The program closes every page.',
-	commands: [land, drop, show, plain, empty],
+	commands: [
+		land,
+		drop,
+		show,
+		plain,
+		empty,
+		leaf({
+			name: 'listless',
+			description: 'Declares two empty lists.',
+			effects: { reads: [], writes: [] },
+			plan: nothing,
+		}),
+		reading('paragraphs', PARAGRAPHS),
+		reading('lined', LINES),
+		reading('unlined', []),
+		leaf({
+			name: 'footed',
+			description: 'Takes args that report a footer.',
+			footer: OWN_FOOTER,
+			args: footed,
+			effects: { reads: ['spec'] },
+			plan: nothing,
+		}),
+	],
 	session: () => ({ context: base => base }),
 });
 
@@ -126,34 +177,117 @@ describe("a leaf's declared effects", () => {
 		expect(effectsOf(plain)).toBeUndefined();
 	});
 
-	test('print neither line on the help page of a leaf with effects: {}, which effectsOf still answers as {}', async () => {
-		const page = await help('empty');
-		expect(page).not.toContain('Reads:');
-		expect(page).not.toContain('Writes:');
+	test('print neither line on the help page of a leaf with effects: {} or with empty lists, which effectsOf still answers', async () => {
+		for (const name of ['empty', 'listless']) {
+			const page = await help(name);
+			expect(page).not.toContain('Reads:');
+			expect(page).not.toContain('Writes:');
+		}
 		expect(effectsOf(empty)).toEqual({});
-		expect(effectLines({ reads: [], writes: [] })).toEqual([]);
 	});
 
-	test("print on the help page of the fixture's leaves, a routed one once it loads", async () => {
-		expect((await run(['dev', 'start', '--help'])).stdout).toContain(
-			'\n\nReads: config\nWrites: service (replaces)\n\n',
+	test("print on the help page a paragraph above the leaf's own footer, which keeps its paragraphs and its lines", async () => {
+		expect(await help('paragraphs')).toContain(
+			`\n\nReads: spec\n\n${PARAGRAPHS}${CLOSING}`,
 		);
+		expect(await help('lined')).toContain(
+			`\n\nReads: spec\n\n${LINES.join('\n')}${CLOSING}`,
+		);
+		expect(await help('unlined')).toContain(
+			`\n\nReads: spec${CLOSING}`,
+		);
+	});
+
+	test("print on the help page above a footer the args report, which Optique prints in place of the leaf's own", async () => {
+		const page = await help('footed');
+		expect(page).toContain(
+			`\n\nReads: spec\n\nThe args close the page.${CLOSING}`,
+		);
+		expect(page).not.toContain(OWN_FOOTER);
+	});
+
+	test('print on the help page of a routed leaf once it loads', async () => {
 		expect((await run(['infra', 'down', '--help'])).stdout).toContain(
 			'\n\nWrites: service (removes)\n\n',
 		);
-		expect((await run(['doctor', '--help'])).stdout).toContain(
-			'\n\nReads: config, service\n\n',
-		);
 	});
 
-	test('name only the records the program names: any other fails to type-check', () => {
-		const stray = leaf({
-			name: 'stray',
-			description: 'Reads a record the program does not keep.',
-			// @ts-expect-error 'ledger' is no record of Kept
-			effects: { reads: ['ledger'] },
+	test('are kept as declared: a list changed after the leaf is built changes neither the page nor effectsOf', async () => {
+		const reads: Kept[] = ['spec'];
+		const late = leaf({
+			name: 'late',
+			description: 'Declares a list that changes later.',
+			effects: { reads },
 			plan: nothing,
 		});
-		expect(effectsOf(stray)).toEqual({ reads: ['ledger'] });
+		reads.push('task');
+		expect(effectsOf(late)).toEqual({ reads: ['spec'] });
+	});
+});
+
+describe("a program's records, named once as over's second type", () => {
+	test('are the only ones a leaf reads or writes: any other fails to type-check', () => {
+		const strays = [
+			leaf({
+				name: 'reads',
+				description: 'Reads a record the program does not keep.',
+				// @ts-expect-error 'ledger' is no record of Kept
+				effects: { reads: ['ledger'] },
+				plan: nothing,
+			}),
+			leaf({
+				name: 'writes',
+				description: 'Writes a record the program does not keep.',
+				// @ts-expect-error 'ledger' is no record of Kept
+				effects: { writes: ['ledger'] },
+				plan: nothing,
+			}),
+			leaf({
+				name: 'replaces',
+				description: 'Replaces a record the program does not keep.',
+				// @ts-expect-error 'ledger' is no record of Kept
+				effects: { writes: [{ record: 'ledger', mode: 'replaces' }] },
+				plan: nothing,
+			}),
+		];
+		expect(strays.map(nameOf)).toEqual(['reads', 'writes', 'replaces']);
+	});
+
+	test('hold across builder sets: a command built over other records joins neither a group nor the program, and one built over fewer joins both', () => {
+		const unnamed = commands(config)
+			.over()
+			.leaf({
+				name: 'unnamed',
+				description: 'Built over any record.',
+				effects: { reads: ['ledger'] },
+				plan: nothing,
+			});
+		const fewer = commands(config)
+			.over<Context, 'spec'>()
+			.leaf({
+				name: 'fewer',
+				description: 'Built over one of the records.',
+				effects: { reads: ['spec'] },
+				plan: nothing,
+			});
+		const few = group({
+			name: 'few',
+			description: 'Holds a command over fewer records.',
+			commands: [fewer],
+		});
+		const any = group({
+			name: 'any',
+			description: 'Holds a command over any record.',
+			// @ts-expect-error a command over any record is none over Kept
+			commands: [unnamed],
+		});
+		const whole = program({
+			name: 'wh',
+			// @ts-expect-error a command over any record is none over Kept
+			commands: [few, fewer, unnamed],
+			session: () => ({ context: base => base }),
+		});
+		expect(nameOf(any)).toBe('any');
+		expect(typeof whole.run).toBe('function');
 	});
 });
