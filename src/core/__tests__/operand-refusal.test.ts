@@ -1,0 +1,575 @@
+import { describe, expect, test } from 'bun:test';
+import { escapeRegExp } from 'es-toolkit';
+
+import { object, option, optional, string } from '../../args/index.ts';
+import { hermetic, runCaptured } from '../../testing/index.ts';
+import type { CapturedRunOptions } from '../../testing/index.ts';
+import type { Awaitable, Context, Operand, Route } from '../command.ts';
+import { Refusal } from '../errors.ts';
+import { commands } from '../program.ts';
+import type { ProgramSpec } from '../program.ts';
+import { config } from './fixture.ts';
+import type { FixtureConfig } from './fixture.ts';
+
+interface SpecContext extends Context {
+	readonly spec: Operand<string>;
+}
+
+type Fill<C extends Context = Context> = (
+	ctx: C,
+) => Awaitable<string | undefined>;
+
+interface Shape {
+	readonly fill?: Fill;
+	/** `TASK`'s fill, which makes `task` an operand group. */
+	readonly task?: Fill<SpecContext>;
+	/** Whether `task` is an operand group with no fill. */
+	readonly nested?: boolean;
+	readonly screen?: boolean;
+	/** Whether `spec` runs `show` named alone. */
+	readonly alone?: boolean;
+}
+
+const root = commands(config).over();
+
+const specs = commands(config).over<SpecContext>();
+
+const resolved: string[] = [];
+
+const loaded: string[] = [];
+
+const nothing = () => ({ steps: [] });
+
+const TASK_VERBS = [
+	specs.leaf({
+		name: 'log',
+		description: 'Log on it.',
+		args: object({
+			text: optional(option('--text', string({ metavar: 'TEXT' }))),
+		}),
+		plan: nothing,
+	}),
+	specs.leaf({
+		name: 'claim',
+		description: 'Claim it.',
+		args: object({
+			token: optional(option('--token', string({ metavar: 'TOKEN' }))),
+		}),
+		plan: nothing,
+	}),
+];
+
+const AUDIT = root.group({
+	name: 'audit',
+	description: 'Read the audit trail.',
+	commands: [
+		root.leaf({ name: 'log', description: 'Its log.', plan: nothing }),
+	],
+});
+
+const taskOf = ({ task, nested }: Shape) =>
+	task === undefined && nested !== true
+		? specs.group({
+				name: 'task',
+				description: 'Work on its tasks.',
+				aliases: ['t'],
+				commands: TASK_VERBS,
+			})
+		: specs.operandGroup({
+				name: 'task',
+				description: 'Work on one task.',
+				aliases: ['t'],
+				operand: {
+					metavar: 'TASK',
+					value: string({ metavar: 'TASK' }),
+					fill: task,
+				},
+				over: ctx => ctx,
+				commands: TASK_VERBS,
+			});
+
+const SCREEN = (ctx: SpecContext): number => {
+	ctx.out(`screen ${ctx.spec.word ?? ''}`);
+	return 0;
+};
+
+const specOf = (shape: Shape) =>
+	root.operandGroup({
+		name: 'spec',
+		description: 'Read one spec.',
+		operand: {
+			metavar: 'SPEC',
+			value: string({ metavar: 'SPEC' }),
+			resolve: () => {
+				resolved.push('SPEC');
+				return Promise.resolve({ word: 'picked', completes: true });
+			},
+			fill: shape.fill,
+		},
+		over: (ctx, spec) => ({ ...ctx, spec }),
+		screen: shape.screen === true ? SCREEN : undefined,
+		alone: shape.alone === true ? 'show' : undefined,
+		commands: [
+			specs.leaf({
+				name: 'show',
+				description: 'Show it.',
+				plan: () => ({
+					readOnly: true,
+					run: ctx => {
+						ctx.out(`show ${ctx.spec.word ?? ''}`);
+						return 0;
+					},
+				}),
+			}),
+			taskOf(shape),
+		],
+	});
+
+const pr = (
+	shape: Shape = {},
+	spec: Partial<ProgramSpec<Context, FixtureConfig>> = {},
+) =>
+	root.program({
+		name: 'pr',
+		commands: [specOf(shape), AUDIT],
+		session: () => ({ context: base => base }),
+		...spec,
+	});
+
+const routedPr = (shape: Shape) => {
+	const routes: Route[] = [
+		{
+			name: 'spec',
+			description: 'Read one spec.',
+			group: {
+				operand: { metavar: 'SPEC' },
+				whole: () => {
+					loaded.push('spec');
+					return specOf(shape);
+				},
+				members: [
+					{ name: 'show', description: 'Show it.' },
+					{
+						name: 'task',
+						description: 'Work on its tasks.',
+						group: {
+							whole: () => {
+								throw new Error('task was loaded apart from spec');
+							},
+							members: [
+								{ name: 'log', description: 'Log on it.' },
+								{ name: 'claim', description: 'Claim it.' },
+							],
+						},
+					},
+				],
+			},
+		},
+		{
+			name: 'audit',
+			description: 'Read the audit trail.',
+			group: {
+				whole: () => {
+					loaded.push('audit');
+					return AUDIT;
+				},
+				members: [{ name: 'log', description: 'Its log.' }],
+			},
+		},
+	];
+	return root.program({
+		name: 'pr',
+		commands: routes,
+		session: () => ({ context: base => base }),
+	});
+};
+
+const run = (
+	argv: readonly string[],
+	defined = pr(),
+	capturing?: CapturedRunOptions,
+) =>
+	runCaptured(
+		defined.run,
+		argv,
+		{ load: hermetic(config), env: { NO_COLOR: '1' } },
+		capturing,
+	);
+
+const refusedWith = (
+	usage: string,
+	error: string,
+	spellings: readonly string[],
+) =>
+	expect.stringMatching(
+		new RegExp(
+			`^Usage: ${escapeRegExp(usage)}[^\\n]*\\n${[
+				`Error: ${error}`,
+				...spellings.map(spelt => `Try: ${spelt}`),
+			]
+				.map(escapeRegExp)
+				.join('\\n')}\\n$`,
+		),
+	);
+
+const UNPLACED = (word: string) =>
+	`Unexpected option or subcommand: \`${word}\`.`;
+
+const UNEXPECTED = (word: string) =>
+	`Unexpected option or argument: "${word}".`;
+
+describe('a verb from below an operand group', () => {
+	test("is refused as a command in the operand's place, with the spelling that runs, off a terminal and on one in place of the group's screen", async () => {
+		const refusal = {
+			code: 2,
+			stdout: '',
+			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+				'pr spec <SPEC> task log',
+			]),
+		};
+		expect(await run(['spec', 'log'])).toEqual(refusal);
+		const screened = pr({ screen: true });
+		expect(await run(['spec', 'log'], screened)).toEqual(refusal);
+		expect(await run(['spec', 'log'], screened, { tty: true })).toEqual(
+			refusal,
+		);
+		expect(await run(['--dry-run', 'spec', 'log'], screened)).toEqual({
+			...refusal,
+			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+				'pr --dry-run spec <SPEC> task log',
+			]),
+		});
+		expect(await run(['spec', 'log', '--text', 'a b'])).toEqual({
+			...refusal,
+			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+				"pr spec <SPEC> task log --text 'a b'",
+			]),
+		});
+		expect(await run(['spec', 'log'], pr({ alone: true }))).toEqual(
+			refusal,
+		);
+		expect(await run(['spec', 'claim', 'zzz'])).toEqual({
+			...refusal,
+			stderr: refusedWith('pr spec ', UNPLACED('claim'), [
+				'pr spec <SPEC> task claim zzz',
+			]),
+		});
+	});
+
+	test("stays the operand, not a command in the operand's place, behind a --, before one of the group's verbs, or where it names no leaf below", async () => {
+		const screened = pr({ screen: true });
+		expect(
+			await run(['spec', '--', 'log'], screened, { tty: true }),
+		).toEqual({ code: 0, stdout: 'screen log\n', stderr: '' });
+		const piped = await run(['spec', '--', 'log'], screened);
+		expect(piped.code).toBe(2);
+		expect(piped.stderr).toStartWith('Usage: pr spec ');
+		expect(piped.stderr).not.toContain(UNPLACED('log'));
+		expect(piped.stderr).not.toContain('Try: ');
+		expect(await run(['spec', 'log', 'show'])).toEqual({
+			code: 0,
+			stdout: 'show log\n',
+			stderr: '',
+		});
+		expect(await run(['spec', 'zzz'], screened, { tty: true })).toEqual(
+			{ code: 0, stdout: 'screen zzz\n', stderr: '' },
+		);
+		expect(
+			await run(['spec', 'audit'], screened, { tty: true }),
+		).toEqual({ code: 0, stdout: 'screen audit\n', stderr: '' });
+	});
+
+	test("answers a command in the operand's place as try under --json, where the program declares it", async () => {
+		const { code, stdout } = await run(
+			['--json', 'spec', 'log'],
+			pr({}, { globals: { json: true } }),
+		);
+		expect(code).toBe(2);
+		expect(JSON.parse(stdout)).toEqual({
+			error: UNPLACED('log'),
+			try: ['pr --json spec <SPEC> task log'],
+		});
+	});
+});
+
+describe('a spelling through an operand group', () => {
+	const refused = async (
+		argv: readonly string[],
+		shape: Shape,
+		capturing?: CapturedRunOptions,
+	) => {
+		const { code, stderr } = await run(argv, pr(shape), capturing);
+		expect({ argv, code }).toEqual({ argv, code: 2 });
+		return stderr
+			.split('\n')
+			.filter(line => line.startsWith('Try: '))
+			.map(line => line.slice('Try: '.length));
+	};
+
+	test('carries an operand filled by what its fill answers, for a refused word, a verb in its place and an operand moved before its verb, piped or on a terminal', async () => {
+		resolved.length = 0;
+		const alpha = { fill: () => 'alpha', screen: true };
+		expect(await refused(['spec', 'log'], alpha)).toEqual([
+			'pr spec alpha task log',
+		]);
+		expect(
+			await refused(['spec', 'log'], alpha, { tty: true }),
+		).toEqual(['pr spec alpha task log']);
+		expect(await refused(['claim', 'T02'], alpha)).toEqual([
+			'pr spec alpha task claim T02',
+		]);
+		expect(
+			await refused(['spec', 'task', 'claim', 'T02'], {
+				fill: () => Promise.resolve('a b'),
+				task: () => 'T01',
+			}),
+		).toEqual(["pr spec 'a b' task T02 claim"]);
+		expect(
+			await refused(['spec', 'log'], {
+				fill: () => 'alpha',
+				task: ctx => `T-${ctx.spec.word ?? 'none'}`,
+			}),
+		).toEqual(['pr spec alpha task T-alpha log']);
+		expect(resolved).toEqual([]);
+	});
+
+	test('keeps the word a run typed over an operand filled, which scopes the fill of an operand below it', async () => {
+		const alpha = { fill: () => 'alpha' };
+		expect(await refused(['spec', 'x', 'task', 'lgo'], alpha)).toEqual([
+			'pr spec x task log',
+		]);
+		expect(await refused(['spec', 'x', 'claim'], alpha)).toEqual([
+			'pr spec x task claim',
+		]);
+		expect(
+			await refused(['spec', '--', 'show', 'claim'], alpha),
+		).toEqual(['pr spec -- show task claim']);
+		const tasks = {
+			...alpha,
+			task: (ctx: SpecContext) => `T-${ctx.spec.word ?? 'none'}`,
+		};
+		expect(await refused(['spec', 'x', 'claim'], tasks)).toEqual([
+			'pr spec x task T-x claim',
+		]);
+		expect(
+			await refused(['spec', 'x', 'task', 'T01', 'lgo'], tasks),
+		).toEqual(['pr spec x task T01 log']);
+	});
+
+	test('quotes an operand filled by a word a run would read as a verb or an option, and spells one no run can read as its metavar', async () => {
+		for (const [fill, spelt] of [
+			['show', '-- show'],
+			['t', '-- t'],
+			['--help', '-- --help'],
+			['-x', '-- -x'],
+			['', '<SPEC>'],
+			['--', '<SPEC>'],
+		] as const)
+			expect(
+				await refused(['spec', 'log'], { fill: () => fill }),
+			).toEqual([`pr spec ${spelt} task log`]);
+		expect(
+			await refused(['spec', 'task', 'claim', 'T02'], {
+				fill: () => 'show',
+				nested: true,
+			}),
+		).toEqual(['pr spec -- show task T02 claim']);
+	});
+
+	test('hands an operand filled a context that asks nothing', async () => {
+		expect(
+			await refused(
+				['spec', 'log'],
+				{ fill: ctx => ctx.prompt('Which spec? ') },
+				{ tty: true },
+			),
+		).toEqual(['pr spec <SPEC> task log']);
+	});
+
+	test('spells an operand filled by nothing, by a refusal or over a context that refuses as its metavar, and throws any other error on', async () => {
+		const calls: string[] = [];
+		for (const fill of [
+			undefined,
+			() => undefined,
+			() => {
+				throw new Refusal('no branch names a spec');
+			},
+			() => Promise.reject(new Refusal('no spec is checked out')),
+		])
+			expect(await refused(['spec', 'log'], { fill })).toEqual([
+				'pr spec <SPEC> task log',
+			]);
+		const rootless = pr(
+			{
+				fill: () => {
+					calls.push('fill');
+					return 'alpha';
+				},
+			},
+			{
+				root: () => {
+					throw new Refusal('not in a checkout');
+				},
+			},
+		);
+		expect((await run(['spec', 'log'], rootless)).stderr).toEqual(
+			refusedWith('pr spec ', UNPLACED('log'), [
+				'pr spec <SPEC> task log',
+			]),
+		);
+		expect(calls).toEqual([]);
+		const broken = await run(
+			['spec', 'log'],
+			pr({
+				fill: () => {
+					throw new Error('the branch reader broke');
+				},
+			}),
+		);
+		expect(broken.code).toBe(1);
+		expect(broken.stderr).toContain('the branch reader broke');
+		expect(broken.stderr).not.toContain('Try: ');
+		expect(
+			(
+				await run(
+					['claim'],
+					pr({
+						fill: () => {
+							throw new Error('the branch reader broke');
+						},
+					}),
+				)
+			).code,
+		).toBe(1);
+	});
+
+	test("carries an operand filled from a route's group, loaded whole for it, and loads nothing else", async () => {
+		const defined = routedPr({ fill: () => 'alpha' });
+		loaded.length = 0;
+		expect((await run(['log'], defined)).stderr).toEqual(
+			refusedWith('pr ', UNEXPECTED('log'), [
+				'pr spec alpha task log',
+				'pr audit log',
+			]),
+		);
+		expect(loaded).toEqual(['spec']);
+		loaded.length = 0;
+		expect((await run(['spec', 'log'], defined)).stderr).toEqual(
+			refusedWith('pr spec ', UNPLACED('log'), [
+				'pr spec alpha task log',
+			]),
+		);
+		expect(loaded).toEqual(['spec']);
+		loaded.length = 0;
+		expect((await run(['audit', 'lgo'], defined)).stderr).toEqual(
+			refusedWith('pr audit ', UNEXPECTED('lgo'), ['pr audit log']),
+		);
+		expect(loaded).toEqual([]);
+	});
+});
+
+describe('an operand group left without its operand', () => {
+	test('refuses an operand after its verb with the spelling that moves it before the verb, the words after it carried', async () => {
+		expect(await run(['spec', 'show', 'x'])).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith(
+				'pr spec [SPEC] show ',
+				'SPEC goes before the command.',
+				['pr spec x show'],
+			),
+		});
+		expect(
+			await run(['spec', 'task', 'log', 'x', '--text', 'a b']),
+		).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith(
+				'pr spec [SPEC] task log ',
+				'SPEC goes before the command.',
+				["pr spec x task log --text 'a b'"],
+			),
+		});
+	});
+
+	test("names the innermost site left out for an operand after its verb under nested groups, an outer one's word kept", async () => {
+		const nested = pr({ nested: true });
+		expect(
+			await run(['spec', 'x', 'task', 'claim', 'T02'], nested),
+		).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith(
+				'pr spec [SPEC] task [TASK] claim ',
+				'TASK goes before the command.',
+				['pr spec x task T02 claim'],
+			),
+		});
+		expect(await run(['spec', 'task', 'claim', 'T02'], nested)).toEqual(
+			{
+				code: 2,
+				stdout: '',
+				stderr: refusedWith(
+					'pr spec [SPEC] task [TASK] claim ',
+					'TASK goes before the command.',
+					['pr spec <SPEC> task T02 claim'],
+				),
+			},
+		);
+	});
+
+	test('quotes an operand after its verb that names a verb of its group by an alias, and shows no secret value past a -- that quotes an operand', async () => {
+		expect((await run(['spec', 'show', 't'])).stderr).toEqual(
+			refusedWith(
+				'pr spec [SPEC] show ',
+				'SPEC goes before the command.',
+				['pr spec -- t show'],
+			),
+		);
+		expect(
+			(
+				await run(
+					[
+						'spec',
+						'--',
+						'x',
+						'task',
+						'claim',
+						'--token',
+						'hunter2',
+						'T02',
+					],
+					pr({ nested: true }),
+				)
+			).stderr,
+		).toEqual(
+			refusedWith(
+				'pr spec [SPEC] task [TASK] claim ',
+				'TASK goes before the command.',
+				['pr spec -- x task T02 claim --token <TOKEN>'],
+			),
+		);
+	});
+
+	test("keeps Optique's error, not an operand after its verb, for a stray word where the operand was typed", async () => {
+		expect(await run(['spec', 'x', 'show', 'y'])).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith('pr spec [SPEC] show ', UNEXPECTED('y'), []),
+		});
+		expect(
+			await run(
+				['spec', 'x', 'task', 'T01', 'claim', 'T02'],
+				pr({ nested: true }),
+			),
+		).toEqual({
+			code: 2,
+			stdout: '',
+			stderr: refusedWith(
+				'pr spec [SPEC] task [TASK] claim ',
+				UNEXPECTED('T02'),
+				[],
+			),
+		});
+	});
+});

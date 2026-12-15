@@ -72,13 +72,18 @@ describe.each(MODES)('an operand group over a %s value', mode => {
 		});
 	});
 
-	test('takes no word after its verb, nor a second operand', async () => {
-		const stderr = await refuses(['spec', 'status', 'alpha'], 'alpha');
-		expect(stderr).toStartWith(
-			`Usage: fx spec [SPEC] status ${FLAGS}\n`,
-		);
+	test('takes no word after its verb, which names the operand left out and where it goes, nor a second operand', async () => {
+		const stray = await run(['spec', 'status', 'alpha']);
+		expect(stray.code).toBe(2);
+		expect(stray.stderr).toContain('SPEC goes before the command.');
 		await refuses(['spec', 'alpha', 'beta', 'show'], 'beta');
-		await refuses(['spec', 'alpha', 'task', 'claim', 'T02'], 'T02');
+		const nested = await run(['spec', 'alpha', 'task', 'claim', 'T02']);
+		expect(nested.code).toBe(2);
+		expect(nested.stderr).toContain('TASK goes before the command.');
+		await refuses(
+			['spec', 'alpha', 'task', 'T01', 'claim', 'T02'],
+			'T02',
+		);
 	});
 
 	test('quotes the one word after a --, the options after it read as options', async () => {

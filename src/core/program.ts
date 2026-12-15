@@ -1,4 +1,5 @@
 import type { LogLevel } from '@logtape/logtape';
+import { Readable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
 import { merge, object, or } from '@optique/core/constructs';
@@ -69,6 +70,7 @@ import {
 	isTolerant,
 	landing,
 	membersOf,
+	namesOf,
 	scopeOf,
 	screenAt,
 	standIn,
@@ -96,11 +98,15 @@ import { leavesOf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
+import { goesBefore } from './operands.ts';
 import {
+	refusalOf,
 	secretOptions,
-	spellingsFor,
+	siteKey,
+	takesWords,
 	withoutHint,
 } from './spelling.ts';
+import type { Known, RefusedRun } from './spelling.ts';
 import { assertFallback, fallenBack } from './fallback.ts';
 import type {
 	Fallback,
@@ -143,6 +149,14 @@ const VISIBLE_SPACING = ['\n', '\t'];
 const ERROR_LABEL = /^Error: /;
 
 const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
+
+const LEFT_OUT = { word: undefined, value: undefined };
+
+/** A `fill` only spells: what it asks is refused, and it reads no input. */
+const ASKS_NOTHING: Pick<Context, 'prompt' | 'stdin'> = {
+	prompt: () => Promise.reject(new Refusal('A fill asks nothing.')),
+	stdin: Readable.from([]),
+};
 
 /** A refusal as the program reports it: its reason, detail and code. */
 export interface RefusalReport {
@@ -677,12 +691,26 @@ const refused = <C extends Context, T>(
 	return report.code;
 };
 
-function spellingsOf<C extends Context, T>(
+/** The names, aliases too, of the commands of the group at `group`. */
+const verbsAt = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	group: readonly string[] | undefined,
+): string[] => {
+	const parser =
+		group === undefined ? undefined : commandAt(commands, group);
+	return parser === undefined
+		? []
+		: (membersOf(parser) ?? []).flatMap(member =>
+				namesOf(member as CommandParser<never>),
+			);
+};
+
+function refusedRun<C extends Context, T>(
 	{ spec, builderLeaf }: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
-	{ usage }: Program<C>,
+	{ program: { usage }, commands }: Loaded<C>,
 	argv: readonly string[],
 	landed: Landing<C>,
-): string[] {
+): RefusedRun | undefined {
 	const valued = valuedOptions(usage);
 	const stands = landedAt(argv, valued);
 	const lead = argv[stands[0] ?? -1];
@@ -690,16 +718,21 @@ function spellingsOf<C extends Context, T>(
 		lead === builderLeaf
 		|| RESERVED_WORDS.some(word => word === lead)
 	)
-		return [];
+		return undefined;
 	const leaf = leafOf(landed);
-	return spellingsFor({
+	return {
 		program: spec.name,
 		leaves: leavesOf(spec.commands),
 		argv,
 		valued,
 		stands,
 		landing: landed,
-		onLeaf: leaf !== undefined,
+		leaf:
+			leaf === undefined
+				? undefined
+				: // Past its name: a leaf's usage opens on the command itself.
+					{ wordy: takesWords(leaf.usage.slice(1)) },
+		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
 		flags: [
 			...(leaf === undefined
 				? []
@@ -708,7 +741,95 @@ function spellingsOf<C extends Context, T>(
 			...HELP_FLAGS,
 		],
 		secrets: secretOptions(usage),
-	});
+	};
+}
+
+/** What a run's refusal spells its operands from. */
+interface Spelt<C extends Context> {
+	readonly load: Compiled<C, unknown>['load'];
+	/** The tree the run loaded, and where its words landed in it. */
+	readonly tree: Loaded<C>;
+	readonly landed: Landing<C>;
+	/** Built for a `fill` alone: no context is, where none is declared. */
+	readonly context: () => C;
+}
+
+/**
+ * The context an operand's `fill` gets: scoped by each operand group
+ * above its own, over the word the run typed there, else the one that
+ * group's fill answered, else with the operand left out. No `resolve`
+ * runs.
+ */
+async function scopedFor(
+	commands: readonly CommandParser<never>[],
+	site: readonly string[],
+	words: ReadonlyMap<string, string>,
+	base: Context,
+): Promise<Context> {
+	let scoped = base;
+	for (const depth of site.keys()) {
+		if (depth === 0) continue;
+		const above = site.slice(0, depth);
+		const spec = scopeOf(commandAt(commands, above))?.spec;
+		if (spec === undefined) continue;
+		const word = words.get(siteKey(above));
+		const parsed =
+			word === undefined
+				? undefined
+				: await spec.operand.value.parse(word);
+		scoped = spec.over(
+			scoped,
+			parsed?.success === true
+				? { word, value: parsed.value }
+				: LEFT_OUT,
+		);
+	}
+	return scoped;
+}
+
+/**
+ * What is known of each operand group at `sites`, outermost first: its
+ * verbs, and what its `fill` answers, a `Refusal` answering nothing. A
+ * group under the command the run walked into is read from the run's
+ * tree, and any other from one load of its route, by the run's loader.
+ */
+async function knownAt<C extends Context>(
+	{ load, tree, landed, context }: Spelt<C>,
+	sites: readonly (readonly string[])[],
+	typed: ReadonlyMap<string, string>,
+): Promise<Map<string, Known>> {
+	const known = new Map<string, Known>();
+	const words = new Map(typed);
+	const trees = new Map([[landed.path[0], tree.commands]]);
+	let base: Context | undefined;
+	for (const site of sites) {
+		const [top] = site;
+		let commands = trees.get(top);
+		if (commands === undefined) {
+			const deepest = sites.findLast(other => other[0] === top) ?? site;
+			({ commands } = await load(deepest, false));
+			trees.set(top, commands);
+		}
+		const parser = commandAt(commands, site);
+		const fill = scopeOf(parser)?.spec.operand.fill;
+		const held = commands as readonly CommandParser<never>[];
+		const answer =
+			fill === undefined
+				? undefined
+				: await (async () => {
+						base ??= { ...context(), ...ASKS_NOTHING };
+						return fill(await scopedFor(held, site, words, base));
+					})().catch((error: unknown) => {
+						if (!(error instanceof Refusal)) throw error;
+						return undefined;
+					});
+		if (answer !== undefined) words.set(siteKey(site), answer);
+		known.set(siteKey(site), {
+			fill: answer,
+			verbs: verbsAt(commands, site),
+		});
+	}
+	return known;
 }
 
 type Misused<C extends Context> = (
@@ -718,20 +839,32 @@ type Misused<C extends Context> = (
 	shown?: string,
 ) => Promise<void>;
 
-function usageRefusals<C extends Context, T>(
-	compiled: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
-	argv: readonly string[],
-	options: RunOptions,
-	write: RefusalWriters,
-	json: () => boolean,
-): {
+interface UsageRefusals<C extends Context> {
 	readonly misused: Misused<C>;
 	readonly unparsed: (
 		tree: Loaded<C>,
 		opened: readonly string[],
 		landed: Landing<C>,
 	) => (message: string, shown: string) => Promise<void>;
-} {
+	readonly displaced: (
+		tree: Loaded<C>,
+		opened: readonly string[],
+		landed: Landing<C>,
+	) => Promise<number | undefined>;
+	readonly refusedUsage: (
+		tree: Loaded<C>,
+		opened: readonly string[],
+	) => (error: unknown) => Promise<number>;
+}
+
+function usageRefusals<C extends Context, T>(
+	compiled: Pick<Compiled<C, T>, 'spec' | 'builderLeaf' | 'load'>,
+	argv: readonly string[],
+	options: RunOptions,
+	write: RefusalWriters,
+	json: () => boolean,
+	context: () => C,
+): UsageRefusals<C> {
 	const misused: Misused<C> = async (tree, opened, refusal, shown) => {
 		const { message, detail, try: spellings } = refusal;
 		await usageLine(options, tree, opened, write.err);
@@ -746,21 +879,82 @@ function usageRefusals<C extends Context, T>(
 		);
 	};
 
+	/**
+	 * `spellings` written, each operand the run left out filled that can
+	 * be.
+	 */
+	const written = async (
+		tree: Loaded<C>,
+		landed: Landing<C>,
+		{ wrong, spellings }: ReturnType<typeof refusalOf>,
+	) => {
+		const sites = new Map(
+			spellings
+				.flatMap(({ sites: passed }) => passed)
+				.toSorted((a, b) => a.length - b.length)
+				.map(group => [siteKey(group), group]),
+		);
+		const typed = new Map(
+			landed.operands.flatMap(({ group, word }) =>
+				word === undefined
+				|| (wrong?.kind === 'verb' && wrong.site.group === group)
+					? []
+					: [[siteKey(group), word] as const],
+			),
+		);
+		const known = await knownAt(
+			{ load: compiled.load, tree, landed, context },
+			[...sites.values()],
+			typed,
+		);
+		return spellings.map(({ spell }) => spell(known));
+	};
+
 	return {
 		misused,
-		unparsed: (tree, opened, landed) => (message, shown) => {
-			const spellings = spellingsOf(
-				compiled,
-				tree.program,
-				argv,
-				landed,
-			);
-			return misused(
+		unparsed: (tree, opened, landed) => async (message, shown) => {
+			const run = refusedRun(compiled, tree, argv, landed);
+			if (run === undefined)
+				return misused(tree, opened, { message, detail: [] }, shown);
+			const read = refusalOf(run);
+			const refusal = {
+				message,
+				detail: [],
+				try: await written(tree, landed, read),
+			};
+			return read.wrong?.kind === 'operand'
+				? misused(tree, opened, {
+						...refusal,
+						message: goesBefore(read.wrong.site.metavar),
+					})
+				: misused(tree, opened, refusal, shown);
+		},
+		displaced: async (tree, opened, landed) => {
+			if (
+				landed.operands.at(-1)?.word === undefined
+				|| leafOf(landed) !== undefined
+			)
+				return undefined;
+			const run = refusedRun(compiled, tree, argv, landed);
+			const read = run === undefined ? undefined : refusalOf(run);
+			if (read?.wrong?.kind !== 'verb') return undefined;
+			const error = unplaced(options, read.wrong.site.word);
+			await misused(
 				tree,
 				opened,
-				{ message, detail: [], try: spellings },
-				shown,
+				{
+					message: parseError([error]),
+					detail: [],
+					try: await written(tree, landed, read),
+				},
+				error,
 			);
+			return REFUSED;
+		},
+		refusedUsage: (tree, opened) => async error => {
+			if (!(error instanceof UsageError)) throw error;
+			await misused(tree, opened, error);
+			return error.exitCode;
 		},
 	};
 }
@@ -1434,23 +1628,14 @@ async function runIn<C extends Context, T>(
 	// root's synopsis, or the opened command's own grammar. Optique would
 	// put the root's full grammar there, so the error is held until the
 	// usage is out.
-	const { misused, unparsed } = usageRefusals(
+	const { misused, unparsed, displaced, refusedUsage } = usageRefusals(
 		compiled,
 		argv,
 		options,
 		{ out: writeOut, err: writeErr },
 		() => json,
+		() => lexical(argv),
 	);
-
-	// A usage error a planner or a screen's operand throws, under the
-	// usage of the command the words opened.
-	const refusedUsage =
-		(tree: Loaded<C>, opened: readonly string[]) =>
-		async (error: unknown) => {
-			if (!(error instanceof UsageError)) throw error;
-			await misused(tree, opened, error);
-			return error.exitCode;
-		};
 
 	// Help is judged by the tree the run parses, so a lazy group's own
 	// option takes a help flag as its value.
@@ -1557,6 +1742,10 @@ async function runIn<C extends Context, T>(
 				: await place(program, read.words(argv));
 		const opened = reached(loaded.commands, read, argv, placed, landed);
 		tolerate(isTolerant(commandAt(loaded.commands, opened)));
+		// A verb in an operand's place is refused before the group's
+		// screen opens, so the words read alike on and off a terminal.
+		const stray = await displaced(closed, opened, landed);
+		if (stray !== undefined) return stray;
 		const path = read.plainWords(argv);
 		const shown = onTerminal
 			? screenOf(loaded.commands, read, argv)

@@ -151,7 +151,7 @@ describe('leavesOf', () => {
 					description: 'Take it down.',
 					load: never,
 					unbuilt: true,
-				} as Route,
+				},
 			],
 		});
 		expect(

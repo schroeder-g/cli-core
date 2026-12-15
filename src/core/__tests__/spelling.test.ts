@@ -9,6 +9,7 @@ import {
 	near,
 	secretOptions,
 	spellingsFor,
+	takesWords,
 	withoutHint,
 } from '../spelling.ts';
 import type { RefusedRun } from '../spelling.ts';
@@ -156,7 +157,7 @@ describe('secretOptions', () => {
 describe('spellingsFor', () => {
 	const refusedRun = (
 		argv: readonly string[],
-		landing: RefusedRun['landing'],
+		landing: Pick<RefusedRun['landing'], 'path' | 'read'>,
 		over: Partial<RefusedRun> = {},
 	): RefusedRun => {
 		const valued = new Set(['--service', '--config']);
@@ -166,8 +167,9 @@ describe('spellingsFor', () => {
 			argv,
 			valued,
 			stands: landedAt(argv, valued),
-			landing,
-			onLeaf: true,
+			landing: { operands: [], ...landing },
+			leaf: { wordy: false },
+			verbs: [],
 			flags: ['--dry-run', '--config'],
 			secrets: new Map(),
 			...over,
@@ -186,6 +188,20 @@ describe('spellingsFor', () => {
 		).toEqual(['fx dev start -sq --fresh']);
 	});
 
+	test('masks the value of an option named as a secret that the loaded usage does not hold', () => {
+		expect(
+			spellingsFor(
+				refusedRun(
+					['stop', '--token', 'S3CRET', '--api-token=abc', '--now'],
+					{ path: [], read: 0 },
+					{ leaf: undefined },
+				),
+			),
+		).toEqual([
+			'fx dev stop --token <VALUE> --api-token=<VALUE> --now',
+		]);
+	});
+
 	test('spells nothing for a word a leaf refuses, a word after --, or a run wholly read', () => {
 		const landing = { path: ['doctor'], read: 1 };
 		for (const argv of [
@@ -194,5 +210,25 @@ describe('spellingsFor', () => {
 			['doctor'],
 		])
 			expect(spellingsFor(refusedRun(argv, landing))).toEqual([]);
+	});
+});
+
+describe('takesWords', () => {
+	test('answers whether a usage reads a word of its own, however deep', () => {
+		expect(
+			takesWords([
+				{ type: 'option', names: ['--fresh'] },
+				{
+					type: 'optional',
+					terms: [{ type: 'argument', metavar: 'KEY' }],
+				},
+			]),
+		).toBe(true);
+		expect(
+			takesWords([
+				{ type: 'command', name: 'start' },
+				{ type: 'option', names: ['--owner'], metavar: 'OWNER' },
+			]),
+		).toBe(false);
 	});
 });

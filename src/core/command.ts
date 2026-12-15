@@ -374,6 +374,14 @@ export interface OperandSpec<V, C extends Context = Context> {
 	 * after the group's name.
 	 */
 	readonly resolve?: Resolver<C>;
+	/**
+	 * Spells the operand in a refusal's `Try:` lines where the run left
+	 * it out; no run reads it and `resolve` is not called. `ctx` is a
+	 * screen's, so `dryRun`, `json` and `yes` are false, scoped by the
+	 * operands above; its `prompt` refuses and its `stdin` is empty. A
+	 * `Refusal` answers none; any other error ends the run.
+	 */
+	readonly fill?: (ctx: C) => Awaitable<string | undefined>;
 }
 
 /** An operand as its group's verbs plan over it; neither when untyped. */
