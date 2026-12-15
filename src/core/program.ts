@@ -5,7 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
 import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
-import type { DocEntry, DocFragment } from '@optique/core/doc';
+import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
 import {
 	map,
@@ -108,6 +108,7 @@ import {
 	matching,
 } from './describe.ts';
 import { declareEffects } from './effects.ts';
+import { overEntries } from './marks.ts';
 import type { Whole } from './describe.ts';
 import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
@@ -121,14 +122,14 @@ import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
-	isSecretTerm,
+	isSecretEntry,
 	optionsOf,
 	refusalOf,
 	siteKey,
 	takesWords,
 	withoutHint,
 } from './spelling.ts';
-import type { Known, RefusedRun } from './spelling.ts';
+import type { Known, Options, RefusedRun } from './spelling.ts';
 import {
 	assertFallback,
 	fallenBack,
@@ -140,7 +141,7 @@ import type {
 	FallbackNote,
 	FallbackRun,
 } from './fallback.ts';
-import { assertRoutes, routed } from './routes.ts';
+import { assertRoutes, isRouted, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
 import {
@@ -852,6 +853,7 @@ function refusedRun<C extends Context, T>(
 	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
 	const globals = globalsOf(spec.globals).usage;
+	const read = new Map<string, Options>();
 	return {
 		program: spec.name,
 		leaves: leavesOf(spec.commands),
@@ -865,18 +867,23 @@ function refusedRun<C extends Context, T>(
 				: // Past its name: a leaf's usage opens on the command itself.
 					{ wordy: takesWords(leaf.usage.slice(1)) },
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
-		flags: [
-			...(leaf === undefined
-				? []
-				: extractOptionNames(leaf.usage, true)),
-			...extractOptionNames(globals, true),
-			...HELP_FLAGS,
-		],
 		options: path => {
+			const key = siteKey(path);
 			const at = commandAt(commands, path);
 			const own =
-				at === undefined || membersOf(at) !== undefined ? [] : at.usage;
-			return optionsOf([...own, ...globals], HELP_FLAGS);
+				at === undefined || membersOf(at) !== undefined
+					? undefined
+					: at.usage;
+			const found =
+				read.get(key)
+				?? optionsOf(
+					[...(own ?? []), ...globals],
+					HELP_FLAGS,
+					// A routed leaf may be its stand-in, which reads nothing.
+					own !== undefined && !isRouted(spec.commands, path),
+				);
+			read.set(key, found);
+			return found;
 		},
 	};
 }
@@ -1128,17 +1135,13 @@ const parseError = (lines: readonly string[]) =>
 		.trim()
 		.replace(ERROR_LABEL, '');
 
-const entryUnrevealing = (entry: DocEntry): DocEntry => {
-	return isSecretTerm(entry.term)
-		? { ...entry, default: undefined, choices: undefined }
-		: entry;
-};
-
 /** `fragment`, a secret option's or argument's default and choices cut. */
 const unrevealing = (fragment: DocFragment): DocFragment =>
-	fragment.type === 'entry'
-		? { ...entryUnrevealing(fragment), type: 'entry' }
-		: { ...fragment, entries: fragment.entries.map(entryUnrevealing) };
+	overEntries(fragment, entry =>
+		isSecretEntry(entry)
+			? { ...entry, default: undefined, choices: undefined }
+			: entry,
+	);
 
 const variablesSection = (
 	variables: readonly VariableDescription[],

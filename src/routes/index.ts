@@ -11,6 +11,7 @@ import {
 	declaredOf,
 	isBuilt,
 	isRoute,
+	scopeOf,
 } from '../core/builders.ts';
 import { nameOf } from '../core/command.ts';
 import type {
@@ -33,7 +34,10 @@ export interface Routes {
 	/** `routes.gen.ts`, beside the entry. */
 	readonly file: string;
 	readonly text: string;
-	/** Each command under a group that loads with its group alone. */
+	/**
+	 * Each command under a group that loads with its group alone, and
+	 * each operand group whose operand no module exports apart.
+	 */
 	readonly notes: readonly string[];
 	readonly commands: number;
 	readonly groups: number;
@@ -80,6 +84,7 @@ interface Node {
 	readonly group?: {
 		readonly operand?: OperandManifest;
 		readonly footer?: string | readonly string[];
+		readonly scope?: Export;
 		readonly whole: Export;
 		readonly members: readonly Node[];
 	};
@@ -127,7 +132,19 @@ const aliasesOf = (parser: CommandParser<never>): readonly string[] => {
 	return term?.type === 'command' ? (term.aliases ?? []) : [];
 };
 
-/** Each command the modules under `dir` export, keyed by identity. */
+/** Whether `value` holds an operand and an `over`, as a scope does. */
+const isScope = (
+	value: unknown,
+): value is { readonly operand: unknown; readonly over: unknown } =>
+	typeof value === 'object'
+	&& value !== null
+	&& 'operand' in value
+	&& 'over' in value;
+
+/**
+ * Each command and each operand scope the modules under `dir` export,
+ * keyed by identity.
+ */
 async function exportsUnder(dir: string) {
 	const paths = [...new Bun.Glob(SOURCES).scanSync({ cwd: dir })]
 		.filter(isSource)
@@ -141,7 +158,7 @@ async function exportsUnder(dir: string) {
 			},
 		)) as Record<string, unknown>;
 		for (const [name, value] of Object.entries(module)) {
-			if (!isCommand(value)) continue;
+			if (!isCommand(value) && !isScope(value)) continue;
 			const at = exported.get(value) ?? [];
 			if (!at.some(other => other.path === path))
 				at.push({ path, name });
@@ -177,6 +194,31 @@ export async function routesOf({
 		if (at.length > 1)
 			throw new Refusal(
 				`${words} is exported by ${at.map(({ path }) => path).join(' and ')}: export it from one`,
+			);
+		return at[0];
+	};
+
+	/** Where the operand group `parser` is scoped apart from its verbs. */
+	const scopeExportOf = (
+		parser: CommandParser<never>,
+		words: string,
+	): Export | undefined => {
+		const spec = scopeOf(parser)?.spec;
+		if (spec === undefined) return undefined;
+		const at = [...exports].flatMap(([value, found]) =>
+			isScope(value)
+			&& value.operand === spec.operand
+			&& value.over === spec.over
+				? found
+				: [],
+		);
+		if (at.length > 1)
+			throw new Refusal(
+				`${words}'s operand and over are exported by ${at.map(({ path }) => path).join(' and ')}: export them from one`,
+			);
+		if (at.length === 0)
+			notes.push(
+				`${words} loads whole past its operand: no module exports its operand and over apart`,
 			);
 		return at[0];
 	};
@@ -233,6 +275,7 @@ export async function routesOf({
 		if (found === undefined)
 			throw new Refusal(`${words} is a group no module exports`);
 		groups += 1;
+		const scope = scopeExportOf(parser, words);
 		const path = [...above, named.name];
 		const members: Node[] = [];
 		for (const inner of declared.members)
@@ -242,6 +285,7 @@ export async function routesOf({
 			group: {
 				operand: declared.operand,
 				footer: declared.footer,
+				scope,
 				whole: found,
 				members,
 			},
@@ -292,6 +336,8 @@ function nodeLines(node: Node, depth: number): string[] {
 			lines.push(
 				`${inner}footer: ${typeof footer === 'string' ? quoted(footer) : `[${footer.map(quoted).join(', ')}]`},`,
 			);
+		if (group.scope !== undefined)
+			lines.push(`${inner}scope: ${loader(group.scope)},`);
 		lines.push(
 			`${inner}whole: ${loader(group.whole)},`,
 			`${inner}members: [`,
