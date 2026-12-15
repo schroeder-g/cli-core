@@ -43,6 +43,50 @@ describe('routesOf', () => {
 		]);
 	});
 
+	/** A tree whose operand group `spec` reads its operand by `scope`. */
+	const scoping = (files: Record<string, string>) =>
+		tree({
+			'index.ts': `import { spec } from './spec.ts';\nexport const COMMANDS = [spec];`,
+			'spec.ts': `import { SCOPE } from './scope.ts';\nexport const spec = builders().operandGroup({ name: 'spec', description: 'Spec.', ...SCOPE, commands: [${leafOf('show')}] });`,
+			'scope.ts': `export const SCOPE = { operand: { metavar: 'SPEC', value: { mode: 'sync', metavar: 'SPEC', placeholder: '', parse: input => ({ success: true, value: input }), format: value => value } }, over: ctx => ctx };`,
+			...files,
+		});
+
+	test('notes an operand group whose operand and over no module exports apart', async () => {
+		const root = scoping({
+			'spec.ts': `export const spec = builders().operandGroup({ name: 'spec', description: 'Spec.', operand: { metavar: 'SPEC', value: { mode: 'sync', metavar: 'SPEC', placeholder: '', parse: input => ({ success: true, value: input }), format: value => value } }, over: ctx => ctx, commands: [${leafOf('show')}] });`,
+		});
+		const { text, notes } = await routesOf({
+			entry: join(root, 'index.ts'),
+		});
+		expect(text).not.toContain('scope:');
+		expect(notes).toEqual([
+			'spec loads whole past its operand: no module exports its operand and over apart',
+			'spec show loads with its group',
+		]);
+	});
+
+	test("reads an operand group's scope from the module that exports it", async () => {
+		const root = scoping({});
+		const { text, notes } = await routesOf({
+			entry: join(root, 'index.ts'),
+		});
+		expect(text).toContain(
+			'scope: () => import("./scope.ts").then(module => module.SCOPE),',
+		);
+		expect(notes).toEqual(['spec show loads with its group']);
+	});
+
+	test("refuses an operand group's scope two modules export", async () => {
+		const root = scoping({
+			'again.ts': `export { SCOPE } from './scope.ts';`,
+		});
+		await refused(
+			routesOf({ entry: join(root, 'index.ts') }),
+			"spec's operand and over are exported by again.ts and scope.ts: export them from one",
+		);
+	});
+
 	test('answers the same bytes each time', async () => {
 		const first = await routesOf({ entry: COMMANDS_ENTRY });
 		const second = await routesOf({ entry: COMMANDS_ENTRY });

@@ -10,7 +10,6 @@ import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './program.ts';
-import { namesSecret } from './spelling.ts';
 
 interface FieldFacts {
 	readonly description?: string;
@@ -117,18 +116,13 @@ const namedOf = (field: Field): FieldDescription => {
 
 const fieldOf = (field: Field): FieldDescription => {
 	const { description, choices, staticDefault } = field;
-	const secret =
-		field.secret || namesSecret(field.names, field.metavar);
+	const { secret } = field;
 	const { required, ...named } = namedOf(field);
 	return {
 		...named,
 		...(description === '' ? {} : { description }),
-		...(choices === undefined || secret
-			? {}
-			: { choices: [...choices] }),
-		...(staticDefault === undefined || secret
-			? {}
-			: { default: staticDefault }),
+		...(choices === undefined ? {} : { choices: [...choices] }),
+		...(staticDefault === undefined ? {} : { default: staticDefault }),
 		...(field.computedDefault === true ? { computed: true } : {}),
 		required,
 		...(field.kind === 'multi' ? { repeats: true } : {}),

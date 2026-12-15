@@ -12,10 +12,17 @@ import {
 } from '../../routes/__tests__/kit.ts';
 import type { KitContext } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import type { Route } from '../command.ts';
+import {
+	declaredDescription,
+	declaredOf,
+	scopeOf,
+} from '../builders.ts';
+import { nameOf } from '../command.ts';
+import type { CommandParser, Context, Route } from '../command.ts';
 import { commands } from '../program.ts';
 import { manifestAt } from '../routes.ts';
 import { config } from './fixture.ts';
+import { operandProgram, runOf as runOperands } from './operands.ts';
 
 const { program } = commands(config).over<KitContext>();
 
@@ -38,6 +45,14 @@ const recorded = (
 						group: {
 							...route.group,
 							whole: recording(words, route.group.whole),
+							...(route.group.scope === undefined
+								? {}
+								: {
+										scope: recording(
+											`${words} scope`,
+											route.group.scope,
+										),
+									}),
 							members: recorded(route.group.members, path),
 						},
 					}),
@@ -161,6 +176,54 @@ describe('a program over routes', () => {
 			expect((await asEager(argv, [])).code).toBe(0);
 	});
 
+	test('prints the same page for help on a leaf past operand groups as for its help flag, each operand after its group', async () => {
+		const pages = new Map<string, string>();
+		const claim =
+			'Usage: ft spec [SPEC] task [TASK] claim [--owner OWNER] ';
+		for (const [path, usage, loaded] of [
+			[['spec', 'show'], 'Usage: ft spec [SPEC] show ', 'spec show'],
+			[
+				['spec', 'alpha', 'show'],
+				'Usage: ft spec [SPEC] show ',
+				'spec show',
+			],
+			[['spec', 'task', 'claim'], claim, 'spec task claim'],
+			[
+				['spec', 'alpha', 'task', 'T02', 'claim'],
+				claim,
+				'spec task claim',
+			],
+		] as const) {
+			const asked = await asEager(['help', ...path], [loaded]);
+			const flagged = await asEager([...path, '--help'], [loaded]);
+			expect({ path, help: asked.stdout }).toEqual({
+				path,
+				help: flagged.stdout,
+			});
+			expect(asked.stdout).toStartWith(usage);
+			pages.set(path.join(' '), asked.stdout);
+		}
+		const fx = runOperands(operandProgram());
+		for (const path of [
+			['spec', 'status'],
+			['spec', 'beta', 'status'],
+			['spec', 'task', 'claim'],
+			['spec', 'alpha', 'task', 'alpha-T01', 'claim'],
+			['spec', '--', 'alpha', 'task', '--', 'alpha-T01', 'claim'],
+		]) {
+			const asked = await fx(['help', ...path]);
+			const flagged = await fx([...path, '--help']);
+			expect({ path, help: asked.stdout }).toEqual({
+				path,
+				help: flagged.stdout,
+			});
+			expect(asked.stdout).toMatch(/^Usage: fx spec \[SPEC\] /);
+		}
+		expect(pages.get('spec task claim')).toBe(
+			pages.get('spec alpha task T02 claim'),
+		);
+	});
+
 	test('loads every command under the group the builder opens at (R6)', async () => {
 		LOADED.length = 0;
 		await routed.tree(['i', 'deploy']);
@@ -177,8 +240,6 @@ describe('a program over routes', () => {
 				'spec show',
 				'spec status',
 				'spec task',
-				'spec task claim',
-				'spec task log',
 			].toSorted(),
 		);
 		expect(JSON.stringify(all.usage)).toBe(
@@ -210,8 +271,8 @@ describe('a program over routes', () => {
 		expect(stdout).toContain('take\0Take a snapshot.\0');
 	});
 
-	test('loads an operand group for its operand and its verbs’ context, and the verb alone (R9)', async () => {
-		const loaded = ['spec', 'spec task', 'spec task claim'];
+	test('loads the scope of each operand group past its operand, never its whole, and the verb alone (R9)', async () => {
+		const loaded = ['spec scope', 'spec task scope', 'spec task claim'];
 		const { stdout } = await asEager(
 			['spec', 'alpha', 'task', 'T02', 'claim', '--owner', 'al'],
 			loaded,
@@ -234,13 +295,51 @@ describe('a program over routes', () => {
 		expect(offered.stdout).toContain('bo\0');
 		const operands = await asEager(
 			['completion', 'zsh', 'spec', ''],
-			['spec'],
+			['spec scope'],
 		);
 		expect(operands.stdout).toContain('alpha\0');
+		const verbs = await asEager(
+			['completion', 'zsh', 'spec', 'alpha', 'task', 'T02', ''],
+			['spec scope', 'spec task scope'],
+		);
+		expect(verbs.stdout).toContain('claim\0');
 		await asEager(
 			['spec', '--', 'beta', 'show'],
-			['spec', 'spec show'],
+			['spec scope', 'spec show'],
 		);
+		const refused = await asEager(
+			['spec', 'gamma', 'show'],
+			['spec scope', 'spec show'],
+		);
+		expect(refused.code).toBe(2);
+	});
+
+	test('loads an operand group whole for a run that stops past its operand, and for a group no scope reads', async () => {
+		await asEager(['spec', 'alpha'], ['spec']);
+		const unscoped = program({
+			name: 'ft',
+			commands: recorded(
+				ROUTES.map(route =>
+					route.name === 'spec'
+						? {
+								...route,
+								group: { ...route.group, scope: undefined },
+							}
+						: route,
+				),
+			),
+			session,
+		});
+		LOADED.length = 0;
+		const { stdout } = await runCaptured(
+			unscoped.run,
+			['spec', 'alpha', 'show'],
+			{ load: hermetic(config) },
+		);
+		expect({ stdout, loaded: LOADED }).toEqual({
+			stdout: 'show alpha\n',
+			loaded: ['spec', 'spec show'],
+		});
 	});
 
 	test('refuses a route that has nothing to load, as the program is built', () => {
@@ -266,6 +365,80 @@ describe('a program over routes', () => {
 			}),
 		).toThrow('bad lost has nothing to load');
 	});
+});
+
+/**
+ * The route of `parser`, each loader recording its words: a leaf by
+ * itself, a group by its whole and, reading an operand, by its scope.
+ */
+function routeOf(
+	parser: CommandParser<Context>,
+	above: readonly string[] = [],
+): Route<Context> {
+	const name = nameOf(parser);
+	const words = [...above, name].join(' ');
+	const base = { name, description: declaredDescription(parser) ?? '' };
+	const declared = declaredOf(parser);
+	if (declared === undefined)
+		return { ...base, load: recording(words, () => parser) };
+	const spec = scopeOf(parser)?.spec;
+	return {
+		...base,
+		group: {
+			...(declared.operand === undefined
+				? {}
+				: { operand: declared.operand }),
+			...(spec === undefined
+				? {}
+				: { scope: recording(`${words} scope`, () => spec) }),
+			whole: recording(words, () => parser),
+			members: (declared.members as CommandParser<Context>[]).map(
+				member => routeOf(member, [...above, name]),
+			),
+		},
+	};
+}
+
+test('an operand group past its operand reads it by its scope, a nested operand deriving from it, as the eager tree does', async () => {
+	const fx = operandProgram();
+	const routed = commands(config)
+		.over()
+		.program({
+			name: 'fx',
+			commands: fx.commands.map(member => routeOf(member)),
+			session: () => ({
+				context: base => ({ ...base, root: process.cwd() }),
+			}),
+		});
+	for (const [argv, loaded] of [
+		[
+			['completion', 'zsh', 'spec', 'beta', 'task', ''],
+			['spec scope', 'spec task scope'],
+		],
+		[
+			['spec', 'alpha', 'task', 'alpha-T01', 'claim', '--owner', 'x'],
+			['spec scope', 'spec task scope', 'spec task claim'],
+		],
+		[
+			['spec', 'beta', 'task', 'log'],
+			['spec scope', 'spec task scope', 'spec task log'],
+		],
+	] as const) {
+		LOADED.length = 0;
+		const { code, stdout, stderr } = await runCaptured(
+			routed.run,
+			argv,
+			{ load: hermetic(config) },
+		);
+		const eager = await runOperands(fx)(argv);
+		expect({ argv, code, stdout, stderr, loaded: LOADED }).toEqual({
+			argv,
+			code: eager.code,
+			stdout: eager.stdout,
+			stderr: eager.stderr,
+			loaded: [...loaded],
+		});
+	}
 });
 
 describe('the running program over routes', () => {

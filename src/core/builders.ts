@@ -25,6 +25,7 @@ import type {
 	Member,
 	OperandGroupSpec,
 	OperandManifest,
+	OperandScope,
 	Planner,
 	Route,
 	Screen,
@@ -575,11 +576,12 @@ const unloaded = (name: string) => () => {
  * The command `route` stands for, as help and completion show it: a
  * leaf that takes nothing, unbuilt where its route says so, or a group
  * of `commands`, its members' stand-ins by default, its operand read as
- * any word.
+ * any word unless `scope` reads it.
  */
 export function standIn<C extends Context>(
 	route: Route<C>,
 	commands?: readonly CommandParser<C>[],
+	scope?: OperandScope<C>,
 ): CommandParser<C> {
 	const { group, operandGroup } = builders<C>();
 	const { name, description, aliases = [] } = route;
@@ -610,10 +612,11 @@ export function standIn<C extends Context>(
 				footer,
 				aliases,
 				commands: held,
-				operand: {
+				operand: scope?.operand ?? {
 					...operand,
 					value: string({ metavar: operand.metavar }),
 				},
-				over: ctx => ctx,
+				over: (ctx, typed) =>
+					scope === undefined ? ctx : (scope.over(ctx, typed) as C),
 			});
 }

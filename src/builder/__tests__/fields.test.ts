@@ -17,6 +17,7 @@ import {
 import { choice, integer, string } from '@optique/core/valueparser';
 
 import { builders } from '../../core/builders.ts';
+import { secret } from '../../core/command.ts';
 import type { Context } from '../../core/command.ts';
 import { fixtureTree } from '../../testing/index.ts';
 import {
@@ -28,10 +29,11 @@ import {
 	toArgv,
 } from '../fields.ts';
 import type { Field } from '../fields.ts';
+import { operandsAsked } from '../operands.ts';
 
 const PORT_DEFAULT = 9000;
 
-const { leaf } = builders<Context>();
+const { leaf, operandGroup } = builders<Context>();
 
 interface Shaped {
 	readonly kind: Field['kind'];
@@ -237,6 +239,122 @@ describe('builder fields match the parser', () => {
 				secret: false,
 			},
 		]);
+	});
+});
+
+describe('a secret field', () => {
+	test('is one that takes a free value and is named by a credential word, or one its author marked: never a switch or a choice by its name, and it carries no default and no choices', async () => {
+		const fields = await form(
+			fx(
+				object({
+					key: withDefault(
+						option('--api-key', string({ metavar: 'K' })),
+						'PLACEHOLDER',
+					),
+					jwt: optional(option('--jwt', string({ metavar: 'J' }))),
+					tests: optional(flag('--pass-with-no-tests')),
+					open: optional(flag('--no-auth')),
+					sort: withDefault(
+						option(
+							'--sort-key',
+							choice(['name', 'date'], { metavar: 'SORT' }),
+						),
+						'name',
+					),
+					way: secret(
+						withDefault(
+							option(
+								'--way',
+								choice(['w-one', 'w-two'], { metavar: 'WAY' }),
+							),
+							'w-one',
+						),
+					),
+					hush: secret(optional(flag('--hush'))),
+				}),
+			),
+			['fx'],
+		);
+		expect(fields.slice(0, 7).map(shape)).toEqual([
+			{
+				kind: 'value',
+				names: ['--api-key'],
+				metavar: 'K',
+				required: false,
+				secret: true,
+			},
+			{
+				kind: 'value',
+				names: ['--jwt'],
+				metavar: 'J',
+				required: false,
+				secret: true,
+			},
+			{
+				kind: 'flag',
+				names: ['--pass-with-no-tests'],
+				required: false,
+				secret: false,
+			},
+			{
+				kind: 'flag',
+				names: ['--no-auth'],
+				required: false,
+				secret: false,
+			},
+			{
+				kind: 'choice',
+				names: ['--sort-key'],
+				metavar: 'SORT',
+				choices: ['name', 'date'],
+				required: false,
+				secret: false,
+				staticDefault: 'name',
+			},
+			{
+				kind: 'value',
+				names: ['--way'],
+				metavar: 'WAY',
+				required: false,
+				secret: true,
+			},
+			{
+				kind: 'flag',
+				names: ['--hush'],
+				required: false,
+				secret: false,
+			},
+		]);
+	});
+
+	test('is an operand its metavar names, a choice aside', () => {
+		const held = (name: string, value: ReturnType<typeof string>) =>
+			operandGroup({
+				name,
+				description: 'Work in one.',
+				operand: { metavar: 'API_KEY', value },
+				over: ctx => ctx,
+				commands: [
+					leaf({
+						name: 'open',
+						description: 'Open it.',
+						plan: nothing,
+					}),
+				],
+			});
+
+		const commands = [
+			held('vault', string({ metavar: 'API_KEY' })),
+			held('ring', choice(['a', 'b'], { metavar: 'API_KEY' })),
+		];
+		expect(
+			[
+				['vault', 'open'],
+				['ring', 'open'],
+			].map(path =>
+				operandsAsked(commands, path).map(({ secret: is }) => is),
+			),
+		).toEqual([[true], [false]]);
 	});
 });
 

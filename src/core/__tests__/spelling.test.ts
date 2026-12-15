@@ -5,8 +5,11 @@ import { runAsync } from '@optique/run';
 
 import { landedAt } from '../landed.ts';
 import { leavesOf } from '../leaves.ts';
+import { markedSecret } from '../marks.ts';
 import {
-	markedSecret,
+	isSecretEntry,
+	isSecretTerm,
+	namesSecret,
 	near,
 	optionsOf,
 	spellingsFor,
@@ -122,9 +125,77 @@ describe('withoutHint', () => {
 	});
 });
 
+describe('the secret rule', () => {
+	test('reads a secret from a credential word of a name or a metavar, and from no word that only holds one', () => {
+		for (const [names, metavar] of [
+			[['--api-key'], 'VALUE'],
+			[['--auth'], 'VALUE'],
+			[['--credential'], 'VALUE'],
+			[['-p', '--pass'], 'VALUE'],
+			[['--key'], 'VALUE'],
+			[['--gh-token'], 'T'],
+			[[], 'API_KEY'],
+			[['--login'], 'CREDENTIALS'],
+			[['--passwd'], 'VALUE'],
+			[['--db-pwd'], 'VALUE'],
+			[['--jwt'], 'VALUE'],
+			[['--bearer'], 'VALUE'],
+			[['--cookie'], 'VALUE'],
+			[['--dsn'], 'VALUE'],
+		] as const)
+			expect([names, namesSecret(names, metavar)]).toEqual([
+				names,
+				true,
+			]);
+		for (const [names, metavar] of [
+			[['--author'], 'NAME'],
+			[['--passthrough'], undefined],
+			[['--keyboard'], 'LAYOUT'],
+			[['--bypass'], undefined],
+			[[], 'BRANCH'],
+		] as const)
+			expect([names, namesSecret(names, metavar)]).toEqual([
+				names,
+				false,
+			]);
+	});
+
+	test('holds for a term that takes a free value alone: a switch is a secret by no name and no mark, a choice by its mark alone', () => {
+		const valued = {
+			type: 'option',
+			names: ['--sort-key'],
+			metavar: 'KEY',
+		} as const;
+		const switched = { type: 'option', names: ['--no-auth'] } as const;
+		const plain = {
+			type: 'option',
+			names: ['--with'],
+			metavar: 'WORD',
+		} as const;
+		const chosen = { type: 'text', text: 'name, date' } as const;
+		expect(
+			[valued, switched, markedSecret(switched), plain].map(
+				isSecretTerm,
+			),
+		).toEqual([true, false, false, false]);
+		expect(isSecretTerm(markedSecret(plain))).toBe(true);
+		expect(isSecretTerm({ type: 'argument', metavar: 'TOKEN' })).toBe(
+			true,
+		);
+		expect(isSecretEntry({ term: valued })).toBe(true);
+		expect(isSecretEntry({ term: valued, choices: [chosen] })).toBe(
+			false,
+		);
+		expect(
+			isSecretEntry({ term: markedSecret(valued), choices: [chosen] }),
+		).toBe(true);
+		expect(isSecretEntry({ term: switched })).toBe(false);
+	});
+});
+
 describe('optionsOf', () => {
-	test('answers every option name at any depth, and each name of a secret one that takes a value with its metavar: one named so, or one its author marked', () => {
-		const { names, secrets } = optionsOf(
+	test('answers every option name at any depth, which take a value and by what metavar, and which of those are secret: named so, or marked', () => {
+		const { names, valued, secrets, whole } = optionsOf(
 			[
 				markedSecret({
 					type: 'option',
@@ -154,23 +225,24 @@ describe('optionsOf', () => {
 			],
 			['-h'],
 		);
-		expect([...secrets]).toEqual([
-			['-w', 'WORD'],
-			['--with', 'WORD'],
-			['-t', 'TOKEN'],
-			['--token', 'TOKEN'],
-			['--key', 'PASSWORD'],
-		]);
-		expect([...names]).toEqual([
-			'-h',
-			'-w',
-			'--with',
-			'-t',
-			'--token',
-			'--key',
-			'--service',
-			'--secret',
-		]);
+		expect(whole).toBe(true);
+		for (const [name, metavar, secret] of [
+			['-w', 'WORD', true],
+			['--with', 'WORD', true],
+			['-t', 'TOKEN', true],
+			['--token', 'TOKEN', true],
+			['--key', 'PASSWORD', true],
+			['--service', 'S', false],
+			['--secret', undefined, false],
+			['-h', undefined, false],
+		] as const)
+			expect([
+				name,
+				names.has(name),
+				valued.get(name),
+				secrets.has(name),
+			]).toEqual([name, true, metavar, secret]);
+		expect(names.size).toBe(8);
 	});
 });
 
@@ -190,7 +262,6 @@ describe('spellingsFor', () => {
 			landing: { operands: [], ...landing },
 			leaf: { wordy: false },
 			verbs: [],
-			flags: ['--dry-run', '--config'],
 			options: () => optionsOf([], ['--dry-run', '--config']),
 			...over,
 		};
@@ -202,7 +273,19 @@ describe('spellingsFor', () => {
 				refusedRun(
 					['dev', 'start', '-sq', '--frehs'],
 					{ path: ['dev', 'start'], read: 2 },
-					{ flags: ['-s', '--service', '--fresh', '-q', '--dry-run'] },
+					{
+						options: () =>
+							optionsOf(
+								[
+									{
+										type: 'option',
+										names: ['-s', '--service'],
+										metavar: 'S',
+									},
+								],
+								['--fresh', '-q', '--dry-run'],
+							),
+					},
 				),
 			),
 		).toEqual(['fx dev start -sq --fresh']);
