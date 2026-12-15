@@ -1211,7 +1211,7 @@ async function found<C extends Context, T>(
 			: matching(tree.commands, words);
 	if (leaves.length === 0) {
 		const records = declaredRecords(tree.commands);
-		throw new Refusal(`no command matches ${words.join(' ')}`, {
+		const none = new Refusal(`no command matches ${words.join(' ')}`, {
 			detail:
 				records.length === 0
 					? []
@@ -1220,6 +1220,9 @@ async function found<C extends Context, T>(
 						],
 			try: [`${spec.name} ${HELP} ${ALL_OPTION}`],
 		});
+		// The search is cli-core's own, so its JSON needs no declared --json.
+		if (json) return refused(none, spec, true, write);
+		throw none;
 	}
 	if (json) write.out(JSON.stringify(await described(tree, leaves)));
 	else for (const line of leafLines(spec.name, leaves)) write.out(line);
