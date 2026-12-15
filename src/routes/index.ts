@@ -7,10 +7,10 @@ import type { Message } from '@optique/core/message';
 import { getDocPage } from '@optique/core/parser';
 
 import {
+	declaredDescription,
 	declaredOf,
 	isBuilt,
 	isRoute,
-	NOT_BUILT_MARK,
 } from '../core/builders.ts';
 import { nameOf } from '../core/command.ts';
 import type {
@@ -108,17 +108,18 @@ const textOf = (description: Message): string =>
 		: formatMessage(description, { colors: false, quotes: false });
 
 /**
- * A command's description as it was declared: as help lists it, less
- * the mark an unbuilt one's ends on, which its route's stand-in adds.
+ * A command's description as it was declared, which its route's
+ * stand-in marks where it is unbuilt; as help lists it for a command
+ * the builders did not make.
  */
 async function descriptionOf(parser: CommandParser<never>) {
+	const declared = declaredDescription(parser);
+	if (declared !== undefined) return declared;
 	const page = await getDocPage(or(parser), []);
 	const entry = page?.sections.flatMap(section => section.entries)[0];
-	const listed =
-		entry?.description === undefined ? '' : textOf(entry.description);
-	return !isBuilt(parser) && listed.endsWith(NOT_BUILT_MARK)
-		? listed.slice(0, -NOT_BUILT_MARK.length)
-		: listed;
+	return entry?.description === undefined
+		? ''
+		: textOf(entry.description);
 }
 
 const aliasesOf = (parser: CommandParser<never>): readonly string[] => {
@@ -202,18 +203,27 @@ export async function routesOf({
 			throw new Refusal(
 				`${words} is described by its route as ${quoted(route.description)} but by its command as ${quoted(description)}`,
 			);
+		const declared = declaredOf(parser);
+		const unbuilt = declared === undefined && !isBuilt(parser);
+		if (route?.unbuilt === true && declared !== undefined)
+			throw new Refusal(
+				`${words} is a group, whose route takes no unbuilt: its commands answer`,
+			);
+		if (route !== undefined && (route.unbuilt === true) !== unbuilt)
+			throw new Refusal(
+				unbuilt
+					? `${words} is built by its route but unbuilt by its command: its route takes unbuilt: true`
+					: `${words} is unbuilt by its route but built by its command`,
+			);
 		const found = exportOf(parser, words);
 		const named = {
 			name: nameOf(parser),
 			description,
 			aliases: aliasesOf(parser),
 		};
-		const declared = declaredOf(parser);
 		if (declared === undefined) {
 			commands += 1;
-			const leaf: Node = isBuilt(parser)
-				? named
-				: { ...named, unbuilt: true };
+			const leaf: Node = unbuilt ? { ...named, unbuilt: true } : named;
 			if (found !== undefined) return { ...leaf, load: found };
 			if (above.length === 0)
 				throw new Refusal(`${words} is a command no module exports`);
