@@ -216,8 +216,12 @@ describe('the variables of a config', () => {
 				name: 'FIXTURE_CONFIG',
 				description: 'The config file, over the default locations.',
 			},
-			{ name: 'FIXTURE_GREETING', description: 'How it greets.' },
-			{ name: 'FIXTURE_PORT' },
+			{
+				name: 'FIXTURE_GREETING',
+				description: 'How it greets.',
+				key: 'greeting',
+			},
+			{ name: 'FIXTURE_PORT', key: 'port' },
 		]);
 	});
 
@@ -237,7 +241,11 @@ describe('the variables of a config', () => {
 			},
 		});
 		expect(declaring.variables).toEqual([
-			{ name: 'FIXTURE_CONFIG', description: 'Where it is kept.' },
+			{
+				name: 'FIXTURE_CONFIG',
+				description: 'Where it is kept.',
+				key: 'file',
+			},
 		]);
 	});
 });

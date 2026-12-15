@@ -348,7 +348,7 @@ describe('manifestAt', () => {
 		},
 	];
 
-	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one', () => {
+	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one, and answers built beside each', () => {
 		const manifest = manifestAt(MARKED, ['ship']);
 		expect(manifest?.description).toBe('Ship it.');
 		expect(manifest?.leaves).toEqual({
@@ -359,17 +359,29 @@ describe('manifestAt', () => {
 		expect(manifest?.groups?.plan?.description).toBe(
 			'Plan it. (not built)',
 		);
+		expect(manifest?.built).toBe(true);
+		expect(manifest?.leavesBuilt).toEqual({
+			now: true,
+			later: false,
+			plan: false,
+		});
+		expect(manifest?.groups?.plan).toMatchObject({
+			built: false,
+			leavesBuilt: { draft: false },
+		});
 	});
 
 	test('is the manifest of the group a path names, its nested groups and operands included', () => {
 		expect(manifestAt(ROUTES, ['spec'])).toEqual({
 			name: 'spec',
 			description: 'Read and write one spec.',
+			built: true,
 			leaves: {
 				show: 'Show a spec.',
 				status: "Show a spec's state.",
 				task: "Move a spec's tasks.",
 			},
+			leavesBuilt: { show: true, status: true, task: true },
 			operand: {
 				metavar: 'SPEC',
 				description: 'The spec, by its name.',
@@ -378,10 +390,12 @@ describe('manifestAt', () => {
 				task: {
 					name: 'task',
 					description: "Move a spec's tasks.",
+					built: true,
 					leaves: {
 						claim: 'Claim a task.',
 						log: "Write to a task's log.",
 					},
+					leavesBuilt: { claim: true, log: true },
 					operand: {
 						metavar: 'TASK',
 						description: 'The task, by its id.',
@@ -393,10 +407,12 @@ describe('manifestAt', () => {
 			name: 'deploy',
 			description: 'Ship a release.',
 			aliases: ['ship'],
+			built: true,
 			leaves: {
 				apply: 'Apply a release to an environment.',
 				promote: 'Promote staging to production.',
 			},
+			leavesBuilt: { apply: true, promote: true },
 		});
 		expect(manifestAt(ROUTES, ['spec', 'task'])?.name).toBe('task');
 	});

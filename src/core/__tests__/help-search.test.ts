@@ -340,6 +340,7 @@ describe('help <word>', () => {
 		expect(stdout.trimEnd().split('\n')).toHaveLength(1);
 		expect(JSON.parse(stdout)).toEqual({
 			...whole,
+			groups: whole.groups.filter(({ path }) => path[0] !== 'stack'),
 			leaves: whole.leaves.filter(({ path }) =>
 				['log', 'land'].includes(path.at(-1) ?? ''),
 			),

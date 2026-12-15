@@ -15,6 +15,7 @@ export { describeProgram } from './core/describe.ts';
 export type {
 	EffectsDescription,
 	FieldDescription,
+	GroupDescription,
 	LeafDescription,
 	ProgramDescription,
 	WriteDescription,

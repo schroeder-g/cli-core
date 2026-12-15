@@ -1,4 +1,3 @@
-import { isCoreLeaf } from '../core/builders.ts';
 import type { Context } from '../core/command.ts';
 import { describeProgram, fieldName } from '../core/describe.ts';
 import type {
@@ -42,8 +41,7 @@ export async function assertAgentReady<C extends Context, T>(
 	// cli-core's leaves always declare effects: counted, they would ask
 	// them of a program that declares none.
 	const effectsAsked = leaves.some(
-		({ path, effects }) =>
-			effects !== undefined && !isCoreLeaf(program, path),
+		({ core, effects }) => effects !== undefined && core !== true,
 	);
 	const failures = [
 		...undescribed(globals).map(lack => `  ${name}: ${lack}`),

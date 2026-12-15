@@ -46,6 +46,8 @@ export interface Variable<I> {
 export interface VariableDescription {
 	readonly name: string;
 	readonly description?: string;
+	/** The file's key it sets, dotted; none for the one naming the file. */
+	readonly key?: string;
 }
 
 /** Where a flag-backed value may also come from, as help spells it. */
@@ -276,21 +278,26 @@ export function defineConfig<
 	// The file's variable leads, once: a program that declares the key
 	// itself describes it.
 	const listed: VariableDescription[] = [
-		...new Map<string, string | undefined>([
-			[CONFIG_VARIABLE, CONFIG_FILE_DESCRIPTION],
+		...new Map<string, Omit<VariableDescription, 'name'>>([
+			[CONFIG_VARIABLE, { description: CONFIG_FILE_DESCRIPTION }],
 			...Object.entries<Variable<I>>(variables).map(
-				([key, { description }]) =>
+				([key, { description, path }]) =>
 					[
 						key,
-						key === CONFIG_VARIABLE
-							? (description ?? CONFIG_FILE_DESCRIPTION)
-							: description,
+						{
+							description:
+								key === CONFIG_VARIABLE
+									? (description ?? CONFIG_FILE_DESCRIPTION)
+									: description,
+							key: (path as readonly string[]).join('.'),
+						},
 					] as const,
 			),
 		]),
-	].map(([key, description]) => ({
-		name: fullName(key),
+	].map(([name, { description, key }]) => ({
+		name: fullName(name),
 		...(description === undefined ? {} : { description }),
+		...(key === undefined ? {} : { key }),
 	}));
 
 	return {

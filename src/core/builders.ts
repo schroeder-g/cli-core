@@ -116,8 +116,6 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
-const CORE_LEAVES = new WeakMap<object, ReadonlySet<string>>();
-
 /** What closes the description of a command that only refuses. */
 export const NOT_BUILT_MARK = ' (not built)';
 
@@ -352,25 +350,6 @@ export const isBuilt = (parser: CommandParser<never>): boolean => {
 		? !UNBUILT.has(parser)
 		: anyBuilt(members);
 };
-
-export const declareCoreLeaves = (
-	program: object,
-	names: readonly string[],
-): void => {
-	CORE_LEAVES.set(program, new Set(names));
-};
-
-/**
- * Whether `path` is a leaf cli-core adds to `program`, not one it
- * built.
- */
-export const isCoreLeaf = (
-	program: object,
-	[name, ...below]: readonly string[],
-): boolean =>
-	name !== undefined
-	&& below.length === 0
-	&& CORE_LEAVES.get(program)?.has(name) === true;
 
 /** Whether a group of `commands` is built: any of them is. */
 function anyBuilt(commands: readonly CommandParser<never>[]): boolean {

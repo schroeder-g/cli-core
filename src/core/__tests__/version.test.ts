@@ -274,6 +274,7 @@ describe('a declared version', () => {
 		declareWhole(undescribed, () =>
 			Promise.resolve({
 				name: 'pr',
+				core: [],
 				exits: [],
 				variables: [],
 				program: merge(

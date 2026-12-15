@@ -72,7 +72,6 @@ import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import {
 	builders,
 	commandAt,
-	declareCoreLeaves,
 	isBuilt,
 	isGroup,
 	isRoute,
@@ -2396,13 +2395,19 @@ function defineProgram<C extends Context, T>(
 	const wholeOf = (loaded: readonly CommandParser<C>[]): Whole => {
 		// Optique adds its completion command to a run, never to the tree.
 		const held = [...loaded, ...builder, completionStandIn<C>()];
+		const commands = held as unknown as Whole['commands'];
 		return {
 			name: spec.name,
+			...(spec.brief === undefined ? {} : { brief: spec.brief }),
+			...(spec.description === undefined
+				? {}
+				: { description: spec.description }),
+			core: commands.slice(loaded.length).map(nameOf),
 			exits: exitsOf(spec),
 			variables: config.variables ?? [],
 			versioned: spec.version !== undefined,
 			program: rooted(held),
-			commands: held as unknown as Whole['commands'],
+			commands,
 		};
 	};
 
@@ -2452,10 +2457,6 @@ function defineProgram<C extends Context, T>(
 
 	const defined = { build, tree, run, reader, groupNames };
 	declareWhole(defined, whole);
-	declareCoreLeaves(defined, [
-		...builder.map(() => builderLeaf),
-		COMPLETION,
-	]);
 	return defined;
 }
 

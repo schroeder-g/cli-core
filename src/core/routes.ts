@@ -56,11 +56,11 @@ interface Walk {
 	readonly above: readonly string[];
 }
 
+const builtUnder = (route: Route<never>): boolean =>
+	leavesOf([route]).some(({ built }) => built);
+
 const listed = (route: Route<never>): string =>
-	listedAs(
-		route.description,
-		leavesOf([route]).some(({ built }) => built),
-	);
+	listedAs(route.description, builtUnder(route));
 
 /** `route`'s manifest, its nested groups' included. */
 function manifestOf(route: Route<never>): GroupManifest | undefined {
@@ -73,9 +73,13 @@ function manifestOf(route: Route<never>): GroupManifest | undefined {
 	return {
 		name: route.name,
 		description: listed(route),
+		built: builtUnder(route),
 		...(route.aliases === undefined ? {} : { aliases: route.aliases }),
 		leaves: Object.fromEntries(
 			members.map(member => [member.name, listed(member)]),
+		),
+		leavesBuilt: Object.fromEntries(
+			members.map(member => [member.name, builtUnder(member)]),
 		),
 		...(operand === undefined ? {} : { operand }),
 		...(groups.length === 0
@@ -87,8 +91,7 @@ function manifestOf(route: Route<never>): GroupManifest | undefined {
 /**
  * The manifest of the group `path` names among `routes`, by names or
  * aliases, its nested groups and operand included; none for a path
- * that is empty, names nothing or ends on a leaf. A description that
- * ends in the not-built mark is the only state it carries.
+ * that is empty, names nothing or ends on a leaf.
  */
 export function manifestAt(
 	routes: readonly Route<never>[],

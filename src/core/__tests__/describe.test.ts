@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
-import { object } from '@optique/core/constructs';
-import { optional, withDefault } from '@optique/core/modifiers';
-import { argument, option } from '@optique/core/primitives';
+import { object, or } from '@optique/core/constructs';
+import { map, optional, withDefault } from '@optique/core/modifiers';
+import { argument, command, option } from '@optique/core/primitives';
 import { choice, string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { computed, secret } from '../command.ts';
-import type { Context, Operand } from '../command.ts';
+import type { Command, Context, Operand } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
 import { namesSecret } from '../spelling.ts';
@@ -30,8 +30,8 @@ const CONFIG_DESCRIPTION =
 
 const VARIABLES = [
 	{ name: 'PR_CONFIG', description: CONFIG_DESCRIPTION },
-	{ name: 'PR_ROOT', description: ROOT_DESCRIPTION },
-	{ name: 'PR_REMOTE' },
+	{ name: 'PR_ROOT', description: ROOT_DESCRIPTION, key: 'root' },
+	{ name: 'PR_REMOTE', key: 'remote' },
 ];
 
 const EXITS = [
@@ -58,6 +58,7 @@ const GLOBALS: FieldDescription[] = [
 		names: ['-q', '--quiet'],
 		description: 'Log errors only.',
 		required: false,
+		excludes: ['-v'],
 	},
 	{
 		kind: 'flag',
@@ -65,6 +66,13 @@ const GLOBALS: FieldDescription[] = [
 		description: 'Be more verbose. Can be repeated.',
 		required: false,
 		repeats: true,
+		excludes: ['-q'],
+	},
+	{
+		kind: 'flag',
+		names: ['-h', '--help'],
+		description: 'Show help information.',
+		required: false,
 	},
 ];
 
@@ -80,6 +88,7 @@ const BUILDER_LEAF: LeafDescription = {
 	spelling: 'pr i',
 	description: 'Build a command interactively, at a group.',
 	built: true,
+	core: true,
 	fields: [
 		{
 			kind: 'argument',
@@ -100,6 +109,7 @@ const COMPLETION_LEAF: LeafDescription = {
 	spelling: 'pr completion',
 	description: COMPLETION_DESCRIPTION,
 	built: true,
+	core: true,
 	fields: [
 		{
 			kind: 'argument',
@@ -275,6 +285,18 @@ describe('describeProgram', () => {
 			exits: EXITS,
 			variables: VARIABLES,
 			globals: [DRY_RUN, JSON_GLOBAL, ...AFTER_DRY_RUN],
+			groups: [
+				{
+					path: ['stack'],
+					description: 'Work on a stack.',
+					screen: false,
+				},
+				{
+					path: ['env'],
+					description: 'Work in one environment.',
+					screen: false,
+				},
+			],
 			leaves: [
 				{
 					path: ['land'],
@@ -342,6 +364,8 @@ describe('describeProgram', () => {
 						{
 							kind: 'operand',
 							metavar: 'ENV',
+							group: ['env'],
+							verbs: ['deploy'],
 							description: 'The environment.',
 							choices: ['dev', 'prod'],
 							required: false,
@@ -361,6 +385,152 @@ describe('describeProgram', () => {
 		])
 			expect(printed).not.toContain(withheld);
 		expect(Object.keys(described)[0]).toBe('version');
+	});
+
+	test('the whole tree holds the further keys, each new under version 1, as help --json prints them', async () => {
+		const keyed = program({
+			name: 'pr',
+			brief: 'Lands branches.',
+			description: 'Every way a branch lands.',
+			commands: [
+				// A leaf takes an alias only as Optique's own command.
+				command(
+					'find',
+					map(
+						or(
+							object({
+								id: option('--by-id', string({ metavar: 'ID' }), {
+									description: [{ type: 'text', text: 'By its id.' }],
+								}),
+							}),
+							object({
+								name: option('--by-name', string({ metavar: 'NAME' })),
+							}),
+						),
+						(): Command<Context, 'branch'> => ({ plan: nothing }),
+					),
+					{
+						aliases: ['f'],
+						description: [{ type: 'text', text: 'Find one.' }],
+					},
+				),
+				operandGroup({
+					name: 'env',
+					aliases: ['e'],
+					description: 'Work in one environment.',
+					operand: {
+						metavar: 'ENV',
+						value: string({ metavar: 'ENV' }),
+						description: 'The environment.',
+					},
+					screen: () => 0,
+					commands: [
+						envs.leaf({
+							name: 'deploy',
+							description: 'Deploy to it.',
+							plan: nothing,
+						}),
+						envs.group({
+							name: 'logs',
+							description: 'Read its logs.',
+							commands: [
+								envs.leaf({
+									name: 'tail',
+									description: 'Follow them.',
+									plan: nothing,
+								}),
+							],
+						}),
+					],
+					over: (ctx, typed) => ({ ...ctx, stage: typed }),
+				}),
+			],
+			session,
+		});
+		const described = await describeProgram(keyed);
+		const { stdout } = await runCaptured(
+			keyed.run,
+			['help', '--json'],
+			{
+				load: hermetic(prConfig),
+			},
+		);
+		expect(JSON.parse(stdout)).toEqual(jsonOf(described));
+
+		const operand: FieldDescription = {
+			kind: 'operand',
+			metavar: 'ENV',
+			group: ['env'],
+			verbs: ['deploy', 'logs'],
+			description: 'The environment.',
+			required: false,
+		};
+		expect(described).toEqual({
+			version: 1,
+			name: 'pr',
+			brief: 'Lands branches.',
+			description: 'Every way a branch lands.',
+			exits: EXIT_CODES.map(({ code, means }) => ({ code, means })),
+			variables: VARIABLES,
+			globals: GLOBALS,
+			groups: [
+				{
+					path: ['env'],
+					description: 'Work in one environment.',
+					aliases: ['e'],
+					screen: true,
+				},
+				{
+					path: ['env', 'logs'],
+					description: 'Read its logs.',
+					screen: false,
+				},
+			],
+			leaves: [
+				{
+					path: ['find'],
+					spelling: 'pr find',
+					description: 'Find one.',
+					built: true,
+					aliases: ['f'],
+					fields: [
+						{
+							kind: 'flag',
+							names: ['--by-id'],
+							metavar: 'ID',
+							description: 'By its id.',
+							required: false,
+							excludes: ['--by-name'],
+							oneRequired: true,
+						},
+						{
+							kind: 'flag',
+							names: ['--by-name'],
+							metavar: 'NAME',
+							required: false,
+							excludes: ['--by-id'],
+							oneRequired: true,
+						},
+					],
+				},
+				{
+					path: ['env', 'deploy'],
+					spelling: 'pr env <ENV> deploy',
+					description: 'Deploy to it.',
+					built: true,
+					fields: [operand],
+				},
+				{
+					path: ['env', 'logs', 'tail'],
+					spelling: 'pr env <ENV> logs tail',
+					description: 'Follow them.',
+					built: true,
+					fields: [operand],
+				},
+				BUILDER_LEAF,
+				COMPLETION_LEAF,
+			],
+		});
 	});
 
 	test('the whole tree shares no list with the program: a change to what it answered reaches no later answer', async () => {
@@ -612,6 +782,7 @@ describe('describeProgram', () => {
 		expect(described).toEqual(
 			jsonOf({
 				...whole,
+				groups: whole.groups.filter(({ path }) => path[0] === 'spec'),
 				leaves: whole.leaves.filter(({ path }) => path[0] === 'spec'),
 			}),
 		);
@@ -623,6 +794,8 @@ describe('describeProgram', () => {
 			{
 				kind: 'operand',
 				metavar: 'SPEC',
+				group: ['spec'],
+				verbs: ['show', 'status', 'task', 'notes'],
 				description: 'The spec.',
 				required: false,
 			},
