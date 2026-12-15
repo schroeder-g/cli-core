@@ -29,7 +29,26 @@ export type Purpose =
 	| 'build'
 	| 'describe';
 
-const LOADS_ALL: ReadonlySet<Purpose> = new Set(['build', 'describe']);
+/**
+ * What a purpose loads of a routed group beyond the member its words
+ * name.
+ */
+interface Loads {
+	/** Every command under the words, named or not. */
+	readonly all: boolean;
+	/** A group the words end at. */
+	readonly ended: boolean;
+	/** A group that reads an operand, which its manifest cannot parse. */
+	readonly operand: boolean;
+}
+
+const LOADS: Readonly<Record<Purpose, Loads>> = {
+	run: { all: false, ended: true, operand: true },
+	help: { all: false, ended: false, operand: false },
+	complete: { all: false, ended: false, operand: true },
+	build: { all: true, ended: true, operand: true },
+	describe: { all: true, ended: true, operand: true },
+};
 
 /** Where a walk is: the purpose it loads for, and the words read so far. */
 interface Walk {
@@ -115,7 +134,7 @@ const loading = async <C extends Context>(
 ): Promise<CommandParser<C>> => {
 	const command = above.join(' ');
 	log.debug('loading {command}', { command });
-	if (!LOADS_ALL.has(purpose)) return load();
+	if (!LOADS[purpose].all) return load();
 	// Such a walk loads routes its words never named, so it names each:
 	// on the error thrown, which keeps its class, its cause and its code.
 	try {
@@ -186,7 +205,7 @@ export function routed<C extends Context>(
 ): Promise<CommandParser<C>[]> {
 	const words = pastOperand(operand, members, read);
 	const [word] = words;
-	if (word === undefined && LOADS_ALL.has(walk.purpose))
+	if (word === undefined && LOADS[walk.purpose].all)
 		return Promise.all(members.map(member => everything(member, walk)));
 	return Promise.all(
 		members.map(async member => {
@@ -243,10 +262,11 @@ async function reached<C extends Context>(
 		word === undefined
 			? undefined
 			: group.members.find(inner => names(inner, word));
+	const loads = LOADS[walk.purpose];
 	const whole =
-		LOADS_ALL.has(walk.purpose)
-		|| (word === undefined && walk.purpose === 'run')
-		|| (group.operand !== undefined && walk.purpose !== 'help')
+		loads.all
+		|| (word === undefined && loads.ended)
+		|| (group.operand !== undefined && loads.operand)
 		|| (member !== undefined
 			&& member.load === undefined
 			&& member.group === undefined);
