@@ -1,4 +1,4 @@
-import { COMPLETION, isGlobal, RESERVED_WORDS } from './argv.ts';
+import { COMPLETION, isGlobal, isKept } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import { commandAt, landing, membersOf, namesOf } from './builders.ts';
 import { nameOf } from './command.ts';
@@ -6,6 +6,7 @@ import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
 import { leavesOf } from './leaves.ts';
+import { isUnder } from './spelling.ts';
 import type { Streams } from './streams.ts';
 import { suggesting } from './surroundings.ts';
 import type { Surroundings } from './surroundings.ts';
@@ -99,13 +100,6 @@ const verbsOf = <C extends Context>(
 	return (found === undefined ? undefined : membersOf(found)) ?? [];
 };
 
-export const isKept = (
-	word: string | undefined,
-	builderLeaf: string,
-): boolean =>
-	word === builderLeaf
-	|| RESERVED_WORDS.some(reserved => reserved === word);
-
 /**
  * Whether the root answers `word` itself: a command of its own, or a
  * kept word.
@@ -184,8 +178,8 @@ function rewritten<C extends Context>(
 ): string[] {
 	const quoted = [
 		...verbsOf(group, commands).flatMap(namesOf),
-		...leavesOf(commands).flatMap(({ path, names }) =>
-			path[0] === group ? names : [],
+		...leavesOf(commands).flatMap(leaf =>
+			isUnder(leaf, [group]) ? leaf.names : [],
 		),
 	];
 	const [first, ...rest] = words;

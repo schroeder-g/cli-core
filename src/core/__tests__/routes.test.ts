@@ -316,6 +316,51 @@ describe('the running program over routes', () => {
 });
 
 describe('manifestAt', () => {
+	const leafRoute = (name: string, unbuilt?: true): Route<never> => ({
+		name,
+		description: `Does ${name}.`,
+		...(unbuilt === undefined ? {} : { unbuilt }),
+		load: () => {
+			throw new Error('never loaded');
+		},
+	});
+
+	const whole = () => {
+		throw new Error('never loaded');
+	};
+
+	const MARKED: Route<never>[] = [
+		{
+			name: 'ship',
+			description: 'Ship it.',
+			group: {
+				whole,
+				members: [
+					leafRoute('now'),
+					leafRoute('later', true),
+					{
+						name: 'plan',
+						description: 'Plan it.',
+						group: { whole, members: [leafRoute('draft', true)] },
+					},
+				],
+			},
+		},
+	];
+
+	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one', () => {
+		const manifest = manifestAt(MARKED, ['ship']);
+		expect(manifest?.description).toBe('Ship it.');
+		expect(manifest?.leaves).toEqual({
+			now: 'Does now.',
+			later: 'Does later. (not built)',
+			plan: 'Plan it. (not built)',
+		});
+		expect(manifest?.groups?.plan?.description).toBe(
+			'Plan it. (not built)',
+		);
+	});
+
 	test('is the manifest of the group a path names, its nested groups and operands included', () => {
 		expect(manifestAt(ROUTES, ['spec'])).toEqual({
 			name: 'spec',

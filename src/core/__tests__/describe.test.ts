@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { computed, secret } from '../command.ts';
-import type { Context, Operand, Route } from '../command.ts';
+import type { Context, Operand } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
 import { namesSecret } from '../spelling.ts';
@@ -20,7 +20,6 @@ import type {
 import { Failure, Refusal, UsageError } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
 import { commands } from '../program.ts';
-import { manifestAt } from '../routes.ts';
 import { fixture, LOADS, nothing, run, session } from './fixture.ts';
 import { operandProgram, runOf } from './operands.ts';
 
@@ -852,52 +851,5 @@ describe('the variables', () => {
 		});
 		expect(stdout).toContain('Exit codes:');
 		expect(stdout).not.toContain('Variables:');
-	});
-});
-
-describe('manifestAt', () => {
-	const leafRoute = (name: string, unbuilt?: true): Route<never> => ({
-		name,
-		description: `Does ${name}.`,
-		...(unbuilt === undefined ? {} : { unbuilt }),
-		load: () => {
-			throw new Error('never loaded');
-		},
-	});
-
-	const whole = () => {
-		throw new Error('never loaded');
-	};
-
-	const ROUTES: Route<never>[] = [
-		{
-			name: 'ship',
-			description: 'Ship it.',
-			group: {
-				whole,
-				members: [
-					leafRoute('now'),
-					leafRoute('later', true),
-					{
-						name: 'plan',
-						description: 'Plan it.',
-						group: { whole, members: [leafRoute('draft', true)] },
-					},
-				],
-			},
-		},
-	];
-
-	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one', () => {
-		const manifest = manifestAt(ROUTES, ['ship']);
-		expect(manifest?.description).toBe('Ship it.');
-		expect(manifest?.leaves).toEqual({
-			now: 'Does now.',
-			later: 'Does later. (not built)',
-			plan: 'Plan it. (not built)',
-		});
-		expect(manifest?.groups?.plan?.description).toBe(
-			'Plan it. (not built)',
-		);
 	});
 });

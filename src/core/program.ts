@@ -42,24 +42,29 @@ import {
 	FLAGS_SECTION,
 	section,
 	synopsisOver,
+	VARIABLES_SECTION,
 } from './synopsis.ts';
 import type { CoreViews, Present, Views } from '../ui/screen.ts';
 import { presenter } from '../ui/views.ts';
 import {
 	argvReader,
+	ALL_OPTION,
 	BASE_LEVEL,
 	COMPLETION,
 	CONFIG_OPTION,
 	configFromArgv,
 	DRY_RUN_OPTION,
+	flagged,
 	HELP,
 	HELP_FLAGS,
+	isKept,
 	JSON_OPTION,
 	levelFromArgv,
 	QUIET_FLAGS,
 	valuedOptions,
 	VERBOSE_LONG,
 	VERBOSE_SHORT,
+	VERSION_OPTION,
 	YES_OPTION,
 } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
@@ -113,7 +118,7 @@ import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
-import { landedAt, OPTIONS_END } from './landed.ts';
+import { landedAt } from './landed.ts';
 import { leavesOf } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
@@ -122,6 +127,7 @@ import { scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
 	isSecretTerm,
+	isWithin,
 	optionsOf,
 	refusalOf,
 	siteKey,
@@ -129,12 +135,7 @@ import {
 	withoutHint,
 } from './spelling.ts';
 import type { Known, RefusedRun } from './spelling.ts';
-import {
-	assertFallback,
-	fallenBack,
-	isKept,
-	isRootWord,
-} from './fallback.ts';
+import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
 import type {
 	Fallback,
 	FallbackNote,
@@ -168,12 +169,6 @@ export const BUILDER = 'i';
 const DETAIL_INDENT = '  ';
 
 const TRY_LABEL = 'Try: ';
-
-const VARIABLES_SECTION = 'Variables';
-
-const ALL_OPTION = '--all';
-
-const VERSION_OPTION = '--version';
 
 const VERSION_COMMAND = 'version';
 
@@ -707,29 +702,13 @@ interface JsonPhase<C extends Context> {
 	readonly parsed?: boolean;
 }
 
-/** Whether an argv flags one of `names`: before any `--`, no value. */
-const flagging =
-	(names: readonly string[]) =>
-	(
-		argv: readonly string[],
-		valued: ReadonlySet<string> | undefined,
-	): boolean => {
-		for (let at = 0; at < argv.length; at++) {
-			const token = argv[at] ?? '';
-			if (token === OPTIONS_END) return false;
-			if (names.includes(token)) return true;
-			if (valued?.has(token) === true) at++;
-		}
-		return false;
-	};
+const flagsJson = flagged([JSON_OPTION]);
 
-const flagsJson = flagging([JSON_OPTION]);
+const flagsAll = flagged([ALL_OPTION]);
 
-const flagsAll = flagging([ALL_OPTION]);
+const flagsHelp = flagged(HELP_FLAGS);
 
-const flagsHelp = flagging(HELP_FLAGS);
-
-const flagsVersion = flagging([VERSION_OPTION]);
+const flagsVersion = flagged([VERSION_OPTION]);
 
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
@@ -1220,10 +1199,7 @@ const closedFor = <C extends Context, T>(
 const leavesUnder = (
 	{ commands }: Whole,
 	path: readonly string[],
-): Leaf[] =>
-	leavesOf(commands).filter(leaf =>
-		path.every((name, at) => leaf.path[at] === name),
-	);
+): Leaf[] => leavesOf(commands).filter(leaf => isWithin(leaf, path));
 
 /**
  * What `help <word>…` finds and `help --all` lists, as JSON or one line

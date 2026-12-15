@@ -364,12 +364,17 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 		);
 }
 
-const isUnder = (
+/** Whether `leaf` is the command at `path` or one below it. */
+export const isWithin = (
+	leaf: Pick<Leaf, 'path'>,
+	path: readonly string[],
+): boolean => path.every((name, at) => leaf.path[at] === name);
+
+/** Whether `leaf` is below the group at `group`. */
+export const isUnder = (
 	leaf: Pick<Leaf, 'path'>,
 	group: readonly string[],
-): boolean =>
-	leaf.path.length > group.length
-	&& group.every((name, at) => leaf.path[at] === name);
+): boolean => leaf.path.length > group.length && isWithin(leaf, group);
 
 function nearCommands(
 	{ leaves, landing: { path } }: RefusedRun,
