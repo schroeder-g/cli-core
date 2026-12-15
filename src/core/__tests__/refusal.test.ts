@@ -12,6 +12,7 @@ import {
 } from '../../args/index.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { Refusal, UsageError } from '../errors.ts';
+import { secret as marked } from '../command.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
 import type { Context } from '../command.ts';
@@ -301,7 +302,8 @@ describe('a refused word', () => {
 			stdout: '',
 			stderr: refusedWith('pr spec ', 'log', [
 				"pr spec x task log --text 'it is done'",
-				"pr audit log --text 'it is done'",
+				// audit's log reads no `--text`, so its value is not shown.
+				'pr audit log --text <VALUE>',
 			]),
 		});
 		expect(await run(['trail'], plain)).toEqual({
@@ -464,6 +466,135 @@ describe("a secret option's value", () => {
 		);
 		expect(stderr).toContain('Try: pr env deploy --token <TOKEN>\n');
 		expect(stderr).not.toContain('S3CRET');
+	});
+});
+
+describe("a secret option's value, read for the command a spelling names", () => {
+	const TYPED = [
+		[['--token', 'PLACEHOLDER'], '--token <TOKEN>', '--token <VALUE>'],
+		[['-t', 'PLACEHOLDER'], '-t <TOKEN>', '-t <VALUE>'],
+		[['--token=PLACEHOLDER'], '--token=<TOKEN>', '--token=<VALUE>'],
+		[['--with', 'PLACEHOLDER'], '--with <TOKEN>', '--with <VALUE>'],
+		[['--with=PLACEHOLDER'], '--with=<TOKEN>', '--with=<VALUE>'],
+		[['-w', 'PLACEHOLDER'], '-w <WORD>', '-w <VALUE>'],
+		[['--word=PLACEHOLDER'], '--word=<WORD>', '--word=<VALUE>'],
+	] as const;
+
+	const put = () =>
+		leaf({
+			name: 'put',
+			description: 'Put one.',
+			args: object({
+				token: optional(
+					option('-t', '--token', string({ metavar: 'TOKEN' })),
+				),
+				// A secret by its metavar alone.
+				sign: optional(option('--with', string({ metavar: 'TOKEN' }))),
+				// A secret by its author's mark alone.
+				word: optional(
+					marked(option('-w', '--word', string({ metavar: 'WORD' }))),
+				),
+				force: optional(flag('--force')),
+			}),
+			plan: nothing,
+		});
+
+	const store = () =>
+		group({
+			name: 'store',
+			description: 'Keep things.',
+			commands: [put()],
+		});
+
+	const sealed = (lazy: boolean) =>
+		program({
+			name: 'vt',
+			globals: { json: true },
+			commands: [
+				lazy
+					? {
+							name: 'store',
+							description: 'Keep things.',
+							group: {
+								members: [{ name: 'put', description: 'Put one.' }],
+								whole: store,
+							},
+						}
+					: store(),
+				leaf({
+					name: 'ship',
+					description: 'Ship it.',
+					args: object({
+						target: optional(
+							option('-t', '--target', string({ metavar: 'TARGET' })),
+						),
+						force: optional(flag('--force')),
+					}),
+					plan: nothing,
+				}),
+			],
+			session: () => ({ context: base => base }),
+		});
+
+	test('is its metavar under each of its names where the run loaded its command, in a routed program as in any other', async () => {
+		for (const lazy of [true, false])
+			for (const [typed, shown] of TYPED) {
+				const { stderr, stdout } = await run(
+					['--json', 'store', 'put', ...typed, '--forec'],
+					sealed(lazy),
+				);
+				expect(stderr).toContain(
+					`Try: vt --json store put ${shown} --force\n`,
+				);
+				expect(JSON.parse(stdout)).toMatchObject({
+					try: [`vt --json store put ${shown} --force`],
+				});
+				expect(stderr + stdout).not.toContain('PLACEHOLDER');
+			}
+	});
+
+	test('is <VALUE> under each of its names behind a route the run never loaded, and its metavar where the command is loaded', async () => {
+		for (const [typed, known, unknown] of TYPED)
+			for (const [lazy, shown] of [
+				[true, unknown],
+				[false, known],
+			] as const) {
+				const { stderr, stdout } = await run(
+					['--json', 'store', 'ptu', ...typed, '--force'],
+					sealed(lazy),
+				);
+				expect(stderr).toContain(
+					`Try: vt --json store put ${shown} --force\n`,
+				);
+				expect(JSON.parse(stdout)).toMatchObject({
+					try: [`vt --json store put ${shown} --force`],
+				});
+				expect(stderr + stdout).not.toContain('PLACEHOLDER');
+			}
+	});
+
+	test("is masked by its own command's options alone: another command's option of the same name shows its value", async () => {
+		expect(
+			(await run(['ship', '-t', 'harbor', '--forec'], sealed(false)))
+				.stderr,
+		).toContain('Try: vt ship -t harbor --force\n');
+		expect(
+			(await run(['shpi', '-t', 'harbor', '--force'], sealed(false)))
+				.stderr,
+		).toContain('Try: vt ship -t harbor --force\n');
+	});
+
+	test('shows no word after an option its command is not known to read, and every word after one it reads as no secret', async () => {
+		expect(
+			(
+				await run(
+					['ship', '--target', 'harbor', '--forec', '--zone', 'x'],
+					sealed(false),
+				)
+			).stderr,
+		).toContain(
+			'Try: vt ship --target harbor --force --zone <VALUE>\n',
+		);
 	});
 });
 
