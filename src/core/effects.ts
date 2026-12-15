@@ -4,11 +4,7 @@ export interface Write<R extends string = string> {
 	readonly mode: 'replaces' | 'appends' | 'removes';
 }
 
-/**
- * The records of its program a leaf reads and writes, `R` the names the
- * program gives its records; a write names its record alone, or the
- * record and its mode.
- */
+/** The records a leaf reads and writes. */
 export interface Effects<R extends string = string> {
 	readonly reads?: readonly R[];
 	readonly writes?: readonly (R | Write<R>)[];
@@ -18,21 +14,38 @@ const READS_LABEL = 'Reads: ';
 
 const WRITES_LABEL = 'Writes: ';
 
-// The effects each leaf declared, which Optique's parsers do not carry.
 const EFFECTS = new WeakMap<object, Effects>();
 
-/** Keeps `effects` as what the leaf `parser` declared. */
+// A copy, so a list changed after the leaf is built cannot disagree with
+// the page already drawn from it. Absent stays absent.
+const kept = ({ reads, writes }: Effects): Effects =>
+	Object.freeze({
+		...(reads === undefined
+			? {}
+			: { reads: Object.freeze([...reads]) }),
+		...(writes === undefined
+			? {}
+			: {
+					writes: Object.freeze(
+						writes.map(write =>
+							typeof write === 'string'
+								? write
+								: Object.freeze({ ...write }),
+						),
+					),
+				}),
+	});
+
 export const declareEffects = (
 	parser: object,
 	effects: Effects,
 ): void => {
-	EFFECTS.set(parser, effects);
+	EFFECTS.set(parser, kept(effects));
 };
 
 /**
- * The effects the leaf `parser` declared: none for a leaf that declared
- * none, or a parser no `leaf()` built, and an empty object for a leaf
- * that declared it has none.
+ * The effects the leaf `parser` declared: none where it declared none,
+ * and an empty object where it declared that it has none.
  */
 export const effectsOf = (parser: object): Effects | undefined =>
 	EFFECTS.get(parser);
@@ -40,10 +53,7 @@ export const effectsOf = (parser: object): Effects | undefined =>
 const written = (write: string | Write): string =>
 	typeof write === 'string' ? write : `${write.record} (${write.mode})`;
 
-/**
- * `effects` as a help page prints them: a `Reads:` line, then a
- * `Writes:` line, each left out where it would name no record.
- */
+/** A `Reads:` and a `Writes:` line, each only where it names a record. */
 export const effectLines = ({
 	reads = [],
 	writes = [],
