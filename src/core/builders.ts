@@ -29,6 +29,8 @@ import type {
 	Route,
 	Screen,
 } from './command.ts';
+import { declareEffects, effectLines } from './effects.ts';
+import type { Effects } from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { flushCompleted, settled } from './resolve.ts';
@@ -141,6 +143,24 @@ const footerMessage = (
 		: footer.flatMap((line, at) =>
 				at === 0 ? [text(line)] : [lineBreak(), text(line)],
 			);
+
+/**
+ * What closes a leaf's page: the lines of its `effects`, then its own
+ * `footer` a paragraph below.
+ */
+const leafFooter = (
+	effects: Effects | undefined,
+	footer: string | readonly string[] | undefined,
+): Message => {
+	const lines = effects === undefined ? [] : effectLines(effects);
+	if (lines.length === 0 || footer === undefined)
+		return footerMessage(lines.length === 0 ? footer : lines);
+	return footerMessage([
+		...lines,
+		'',
+		...(typeof footer === 'string' ? [footer] : footer),
+	]);
+};
 
 /** One planner for every program's unbuilt leaves, so each is known. */
 const notBuilt = () => {
@@ -360,20 +380,23 @@ function unoffering<C extends Context>(
 }
 
 /**
- * The command builders over one program's context, bound once so its
- * commands name the context nowhere else.
+ * The command builders over one program's context and the names `R` of
+ * its records, bound once so its commands name neither anywhere else.
  */
-export function builders<C extends Context>(): CommandBuilders<C> {
+export function builders<
+	C extends Context,
+	R extends string = string,
+>(): CommandBuilders<C, R> {
 	function leaf<M extends Mode, T>(
-		spec: LeafSpec<M, T, C>,
+		spec: LeafSpec<M, T, C, R>,
 	): Parser<M, Command<C>, unknown>;
 
 	function leaf(
-		spec: BareLeafSpec<C>,
+		spec: BareLeafSpec<C, R>,
 	): Parser<'sync', Command<C>, unknown>;
 
 	function leaf<M extends Mode, T>(
-		spec: BareLeafSpec<C> | LeafSpec<M, T, C>,
+		spec: BareLeafSpec<C, R> | LeafSpec<M, T, C, R>,
 	): Parser<Mode, Command<C>, unknown> {
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
@@ -389,10 +412,11 @@ export function builders<C extends Context>(): CommandBuilders<C> {
 			})),
 			{
 				description: described(spec.description, plan !== notBuilt),
-				footer: footerMessage(spec.footer),
+				footer: leafFooter(spec.effects, spec.footer),
 			},
 		);
 		DECLARED.set(built, spec.description);
+		if (spec.effects !== undefined) declareEffects(built, spec.effects);
 		if (plan === notBuilt) UNBUILT.add(built);
 		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;

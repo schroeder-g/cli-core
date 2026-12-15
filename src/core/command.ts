@@ -4,6 +4,7 @@ import type { NonEmptyString } from '@optique/core/nonempty';
 import type { Mode, Parser } from '@optique/core/parser';
 import type { ValueParser } from '@optique/core/valueparser';
 
+import type { Effects } from './effects.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
 import type { Streams } from './streams.ts';
@@ -245,12 +246,13 @@ export type Member<C extends Context = Context> =
 
 /**
  * A leaf as help shows it, `args` parsing what it takes into the value
- * its planner gets.
+ * its planner gets, `R` the names of the program's records.
  */
 export interface LeafSpec<
 	M extends Mode,
 	T,
 	C extends Context = Context,
+	R extends string = string,
 > {
 	readonly name: string;
 	readonly description: string;
@@ -267,20 +269,32 @@ export interface LeafSpec<
 	 * fails, reading what it went on past as `ctx.tolerated`.
 	 */
 	readonly tolerant?: true;
+	/**
+	 * The records it reads and writes, which its help page prints as a
+	 * `Reads:` and a `Writes:` line above `footer`; an empty object says
+	 * it touches none, which leaving it out does not.
+	 */
+	readonly effects?: Effects<R>;
 }
 
 /** A leaf that takes no arguments and no options of its own. */
-export type BareLeafSpec<C extends Context = Context> = Omit<
-	LeafSpec<'sync', Readonly<Record<never, never>>, C>,
+export type BareLeafSpec<
+	C extends Context = Context,
+	R extends string = string,
+> = Omit<
+	LeafSpec<'sync', Readonly<Record<never, never>>, C, R>,
 	'args'
 >;
 
 /** A leaf from its spec: a command whose value carries its planner. */
-export interface LeafBuilder<C extends Context> {
+export interface LeafBuilder<
+	C extends Context,
+	R extends string = string,
+> {
 	<M extends Mode, T>(
-		spec: LeafSpec<M, T, C>,
+		spec: LeafSpec<M, T, C, R>,
 	): Parser<M, Command<C>, unknown>;
-	(spec: BareLeafSpec<C>): Parser<'sync', Command<C>, unknown>;
+	(spec: BareLeafSpec<C, R>): Parser<'sync', Command<C>, unknown>;
 }
 
 /**
@@ -420,9 +434,15 @@ export interface OperandGroupSpec<
 	readonly alone?: string;
 }
 
-/** The command builders over one program's context. */
-export interface CommandBuilders<C extends Context> {
-	readonly leaf: LeafBuilder<C>;
+/**
+ * The command builders over one program's context, and the names `R` of
+ * the records its leaves may declare as their effects.
+ */
+export interface CommandBuilders<
+	C extends Context,
+	R extends string = string,
+> {
+	readonly leaf: LeafBuilder<C, R>;
 	readonly group: (spec: GroupSpec<C>) => CommandParser<C>;
 	/**
 	 * A group whose operand comes before its verbs: a verb's name wins

@@ -1870,23 +1870,31 @@ export interface CommandsOptions<V extends Views> {
 }
 
 /**
- * The builders over the context `C`, the program over them and the
- * config, and `present`, which draws a view of cli-core's or of the
- * program's by its name.
+ * The builders over the context `C` and the record names `R`, the
+ * program over them and the config, and `present`, which draws a view
+ * of cli-core's or of the program's by its name.
  */
 export interface Commands<
 	C extends Context,
 	T,
 	V extends Views = NoViews,
-> extends CommandBuilders<C> {
+	R extends string = string,
+> extends CommandBuilders<C, R> {
 	readonly program: (spec: ProgramSpec<C, T>) => DefinedProgram<C, T>;
 	readonly present: Present<CoreViews & V>;
 }
 
 /** A program's config, waiting for the context its commands plan over. */
 export interface ConfiguredCommands<T, V extends Views = NoViews> {
-	/** The builders, the program and `present` over the context `C`. */
-	over<C extends Context = Context>(): Commands<C, T, V>;
+	/**
+	 * The builders, the program and `present` over the context `C`; `R`
+	 * names the program's records, the only ones a leaf's `effects` may
+	 * then name.
+	 */
+	over<
+		C extends Context = Context,
+		R extends string = string,
+	>(): Commands<C, T, V, R>;
 }
 
 /**
@@ -1901,8 +1909,11 @@ export function commands<T, V extends Views = NoViews>(
 ): ConfiguredCommands<T, V> {
 	const present = presenter(views);
 	return {
-		over: <C extends Context = Context>(): Commands<C, T, V> => ({
-			...builders<C>(),
+		over: <
+			C extends Context = Context,
+			R extends string = string,
+		>(): Commands<C, T, V, R> => ({
+			...builders<C, R>(),
 			program: spec => defineProgram(config, spec),
 			present,
 		}),
