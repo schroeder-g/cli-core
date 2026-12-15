@@ -4,7 +4,8 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
-import type { DocFragment } from '@optique/core/doc';
+import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
+import type { DocEntry, DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
 import {
 	map,
@@ -22,7 +23,7 @@ import {
 	option,
 } from '@optique/core/primitives';
 import { extractOptionNames } from '@optique/core/usage';
-import { choice, string } from '@optique/core/valueparser';
+import { string } from '@optique/core/valueparser';
 import type { ValueParser } from '@optique/core/valueparser';
 import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
@@ -105,7 +106,9 @@ import {
 	described,
 	leafLines,
 	matching,
+	namesSecret,
 } from './describe.ts';
+import { declareEffects } from './effects.ts';
 import type { Whole } from './describe.ts';
 import { Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
@@ -172,16 +175,22 @@ const HELP_ASIDES: readonly string[] = [
 	...HELP_FLAGS,
 ];
 
-const COMPLETION_SHELLS = [
-	'bash',
-	'zsh',
-	'fish',
-	'pwsh',
-	'nu',
-] as const;
+// Optique builds its completion command inside a run and exports none
+// of it: these are its shells and its page's words, held to that page
+// by a test.
+const COMPLETION_SHELLS = [bash, fish, nu, pwsh, zsh].map(
+	({ name }) => name,
+);
 
 const COMPLETION_DESCRIPTION =
 	'Generate shell completion script or provide completions.';
+
+const COMPLETION_SHELL = `Shell type (${COMPLETION_SHELLS.join(', ')}). Generate completion script when used alone, or provide completions when followed by arguments.`;
+
+const COMPLETION_ARGS =
+	"Command line arguments for completion suggestions (used by shell integration; you usually don't need to provide this).";
+
+const BUILDER_GROUP = 'The group to build a command at.';
 
 /** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
 const VISIBLE_SPACING = ['\n', '\t'];
@@ -519,8 +528,14 @@ interface Compiled<C extends Context, T> {
 	) => Promise<Loaded<C>>;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
-	/** The tree a description reads: every route under `words` loaded. */
-	readonly whole: (words?: readonly string[]) => Promise<Whole>;
+	/**
+	 * The tree a description reads: every route under `words` loaded,
+	 * once, so what `load` answered for the same `argv` is read again.
+	 */
+	readonly whole: (
+		words?: readonly string[],
+		argv?: readonly string[],
+	) => Promise<Whole>;
 }
 
 /**
@@ -1081,6 +1096,22 @@ const parseError = (lines: readonly string[]) =>
 		.trim()
 		.replace(ERROR_LABEL, '');
 
+const entryUnrevealing = (entry: DocEntry): DocEntry => {
+	const { term } = entry;
+	const secret =
+		(term.type === 'option' && namesSecret(term.names, term.metavar))
+		|| (term.type === 'argument' && namesSecret([], term.metavar));
+	return secret
+		? { ...entry, default: undefined, choices: undefined }
+		: entry;
+};
+
+/** `fragment`, a secret option's or argument's default and choices cut. */
+const unrevealing = (fragment: DocFragment): DocFragment =>
+	fragment.type === 'entry'
+		? { ...entryUnrevealing(fragment), type: 'entry' }
+		: { ...fragment, entries: fragment.entries.map(entryUnrevealing) };
+
 const variablesSection = (
 	variables: readonly VariableDescription[],
 ): DocFragment => ({
@@ -1094,8 +1125,7 @@ const variablesSection = (
 
 /**
  * `program`, each help page closed by `closing` after the command's own
- * footer, which Optique's footer option would replace, and listing
- * `variables`, where there are any, after its sections.
+ * footer, which Optique's footer option would replace.
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
@@ -1105,6 +1135,7 @@ function closedBy<C extends Context>(
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const found = program.getDocFragments(...args);
+			const fragments = found.fragments.map(unrevealing);
 			const lists = found.fragments.some(
 				fragment =>
 					fragment.type === 'section'
@@ -1113,13 +1144,30 @@ function closedBy<C extends Context>(
 			return Object.assign(copyOf(found), {
 				fragments:
 					variables.length === 0
-						? found.fragments
-						: [...found.fragments, variablesSection(variables)],
+						? fragments
+						: [...fragments, variablesSection(variables)],
 				footer: paragraphs(found.footer, closing(lists)),
 			});
 		},
 	});
 }
+
+/**
+ * `help [<command path>] --json`'s path, where `argv` asks it: `--json`
+ * a flag, `help` its lead word, and no option help does not take, which
+ * is help's to refuse.
+ */
+const describedPath = (
+	read: ArgvReader,
+	argv: readonly string[],
+	valued: ReadonlySet<string>,
+): string[] | undefined => {
+	if (!flagsJson(argv, valued)) return undefined;
+	const [lead, ...words] = read.plainWords(
+		argv.filter(token => token !== JSON_OPTION),
+	);
+	return lead === HELP ? words : undefined;
+};
 
 /** `program` closed for `argv`: the variables on the root's page alone. */
 const closedFor = <C extends Context, T>(
@@ -1177,7 +1225,8 @@ async function helped<C extends Context, T>(
 		&& !commands.some(command => namesOf(command).includes(first));
 	if (!searches && !json && !(asked && all)) return undefined;
 
-	const tree = await whole(searches ? [] : words);
+	// Only a path's tree is the one the run's load already answered.
+	const tree = await (searches ? whole() : whole(words, argv));
 	const landed = landing(tree.commands, searches ? [] : words);
 	if (!searches && landed.read < words.length) return undefined;
 	const under = await described(
@@ -1204,16 +1253,26 @@ async function helped<C extends Context, T>(
 	return 0;
 }
 
-const completionStandIn = <C extends Context>(): CommandParser<C> =>
-	command(
+const completionStandIn = <C extends Context>(): CommandParser<C> => {
+	const standIn = command(
 		COMPLETION,
 		object({
 			shell: optional(
-				argument(choice(COMPLETION_SHELLS, { metavar: 'SHELL' })),
+				argument(string({ metavar: 'SHELL' }), {
+					description: doc(COMPLETION_SHELL),
+				}),
+			),
+			args: multiple(
+				argument(string({ metavar: 'ARG' }), {
+					description: doc(COMPLETION_ARGS),
+				}),
 			),
 		}),
 		{ description: doc(COMPLETION_DESCRIPTION) },
-	) as unknown as CommandParser<C>;
+	);
+	declareEffects(standIn, {});
+	return standIn as unknown as CommandParser<C>;
+};
 
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
@@ -1365,7 +1424,6 @@ function runningOf<C extends Context>({
 	build,
 }: {
 	readonly options: RunOptions;
-	/** A tree's program, closed as the page `argv` asks is. */
 	readonly closed: (
 		program: Program<C>,
 		argv: readonly string[],
@@ -2081,7 +2139,11 @@ function defineProgram<C extends Context, T>(
 					command(
 						builderLeaf,
 						object({
-							builder: multiple(argument(groupWord(groupNames))),
+							builder: multiple(
+								argument(groupWord(groupNames), {
+									description: doc(BUILDER_GROUP),
+								}),
+							),
 						}),
 						{
 							description: doc(
@@ -2104,9 +2166,13 @@ function defineProgram<C extends Context, T>(
 		);
 	};
 
+	for (const own of builder) declareEffects(own, {});
+
 	const build = () => over(commands);
 
-	const reader = argvReader(valuedOptions(build().usage), spec.globals);
+	const standing = valuedOptions(build().usage);
+
+	const reader = argvReader(standing, spec.globals);
 
 	/** What `argv`'s words ask of the commands they name, and the words. */
 	const routing = (
@@ -2123,6 +2189,9 @@ function defineProgram<C extends Context, T>(
 				words: words[0] === HELP ? words.slice(1) : words,
 			};
 		}
+		const asked = describedPath(reader, argv, standing);
+		if (asked !== undefined)
+			return { purpose: 'describe', words: asked };
 		const words = reader.landed(argv);
 		const [head] = words;
 		if (head === HELP)
@@ -2139,12 +2208,19 @@ function defineProgram<C extends Context, T>(
 		return { purpose: 'run', words };
 	};
 
+	// What a load for a description answered, by the argv it was for.
+	const loadedFor = new WeakMap<
+		readonly string[],
+		readonly CommandParser<C>[]
+	>();
+
 	const load = async (argv: readonly string[], onTerminal: boolean) => {
 		const { purpose, words } = routing(argv, onTerminal);
 		const loaded = await routed(spec.commands, words, {
 			purpose,
 			above: [],
 		});
+		if (purpose === 'describe') loadedFor.set(argv, loaded);
 		return { program: over(loaded), commands: loaded };
 	};
 
@@ -2153,11 +2229,14 @@ function defineProgram<C extends Context, T>(
 
 	const whole = async (
 		words: readonly string[] = [],
+		argv?: readonly string[],
 	): Promise<Whole> => {
-		const loaded = await routed(spec.commands, words, {
-			purpose: 'describe',
-			above: [],
-		});
+		const loaded =
+			(argv === undefined ? undefined : loadedFor.get(argv))
+			?? (await routed(spec.commands, words, {
+				purpose: 'describe',
+				above: [],
+			}));
 		// Optique adds its completion command to a run, never to the tree.
 		const added = [completionStandIn<C>()];
 		return {
