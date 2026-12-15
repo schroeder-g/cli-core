@@ -12,8 +12,8 @@ const BREAKS_A_LINE = /[,()\s]/;
 
 const nameOf = (field: FieldDescription): string => {
 	if (field.kind === 'passthrough') return 'what it passes through';
-	if (field.kind === 'flag') return (field.names ?? []).join('/');
-	return field.metavar ?? field.kind;
+	if (field.kind === 'flag') return field.names.join('/');
+	return field.metavar;
 };
 
 const misnamed = (
