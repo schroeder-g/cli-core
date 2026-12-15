@@ -11,25 +11,8 @@ import { nt } from '../program.ts';
 
 const run = (argv: readonly string[]) => runCaptured(nt.run, argv, {});
 
-/**
- * `usageError`'s answer at the root, then the lines a refused word
- * gains.
- */
-const refusedWord = async (
-	word: string,
-	...lines: readonly string[]
-) => {
-	const refusal = await usageError(
-		nt.run,
-		[],
-		`Unexpected option or argument: "${word}".`,
-		{},
-	);
-	return {
-		...refusal,
-		stderr: `${refusal.stderr}${lines.map(line => `${line}\n`).join('')}`,
-	};
-};
+const UNEXPECTED = (word: string) =>
+	`Unexpected option or argument: "${word}".`;
 
 test('a dry run prints the plan', async () => {
 	const planned = await run(['--dry-run', 'notes', 'add', 'hi']);
@@ -107,13 +90,17 @@ test('help finds a command by a record it reads or writes', async () => {
 
 test('a refused word names the full spelling to try', async () => {
 	expect(await run(['--dry-run', 'push'])).toEqual(
-		await refusedWord('push', 'Try: nt --dry-run sync push'),
+		await usageError(nt.run, [], UNEXPECTED('push'), {}, [
+			'Try: nt --dry-run sync push',
+		]),
 	);
 });
 
 test('a refused word near no command points to the search', async () => {
 	expect(await run(['zebra'])).toEqual(
-		await refusedWord('zebra', 'Find a command: nt help <word>'),
+		await usageError(nt.run, [], UNEXPECTED('zebra'), {}, [
+			'Find a command: nt help <word>',
+		]),
 	);
 });
 
