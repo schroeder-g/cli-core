@@ -483,7 +483,7 @@ describe('the globals a program declares', () => {
 		});
 		expect((await runOf(plain)(['asked', '--json'])).code).toBe(2);
 		expect((await runOf(plain)(['--help'])).stdout).not.toMatch(
-			/^\s+--json\s/m,
+			/^\s+(?:-\w, )?--json\b/m,
 		);
 	});
 });
