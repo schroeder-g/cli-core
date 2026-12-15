@@ -1,7 +1,7 @@
 import type { Key } from 'ink';
 
 import { isControl } from '../core/text.ts';
-import { hintWidth } from './hints.ts';
+import { hintsFitting } from './hints.ts';
 import type { Hint } from './hints.ts';
 import type { Help } from './hooks/useHelp.ts';
 import { pressesOf } from './presses.ts';
@@ -62,8 +62,6 @@ const PAIRS: readonly (readonly [string, string, string])[] = [
 	['up', 'down', '↑↓'],
 	['left', 'right', '←→'],
 ];
-
-const CUT: Hint = ['…', ''];
 
 export type KeyName = (typeof KEY_NAMES)[number];
 
@@ -206,27 +204,15 @@ export function hintsWithin<S>(
 	columns: number,
 ): Hint[] {
 	const lined = bindings.filter(binding => shownOf(binding) === 'line');
-	const kept = lined.filter(binding => binding.keep === true);
 	const ranked = lined
 		.filter(binding => binding.keep !== true)
 		.toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-
-	const lineOf = (count: number): Hint[] => {
-		const chosen = new Set([...kept, ...ranked.slice(0, count)]);
-		const line = hintsOf(lined.filter(binding => chosen.has(binding)));
-		return count < ranked.length ? [...line, CUT] : line;
-	};
-
-	let count = 0;
-	while (
-		count < ranked.length
-		&& hintWidth(lineOf(count + 1)) <= columns
-	)
-		count += 1;
-	const line = lineOf(count);
-	return count < ranked.length && hintWidth(line) > columns
-		? line.slice(0, -1)
-		: line;
+	return hintsFitting(
+		lined,
+		ranked,
+		binding => [labelOf(binding), binding.does],
+		columns,
+	);
 }
 
 /** `?` as a table row: toggles `help`'s list, kept on any hint line. */

@@ -9,6 +9,9 @@ export const MOVE: Hint = ['↑↓ j k', 'move'];
 
 export const QUIT: Hint = ['q', 'quits'];
 
+/** Where a fitted hint line left some hints off. */
+const CUT: Hint = ['…', ''];
+
 /** The keys every checklist screen names first. */
 export const CHECKLIST: readonly Hint[] = [
 	MOVE,
@@ -26,3 +29,32 @@ export const hintLine = (hints: readonly Hint[]): string =>
 /** The columns a screen's hint line takes. */
 export const hintWidth = (hints: readonly Hint[]): number =>
 	widthOf([hintLine(hints)], line => line);
+
+/**
+ * The hint line of `all` that fits `columns`: those `optional` lacks,
+ * then `optional`'s in its order while they fit, each in `all`'s order,
+ * ending `…` where some were left off and the `…` fits.
+ */
+export function hintsFitting<T>(
+	all: readonly T[],
+	optional: readonly T[],
+	hintOf: (item: T) => Hint,
+	columns: number,
+): Hint[] {
+	const lineOf = (count: number): Hint[] => {
+		const left = new Set(optional.slice(count));
+		const line = all.filter(item => !left.has(item)).map(hintOf);
+		return count < optional.length ? [...line, CUT] : line;
+	};
+
+	let count = 0;
+	while (
+		count < optional.length
+		&& hintWidth(lineOf(count + 1)) <= columns
+	)
+		count += 1;
+	const line = lineOf(count);
+	return count < optional.length && hintWidth(line) > columns
+		? line.slice(0, -1)
+		: line;
+}
