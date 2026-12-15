@@ -11,7 +11,6 @@ import { computed, secret } from '../command.ts';
 import type { Command, Context, Operand } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
-import { namesSecret } from '../spelling.ts';
 import type {
 	FieldDescription,
 	LeafDescription,
@@ -185,14 +184,17 @@ const members = [
 			onto: optional(option('--onto', string({ metavar: 'BASE' }))),
 			token: withDefault(
 				option('--token', string({ metavar: 'TOKEN' })),
-				'not-a-secret',
+				'PLACEHOLDER-DEFAULT',
 			),
-			apiKey: withDefault(
-				option(
-					'--api-key',
-					choice(['k-one', 'k-two'], { metavar: 'KEY' }),
+			// A choice is a secret by its author's mark alone.
+			apiKey: secret(
+				withDefault(
+					option(
+						'--api-key',
+						choice(['k-one', 'k-two'], { metavar: 'KEY' }),
+					),
+					'k-one',
 				),
-				'k-one',
 			),
 		}),
 		effects: { writes: ['branch', REMOVES_BRANCH] },
@@ -378,7 +380,7 @@ describe('describeProgram', () => {
 		});
 		const printed = JSON.stringify(described);
 		for (const withheld of [
-			'not-a-secret',
+			'PLACEHOLDER-DEFAULT',
 			'k-one',
 			'k-two',
 			'internal',
@@ -543,34 +545,6 @@ describe('describeProgram', () => {
 		expect(again.variables).toHaveLength(3);
 	});
 
-	test('the whole tree withholds a default by a credential word in a name, and by no word that only holds one', () => {
-		for (const [names, metavar] of [
-			[['--api-key'], 'VALUE'],
-			[['--auth'], 'VALUE'],
-			[['--credential'], 'VALUE'],
-			[['-p', '--pass'], 'VALUE'],
-			[['--key'], 'VALUE'],
-			[['--gh-token'], 'T'],
-			[[], 'API_KEY'],
-			[['--login'], 'CREDENTIALS'],
-		] as const)
-			expect([names, namesSecret(names, metavar)]).toEqual([
-				names,
-				true,
-			]);
-		for (const [names, metavar] of [
-			[['--author'], 'NAME'],
-			[['--passthrough'], undefined],
-			[['--keyboard'], 'LAYOUT'],
-			[['--bypass'], undefined],
-			[[], 'BRANCH'],
-		] as const)
-			expect([names, namesSecret(names, metavar)]).toEqual([
-				names,
-				false,
-			]);
-	});
-
 	test('the whole tree and the text page of a leaf both withhold a secret default', async () => {
 		for (const argv of [
 			['help', 'land'],
@@ -580,7 +554,7 @@ describe('describeProgram', () => {
 			expect(stdout).toContain('--token TOKEN');
 			expect(stdout).toContain('--api-key KEY');
 			expect(stdout).toContain('["merge"]');
-			for (const withheld of ['not-a-secret', 'k-one'])
+			for (const withheld of ['PLACEHOLDER-DEFAULT', 'k-one'])
 				expect(stdout).not.toContain(withheld);
 		}
 	});
@@ -613,6 +587,14 @@ describe('describeProgram', () => {
 							'the current branch',
 						),
 						depth: computed(option('--depth', string()), () => '1'),
+						// A literal default under a computed one stays its own.
+						pair: computed(
+							object({
+								left: option('--left', string()),
+								right: withDefault(option('--right', string()), 'lit'),
+							}),
+							() => ({ left: 'l', right: 'r' }),
+						),
 					}),
 					plan: asked => {
 						plans.push(asked);
@@ -647,6 +629,19 @@ describe('describeProgram', () => {
 				required: false,
 				computed: true,
 			},
+			{
+				kind: 'flag',
+				names: ['--left'],
+				metavar: 'STRING',
+				required: false,
+			},
+			{
+				kind: 'flag',
+				names: ['--right'],
+				metavar: 'STRING',
+				default: 'lit',
+				required: false,
+			},
 		]);
 		const page = await runCaptured(marked.run, ['send', '--help'], {
 			load: hermetic(prConfig),
@@ -660,7 +655,12 @@ describe('describeProgram', () => {
 			load: hermetic(prConfig),
 		});
 		expect(plans).toEqual([
-			{ phrase: 'w-one', onto: 'main', depth: '1' },
+			{
+				phrase: 'w-one',
+				onto: 'main',
+				depth: '1',
+				pair: { left: 'l', right: 'r' },
+			},
 		]);
 		expect(computes).toBeGreaterThan(0);
 	});

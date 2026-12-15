@@ -7,7 +7,8 @@ import type { Mode, Parser } from '@optique/core/parser';
 import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import { shellLine } from '../core/plan.ts';
-import { isComputedTerm, isSecretTerm } from '../core/spelling.ts';
+import { isComputedTerm } from '../core/marks.ts';
+import { isSecretEntry } from '../core/spelling.ts';
 
 const PASSTHROUGH_KEY = '--';
 
@@ -50,8 +51,8 @@ export interface OperandSlot {
  * (`metavar` alone), a pass-through term or an operand group's operand
  * (`operand`). A `multi` repeats: an option per word, a positional per
  * word after `--`, or a flag as many times as its count when it has no
- * metavar. A `secret` field's value is never shown: one its author
- * marked, else one its names say is.
+ * metavar. A `secret` field's value is never shown, and it carries
+ * neither `choices` nor `staticDefault`.
  */
 export interface Field {
 	readonly kind: FieldKind;
@@ -62,9 +63,8 @@ export interface Field {
 	readonly choices?: readonly string[];
 	readonly required: boolean;
 	readonly secret: boolean;
-	/** The text help prints for a default; none for a computed one. */
 	readonly staticDefault?: string;
-	/** Its default is computed by each run, and so never read here. */
+	/** Each run computes its default, so it has no `staticDefault`. */
 	readonly computedDefault?: true;
 	/**
 	 * The fields no run takes beside it, each by its first name or
@@ -318,8 +318,9 @@ async function fieldsOf(
 		entries.map(async (entry): Promise<Field> => {
 			const term = entry.term as FieldTerm;
 			const shape = shapes.get(termKey(term)) ?? ROOT_SHAPE;
+			const secret = isSecretEntry(entry);
 			const choices =
-				entry.choices === undefined
+				entry.choices === undefined || secret
 					? undefined
 					: await choicesOf(program, path, term, entry.choices);
 			const kind = kindOf(term, shape, choices !== undefined);
@@ -332,10 +333,10 @@ async function fieldsOf(
 				description: plain(entry.description),
 				choices,
 				required: !shape.optional && term.type !== 'passthrough',
-				secret: isSecretTerm(term),
+				secret,
 				...(computed ? { computedDefault: true } : {}),
 				staticDefault:
-					entry.default === undefined || computed
+					entry.default === undefined || computed || secret
 						? undefined
 						: plain(entry.default),
 				...(rivalry === undefined

@@ -155,6 +155,23 @@ const loading = async <C extends Context>(
 	}
 };
 
+/** Whether a route stands on `path` among `members`, at any depth. */
+export function isRouted<C extends Context>(
+	members: readonly Member<C>[],
+	path: readonly string[],
+): boolean {
+	let under: readonly Member<C>[] = members;
+	for (const word of path) {
+		const member = under.find(each =>
+			names(each as Member<never>, word),
+		);
+		if (member === undefined) return false;
+		if (isRoute(member)) return true;
+		under = (declaredOf(member)?.members ?? []) as readonly Member<C>[];
+	}
+	return false;
+}
+
 /** What `route` loads: its group's whole, or its command. */
 const loadedBy = <C extends Context>(route: Route<C>, walk: Walk) => {
 	const load = route.group?.whole ?? route.load;
@@ -270,20 +287,24 @@ async function reached<C extends Context>(
 	const whole =
 		loads.all
 		|| (word === undefined && loads.ended)
-		|| (group.operand !== undefined && loads.operand)
+		|| (group.operand !== undefined
+			&& group.scope === undefined
+			&& loads.operand)
 		|| (member !== undefined
 			&& member.load === undefined
 			&& member.group === undefined);
 	if (whole) return walked(await loadedBy(route, walk), words, walk);
-	return member === undefined
-		? standIn(route)
-		: standIn(
-				route,
-				await routed(
+	const scope = loads.operand ? await group.scope?.() : undefined;
+	return standIn(
+		route,
+		member === undefined
+			? undefined
+			: await routed(
 					group.members,
 					words,
 					walk,
 					group.operand !== undefined,
 				),
-			);
+		scope,
+	);
 }
