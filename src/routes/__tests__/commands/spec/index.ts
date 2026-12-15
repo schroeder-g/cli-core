@@ -1,17 +1,10 @@
-import { choice } from '@optique/core/valueparser';
-
 import { operandGroup, recording } from '../../kit.ts';
-import type { KitContext } from '../../kit.ts';
+import { SPEC_SCOPE } from './scope.ts';
 
 export const spec = operandGroup({
 	name: 'spec',
 	description: 'Read and write one spec.',
-	operand: {
-		metavar: 'SPEC',
-		value: choice(['alpha', 'beta'], { metavar: 'SPEC' }),
-		description: 'The spec, by its name.',
-	},
-	over: (ctx, spec): KitContext => ({ ...ctx, spec }),
+	...SPEC_SCOPE,
 	commands: [
 		{
 			name: 'show',

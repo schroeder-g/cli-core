@@ -214,20 +214,25 @@ async function reached<C extends Context>(
 	const whole =
 		walk.purpose === 'build'
 		|| (word === undefined && walk.purpose === 'run')
-		|| (group.operand !== undefined && walk.purpose !== 'help')
+		|| (group.operand !== undefined
+			&& group.scope === undefined
+			&& walk.purpose !== 'help')
 		|| (member !== undefined
 			&& member.load === undefined
 			&& member.group === undefined);
 	if (whole) return walked(await loadedBy(route, walk), words, walk);
-	return member === undefined
-		? standIn(route)
-		: standIn(
-				route,
-				await routed(
+	const scope =
+		walk.purpose === 'help' ? undefined : await group.scope?.();
+	return standIn(
+		route,
+		member === undefined
+			? undefined
+			: await routed(
 					group.members,
 					words,
 					walk,
 					group.operand !== undefined,
 				),
-			);
+		scope,
+	);
 }
