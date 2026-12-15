@@ -17,7 +17,6 @@ import {
 import type { RefusedRun } from '../spelling.ts';
 import { fixture } from './fixture.ts';
 
-/** The fixture's dev group and its doctor, as routes never loaded. */
 const TREE = [
 	{
 		name: 'dev',
@@ -35,10 +34,6 @@ const TREE = [
 	{ name: 'doctor', description: 'Check it.' },
 ];
 
-/**
- * `spec [SPEC]` over `show` and `task [TASK] (claim | log)`, and
- * `logs`.
- */
 const NESTED = [
 	{
 		name: 'spec',
@@ -74,7 +69,6 @@ const SPEC = { group: ['spec'], metavar: 'SPEC' } as const;
 
 const TASK = { group: ['spec', 'task'], metavar: 'TASK' } as const;
 
-/** What Optique writes to stderr for `args` it refuses, as one text. */
 async function optiqueRefusal(
 	args: readonly string[],
 	colors = false,

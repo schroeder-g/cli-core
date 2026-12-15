@@ -150,12 +150,6 @@ const DUMP = {
 	},
 };
 
-/**
- * `pr` and its commands: `spec [SPEC]` over `show` and `task (log |
- * land)`, `audit (log | trail)`, `env (get | dump | deploy)` and
- * `logs`; `dump` takes a `--json` of its own where the program declares
- * none, and `deploy` a token.
- */
 const spelling = (
 	spec: Partial<ProgramSpec<Context, FixtureConfig>> = {},
 ) => {
@@ -273,10 +267,6 @@ const withJson = spelling({ globals: { json: true } });
 const UNEXPECTED = (word: string) =>
 	`Unexpected option or argument: "${word}".`;
 
-/**
- * What a refused parse prints: one usage line, the error, each
- * spelling.
- */
 const refusedWith = (
 	usage: string,
 	word: string,
@@ -398,7 +388,6 @@ describe('a refused flag', () => {
 				'pr --config=a.toml',
 			]),
 		});
-		// One dash short or long is the same name, and no other flag's.
 		for (const [typed, flags] of [
 			['-text', '--text'],
 			['---text', '--text'],
