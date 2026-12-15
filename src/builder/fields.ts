@@ -7,8 +7,7 @@ import type { Mode, Parser } from '@optique/core/parser';
 import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import { shellLine } from '../core/plan.ts';
-
-const SECRET_NAME = /password|passphrase|secret|token/i;
+import { SECRET_NAME } from '../core/spelling.ts';
 
 const PASSTHROUGH_KEY = '--';
 

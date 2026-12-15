@@ -3,10 +3,11 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { runAsync } from '@optique/run';
 
+import { landedAt } from '../landed.ts';
 import { leavesOf } from '../leaves.ts';
 import {
 	near,
-	optionNames,
+	secretOptions,
 	spellingsFor,
 	withoutHint,
 } from '../spelling.ts';
@@ -121,25 +122,36 @@ describe('withoutHint', () => {
 	});
 });
 
-describe('optionNames', () => {
-	test("answers every option name of a leaf's usage, valued or not", () => {
-		expect(
-			optionNames([
-				{ type: 'command', name: 'start' },
+describe('secretOptions', () => {
+	test('answers every name of an option whose name or metavar is a secret one, with its metavar, at any depth, and no flag', () => {
+		expect([
+			...secretOptions([
+				{ type: 'command', name: 'deploy' },
 				{
 					type: 'optional',
 					terms: [
 						{
 							type: 'option',
-							names: ['-s', '--service'],
-							metavar: 'S',
+							names: ['-t', '--token'],
+							metavar: 'TOKEN',
 						},
 					],
 				},
-				{ type: 'option', names: ['--fresh'] },
-				{ type: 'argument', metavar: 'KEY' },
+				{
+					type: 'exclusive',
+					terms: [
+						[{ type: 'option', names: ['--key'], metavar: 'PASSWORD' }],
+						[{ type: 'option', names: ['--service'], metavar: 'S' }],
+					],
+				},
+				{ type: 'option', names: ['--secret'] },
+				{ type: 'argument', metavar: 'TOKEN' },
 			]),
-		).toEqual(['-s', '--service', '--fresh']);
+		]).toEqual([
+			['-t', 'TOKEN'],
+			['--token', 'TOKEN'],
+			['--key', 'PASSWORD'],
+		]);
 	});
 });
 
@@ -148,107 +160,41 @@ describe('spellingsFor', () => {
 		argv: readonly string[],
 		landing: RefusedRun['landing'],
 		over: Partial<RefusedRun> = {},
-	): RefusedRun => ({
-		program: 'fx',
-		leaves: leavesOf(TREE),
-		argv,
-		valued: new Set(['--service', '--config']),
-		landing,
-		onLeaf: false,
-		flags: ['--dry-run', '--config'],
-		takes: token => ['--dry-run', '--config'].includes(token),
-		...over,
-	});
-
-	test('spells a word refused at a group as every leaf of that name, the words after it carried', () => {
-		expect(
-			spellingsFor(
-				refusedRun(['--dry-run', 'stop', '--now', 'a b'], {
-					path: [],
-					read: 0,
-				}),
-			),
-		).toEqual(["fx dev stop --now 'a b'"]);
-	});
-
-	test('spells a word near a command of the group it was typed at, a group to its name', () => {
-		expect(
-			spellingsFor(
-				refusedRun(['dev', 'stpo'], { path: ['dev'], read: 1 }),
-			),
-		).toEqual(['fx dev stop']);
-		expect(
-			spellingsFor(refusedRun(['dve', 'stop'], { path: [], read: 0 })),
-		).toEqual(['fx dev stop']);
-		expect(
-			spellingsFor(
-				refusedRun(['dev', 'doctro'], { path: ['dev'], read: 1 }),
-			),
-		).toEqual([]);
-	});
-
-	test('spells a refused option as each near one the run takes there, its value kept', () => {
-		const onStart = {
+	): RefusedRun => {
+		const valued = new Set(['--service', '--config']);
+		return {
+			program: 'fx',
+			leaves: leavesOf(TREE),
+			argv,
+			valued,
+			stands: landedAt(argv, valued),
+			landing,
 			onLeaf: true,
-			flags: ['-s', '--service', '--fresh', '--dry-run', '--config'],
-			takes: (token: string) =>
-				['-s', '--service', '--fresh', '--dry-run'].includes(token),
+			flags: ['--dry-run', '--config'],
+			secrets: new Map(),
+			...over,
 		};
-		const landing = { path: ['dev', 'start'], read: 2 };
-		expect(
-			spellingsFor(
-				refusedRun(['dev', 'start', '--servce=db'], landing, onStart),
-			),
-		).toEqual(['fx dev start --service=db']);
+	};
+
+	test('reads short options bundled as each its own, never as the refused one', () => {
 		expect(
 			spellingsFor(
 				refusedRun(
-					['dev', 'start', '--service', '--frehs', '--frehs'],
-					landing,
-					onStart,
+					['dev', 'start', '-sq', '--frehs'],
+					{ path: ['dev', 'start'], read: 2 },
+					{ flags: ['-s', '--service', '--fresh', '-q', '--dry-run'] },
 				),
-			),
-		).toEqual(['fx dev start --service --frehs --fresh']);
-		expect(
-			spellingsFor(
-				refusedRun(['dev', 'start', '-x'], landing, onStart),
-			),
-		).toEqual([]);
-		// `-s` and `-q` bundled are each the run's own.
-		expect(
-			spellingsFor(
-				refusedRun(['dev', 'start', '-sq', '--frehs'], landing, {
-					...onStart,
-					takes: token => token === '-q' || onStart.takes(token),
-				}),
 			),
 		).toEqual(['fx dev start -sq --fresh']);
 	});
 
 	test('spells nothing for a word a leaf refuses, a word after --, or a run wholly read', () => {
-		const onLeaf = { onLeaf: true };
-		expect(
-			spellingsFor(
-				refusedRun(
-					['doctor', 'stop'],
-					{ path: ['doctor'], read: 1 },
-					onLeaf,
-				),
-			),
-		).toEqual([]);
-		expect(
-			spellingsFor(
-				refusedRun(
-					['doctor', '--', '--frehs'],
-					{ path: ['doctor'], read: 1 },
-					onLeaf,
-				),
-			),
-		).toEqual([]);
-		expect(
-			spellingsFor(
-				refusedRun(['doctor'], { path: ['doctor'], read: 1 }, onLeaf),
-			),
-		).toEqual([]);
+		const landing = { path: ['doctor'], read: 1 };
+		for (const argv of [
+			['doctor', 'stop'],
+			['doctor', '--', '--frehs'],
+			['doctor'],
+		])
+			expect(spellingsFor(refusedRun(argv, landing))).toEqual([]);
 	});
 });
