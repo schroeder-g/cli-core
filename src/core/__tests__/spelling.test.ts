@@ -386,6 +386,41 @@ describe('a misplaced operand, as the spellings read it', () => {
 		).toEqual(['pr spec -- task show']);
 	});
 
+	test("shows a secret option's value as its metavar in both spellings", () => {
+		const secret = {
+			valued: new Set(['--token']),
+			stands: [2, 3],
+			flags: ['--token'],
+			secrets: new Map([['--token', 'TOKEN']]),
+		};
+		expect(
+			spellingsFor(
+				refusedRun(
+					['--token', 'hunter2', 'spec', 'log'],
+					{
+						path: ['spec'],
+						read: 2,
+						operands: [{ ...SPEC, word: 'log', quoted: false, at: 1 }],
+					},
+					secret,
+				),
+			),
+		).toEqual(['pr --token <TOKEN> spec <SPEC> task <TASK> log']);
+		expect(
+			spellingsFor(
+				refusedRun(
+					['--token', 'hunter2', 'spec', 'show', 'x'],
+					{
+						path: ['spec', 'show'],
+						read: 2,
+						operands: [{ ...SPEC, quoted: false, at: 1 }],
+					},
+					{ ...secret, stands: [2, 3, 4], onLeaf: true },
+				),
+			),
+		).toEqual(['pr --token <TOKEN> spec x show']);
+	});
+
 	test('spells nothing for a stray word where the operand was typed, where the leaf reads words of its own, or past a --', () => {
 		const typed = [{ ...SPEC, word: 'x', quoted: false, at: 1 }];
 		const left = [{ ...SPEC, quoted: false, at: 1 }];
