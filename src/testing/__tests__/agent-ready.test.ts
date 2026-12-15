@@ -7,6 +7,7 @@ import { string } from '@optique/core/valueparser';
 
 import {
 	config,
+	fixture,
 	nothing,
 	session,
 } from '../../core/__tests__/fixture.ts';
@@ -175,6 +176,10 @@ const thrownBy = <C extends Context, T>(
 	);
 
 describe('assertAgentReady', () => {
+	test('passes on the fixture program', async () => {
+		await assertAgentReady(fixture);
+	});
+
 	test('names a leaf with an empty description', async () => {
 		expect(await thrownBy(undescribedLeaf)).toEqual([
 			'ul is not described for an agent:',

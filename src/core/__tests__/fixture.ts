@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
+import { doc } from '../command.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
 import { commands } from '../program.ts';
@@ -23,12 +24,15 @@ export const LOADS: string[] = [];
 
 export const nothing = () => Promise.resolve({ steps: [] });
 
-const environment = option('-e', '--env', string({ metavar: 'ENV' }));
+const environment = option('-e', '--env', string({ metavar: 'ENV' }), {
+	description: doc('The environment it works in.'),
+});
 
 const services = option(
 	'-s',
 	'--service',
 	string({ metavar: 'SERVICES' }),
+	{ description: doc('The services it starts.') },
 );
 
 export const config = defineConfig({
@@ -119,7 +123,9 @@ export const fixture = program({
 					description: 'Start it.',
 					args: object({
 						services: optional(services),
-						fresh: flag('--fresh'),
+						fresh: flag('--fresh', {
+							description: doc('Start from nothing.'),
+						}),
 					}),
 					effects: {
 						reads: ['config'],
