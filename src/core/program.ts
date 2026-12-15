@@ -135,7 +135,6 @@ export const BUILDER = 'i';
 
 const DETAIL_INDENT = '  ';
 
-/** What opens the line of each spelling a refusal says to try. */
 const TRY_LABEL = 'Try: ';
 
 /** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
@@ -145,22 +144,14 @@ const ERROR_LABEL = /^Error: /;
 
 const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 
-/**
- * A refusal as the program reports it: its reason, detail and code, the
- * spellings to try instead, and whether it is a usage error. cli-core
- * gives a writer every field; a report a program builds itself may
- * leave out the last two.
- */
+/** A refusal as the program reports it: its reason, detail and code. */
 export interface RefusalReport {
 	readonly message: string;
 	readonly detail: readonly string[];
 	readonly code: number;
-	/** Each spelling to try in place of what was refused; often none. */
+	/** Optional so a report a program builds itself still type-checks. */
 	readonly try?: readonly string[];
-	/**
-	 * Whether it is a usage error, Optique's or a leaf's `UsageError`:
-	 * printed under the usage of the command the words opened.
-	 */
+	/** Whether it is a usage error, Optique's or a `UsageError`. */
 	readonly usage?: boolean;
 }
 
@@ -193,23 +184,17 @@ export interface ProgramSpec<C extends Context, T> {
 	/**
 	 * Writes a refusal to stderr one line per `write`; by default `error:
 	 * <message>`, then its detail indented, control characters shown as
-	 * text. It writes the reason and the detail alone: cli-core writes
-	 * each of the report's spellings after it, on a `Try: ` line of its
-	 * own, and a `--json` run's document on stdout, which `refusalJson`
-	 * shapes.
+	 * text. cli-core writes the report's `Try: ` lines after it: a writer
+	 * that prints them prints them twice.
 	 */
 	readonly refusal?: (
 		report: RefusalReport,
 		write: (line: string) => void,
 	) => void;
 	/**
-	 * What a refused `--json` run answers on stdout, as one JSON
-	 * document, in place of `{"error", "detail", "try"}`: a usage error,
-	 * Optique's or a leaf's, and every other refusal alike. `thrown` is
-	 * the `Refusal` a leaf threw, none for a parse Optique refused.
-	 * Answering `undefined` prints no document, as a leaf that has
-	 * printed its own needs; an answer that throws, or that JSON cannot
-	 * hold, is answered by the default document.
+	 * The JSON document a refused `--json` run prints, in place of the
+	 * default. `undefined` prints none; a throw or an answer JSON cannot
+	 * hold prints the default. `thrown` is absent for a parse refusal.
 	 */
 	readonly refusalJson?: (
 		report: RefusalReport,
@@ -581,10 +566,7 @@ const writeRefusal = reportUnder('error: ');
 /** A usage error's report, under its usage, as Optique labels one. */
 const writeUsageError = reportUnder('Error: ');
 
-/**
- * A refusal as `--json` answers it on stdout: its reason, its detail
- * where it has any, and the spellings to try where it has one.
- */
+/** A refusal as `--json` answers it on stdout. */
 const errorJson = ({
 	message,
 	detail,
@@ -595,7 +577,6 @@ const errorJson = ({
 	...(spellings.length === 0 ? {} : { try: spellings }),
 });
 
-/** The leaf `landed`'s words reached; none at a group or the root. */
 const leafOf = <C extends Context>({
 	command,
 }: Landing<C>): CommandParser<C> | undefined =>
@@ -603,17 +584,12 @@ const leafOf = <C extends Context>({
 		? undefined
 		: command;
 
-/** What a run knows of its words when it is asked whether they ask JSON. */
 interface JsonPhase<C extends Context> {
-	/** The option names whose next word is their value, once known. */
 	readonly valued?: ReadonlySet<string>;
-	/** Where the words landed, once they have. */
 	readonly landed?: Landing<C>;
-	/** What the parse answered for the `--json` global, once it has. */
 	readonly parsed?: boolean;
 }
 
-/** Whether `leaf` takes `--json` as a switch, no value after it. */
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
 ): boolean =>
@@ -621,13 +597,7 @@ const switchesJson = <C extends Context>(
 	&& extractOptionNames(leaf.usage, true).has(JSON_OPTION)
 	&& !valuedOptions(leaf.usage).has(JSON_OPTION);
 
-/**
- * Whether the run of `argv` asks for JSON, the one answer at every
- * phase of it. Where `spec` declares `--json`, the parse's own answer
- * stands once there is one. Until then, and where the leaf the words
- * landed on takes `--json` as a switch of its own, it is whether
- * `--json` stands before any `--` and is no option's value.
- */
+/** The one reader of whether a run asks for JSON. */
 const asksJson = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 	argv: readonly string[],
@@ -646,18 +616,11 @@ const asksJson = <C extends Context, T>(
 	return false;
 };
 
-/** Where a refusal is written: a line to stdout, or one to stderr. */
 interface RefusalWriters {
 	readonly out: (line: string) => void;
 	readonly err: (line: string) => void;
 }
 
-/**
- * A refusal's JSON document: `spec`'s `refusalJson` of the report and
- * of what was `thrown`, none where it answers `undefined`; cli-core's
- * own where `spec` has none, or where its answer throws or is nothing
- * JSON can hold.
- */
 const refusalDocument = <C extends Context, T>(
 	{ refusalJson }: ProgramSpec<C, T>,
 	report: RefusalReport,
@@ -676,11 +639,7 @@ const refusalDocument = <C extends Context, T>(
 	}
 };
 
-/**
- * Closes a refusal whose reason is written: each spelling to try on a
- * `Try: ` line of stderr, then, when `json`, its JSON document on
- * stdout, where it has one.
- */
+/** The one writer of a refusal's `Try: ` lines and JSON document. */
 const reported = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 	report: RefusalReport,
@@ -718,11 +677,6 @@ const refused = <C extends Context, T>(
 	return report.code;
 };
 
-/**
- * The spellings to try in place of the word or the flag a parse of
- * `argv` refused, read from where its words `landed`; none under a word
- * cli-core keeps or the builder's leaf.
- */
 function spellingsOf<C extends Context, T>(
 	{ spec, builderLeaf }: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
 	{ usage }: Program<C>,
@@ -757,7 +711,6 @@ function spellingsOf<C extends Context, T>(
 	});
 }
 
-/** Writes a usage error under the usage of the command words opened. */
 type Misused<C extends Context> = (
 	tree: Loaded<C>,
 	opened: readonly string[],
@@ -765,12 +718,6 @@ type Misused<C extends Context> = (
 	shown?: string,
 ) => Promise<void>;
 
-/**
- * How a run of `argv` reports a usage error: the usage of the command
- * the words `opened`, its reason as `shown`, or under `Error: ` with
- * its detail, then its spellings and, when `json` answers so, its JSON.
- * `unparsed` reports Optique's own, with the spellings to try instead.
- */
 function usageRefusals<C extends Context, T>(
 	compiled: Pick<Compiled<C, T>, 'spec' | 'builderLeaf'>,
 	argv: readonly string[],
@@ -975,7 +922,6 @@ async function helpAcross<C extends Context>(
 	tree: Loaded<C>,
 	{ at: { command, path, read }, words }: HelpAcross<C>,
 	write: RefusalWriters & {
-		/** Writes a usage error under the usage at a path of `tree`. */
 		readonly misused: Misused<C>;
 	},
 ): Promise<number> {
@@ -1158,8 +1104,7 @@ async function performed<C extends Context>(
 
 /**
  * `tree`'s parse of the run, Optique's error held for `misused`, which
- * writes the usage above it and the error as it wrote it, less its
- * hint.
+ * writes the usage above it and the error less its hint.
  */
 async function parsedBy<C extends Context>(
 	tree: Loaded<C>,

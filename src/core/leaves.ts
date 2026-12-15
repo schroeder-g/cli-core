@@ -7,29 +7,23 @@ import { shellWord } from './plan.ts';
 
 const NO_FILLS: ReadonlyMap<string, string> = new Map();
 
-/** What a listing puts after the description of a command not built. */
+/** Mirrors the mark a listing appends to a command not built. */
 const NOT_BUILT_MARK = ' (not built)';
 
-/** A leaf of a program's tree, as the walk of its commands finds it. */
 export interface Leaf {
-	/** The names of the commands that lead to it, its own last. */
 	readonly path: readonly string[];
-	/** Every word that names it: its name, then its aliases. */
 	readonly names: readonly string[];
-	/** Each operand group's operand its path passes, outermost first. */
 	readonly operands: readonly {
 		/** The path to the operand's group. */
 		readonly group: readonly string[];
 		readonly metavar: string;
 	}[];
 	readonly description: string;
-	/** Whether it is built: planned by anything but `notBuilt`. */
 	readonly built: boolean;
 }
 
 type Sites = Leaf['operands'];
 
-/** A built command's description as its group's help page lists it. */
 const listed = (
 	parser: Exclude<Member<never>, Route<never>>,
 ): string => {
@@ -43,11 +37,7 @@ const listed = (
 	return '';
 };
 
-/**
- * A built command's description as a route holds one: the listing's,
- * less the mark it carries where the command is not built, which
- * `built` alone answers.
- */
+/** The listed description less the not-built mark, as a route holds it. */
 const descriptionOf = (
 	parser: Exclude<Member<never>, Route<never>>,
 ): string => {
@@ -57,7 +47,6 @@ const descriptionOf = (
 		: text;
 };
 
-/** The leaves a route holds, read from the route alone. */
 const routed = (
 	route: Route<never>,
 	above: readonly string[],
@@ -71,7 +60,6 @@ const routed = (
 				names: [route.name, ...(route.aliases ?? [])],
 				operands: sites,
 				description: route.description,
-				// A route records only that it is not built.
 				built: !('unbuilt' in route && route.unbuilt === true),
 			},
 		];
@@ -83,7 +71,6 @@ const routed = (
 	return members.flatMap(member => routed(member, path, within));
 };
 
-/** The leaves at and under `member`, a route read and never loaded. */
 const under = (
 	member: Member<never>,
 	above: readonly string[],
@@ -110,11 +97,7 @@ const under = (
 	return declared.members.flatMap(inner => under(inner, path, within));
 };
 
-/**
- * Every leaf under `members`, in the tree's order, through each group
- * and each operand group, with the operands its path passes. It loads
- * nothing: a route is read as it stands.
- */
+/** Every leaf under `members`, in the tree's order; loads no route. */
 export function leavesOf<C extends Context>(
 	members: readonly Member<C>[],
 ): Leaf[] {
@@ -124,12 +107,8 @@ export function leavesOf<C extends Context>(
 }
 
 /**
- * A leaf's full spelling after `program`, the program's name or the
- * words that open the line: each command of its path, each operand
- * after its group as the fill `fills` holds under the group's path
- * joined by a space, else as `<METAVAR>`, then `rest`. A fill and each
- * word of `rest` are quoted as a shell takes them; a `<METAVAR>` is
- * not, and stands for a value to supply before the line runs.
+ * A leaf's command line after `program`. An operand is its fill, keyed
+ * by its group's path joined by a space, else an unquoted `<METAVAR>`.
  */
 export function spelled(
 	program: string,
