@@ -33,6 +33,19 @@ describe("the README's program", () => {
 		expect(help.stdout).toMatch(/notes\s+Keep notes\./);
 	});
 
+	test('--version prints the version it declares', () => {
+		expect(nt(['--version'])).toEqual({
+			code: 0,
+			stdout: 'version: 1.0.0\n',
+		});
+	});
+
+	test("a leaf's help page states what it writes", () => {
+		const help = nt(['notes', 'add', '--help']);
+		expect(help.code).toBe(0);
+		expect(help.stdout).toContain('Writes: notes (appends)\n');
+	});
+
 	test('adds a note and lists it', () => {
 		expect(nt(['notes', 'add', 'buy milk']).code).toBe(0);
 		expect(nt(['notes', 'list'])).toEqual({
