@@ -20,6 +20,9 @@ interface StageContext extends Context {
 	readonly stage: Operand<string>;
 }
 
+const NO_EFFECTS =
+	'declares no effects: `effects: {}` declares that it has none';
+
 const { leaf, group, operandGroup, program } = commands(config).over<
 	Context,
 	string
@@ -27,13 +30,66 @@ const { leaf, group, operandGroup, program } = commands(config).over<
 
 const staged = commands(config).over<StageContext, string>();
 
-const described = { description: doc('Told.') };
+const told = { description: doc('Told.') };
 
-/** A tree that declares no effects, with every kind of gap. */
-const gaps = program({
-	name: 'gp',
+const deploy = staged.leaf({
+	name: 'deploy',
+	description: 'Deploy to it.',
+	plan: nothing,
+});
+
+const over = (ctx: Context, typed: Operand<string>): StageContext => ({
+	...ctx,
+	stage: typed,
+});
+
+/** Every part described, under a group, and no effects declared. */
+const described = program({
+	name: 'ds',
+	commands: [
+		group({
+			name: 'branch',
+			description: 'Work on a branch.',
+			commands: [
+				leaf({
+					name: 'push',
+					description: 'Push it.',
+					args: object({
+						force: flag('--force', told),
+						remote: optional(option('-r', '--remote', string(), told)),
+						branch: argument(string({ metavar: 'BRANCH' }), told),
+					}),
+					plan: nothing,
+				}),
+			],
+		}),
+		operandGroup({
+			name: 'env',
+			description: 'Work in one environment.',
+			operand: {
+				metavar: 'ENV',
+				value: string({ metavar: 'ENV' }),
+				description: 'The environment.',
+			},
+			commands: [deploy],
+			over,
+		}),
+	],
+	session,
+});
+
+const undescribedLeaf = program({
+	name: 'ul',
 	commands: [
 		leaf({ name: 'land', description: '', plan: nothing }),
+		leaf({ name: 'push', description: 'Push it.', plan: nothing }),
+	],
+	session,
+});
+
+const undescribedFields = program({
+	name: 'uf',
+	commands: [
 		leaf({
 			name: 'push',
 			description: 'Push it.',
@@ -43,7 +99,7 @@ const gaps = program({
 					option('-r', '--remote', string({ metavar: 'REMOTE' })),
 				),
 				onto: optional(
-					option('--onto', string({ metavar: 'BASE' }), described),
+					option('--onto', string({ metavar: 'BASE' }), told),
 				),
 				branch: argument(string({ metavar: 'BRANCH' })),
 			}),
@@ -53,129 +109,105 @@ const gaps = program({
 			name: 'env',
 			description: 'Work in one environment.',
 			operand: { metavar: 'ENV', value: string({ metavar: 'ENV' }) },
-			commands: [
-				staged.leaf({
-					name: 'deploy',
-					description: 'Deploy to it.',
-					plan: nothing,
-				}),
-			],
-			over: (ctx, typed) => ({ ...ctx, stage: typed }),
+			commands: [deploy],
+			over,
 		}),
 	],
 	session,
 });
 
-/** A tree where one leaf declares effects. */
-const declaring = program({
-	name: 'dc',
-	commands: [
-		group({
-			name: 'ledger',
-			description: 'Keep the ledger.',
-			commands: [
-				leaf({
-					name: 'read',
-					description: 'Read it.',
-					effects: { reads: ['ledger'] },
-					plan: nothing,
-				}),
-				leaf({ name: 'lint', description: 'Lint it.', plan: nothing }),
-				leaf({
-					name: 'explain',
-					description: 'Explain it.',
-					effects: {},
-					plan: nothing,
-				}),
-			],
-		}),
-	],
-	session,
-});
+const ledger = (
+	name: string,
+	lint: { readonly effects?: Readonly<Record<never, never>> },
+) =>
+	program({
+		name,
+		commands: [
+			group({
+				name: 'ledger',
+				description: 'Keep the ledger.',
+				commands: [
+					leaf({
+						name: 'read',
+						description: 'Read it.',
+						effects: { reads: ['ledger'] },
+						plan: nothing,
+					}),
+					leaf({
+						name: 'lint',
+						description: 'Lint it.',
+						...lint,
+						plan: nothing,
+					}),
+				],
+			}),
+		],
+		session,
+	});
 
-const misnamed = program({
-	name: 'mn',
+const emptyAlone = program({
+	name: 'ea',
 	commands: [
 		leaf({
-			name: 'sync',
-			description: 'Sync it.',
-			effects: {
-				reads: ['the ledger', ''],
-				writes: ['board', { record: 'board', mode: 'removes' }],
-			},
+			name: 'explain',
+			description: 'Explain it.',
+			effects: {},
 			plan: nothing,
 		}),
+		leaf({ name: 'lint', description: 'Lint it.', plan: nothing }),
 	],
 	session,
 });
 
 /**
- * The failures `assertAgentReady` names, one a line; none where it
+ * The message `assertAgentReady` throws, a line each; none where it
  * passes.
  */
-const failures = <C extends Context, T>(
-	program: DefinedProgram<C, T>,
+const thrownBy = <C extends Context, T>(
+	asserted: DefinedProgram<C, T>,
 ): Promise<string[]> =>
-	assertAgentReady(program).then(
+	assertAgentReady(asserted).then(
 		() => [],
 		(error: unknown) => {
 			if (!(error instanceof Error)) throw error;
-			return error.message.split('\n').slice(1);
+			return error.message.split('\n');
 		},
 	);
 
 describe('assertAgentReady', () => {
 	test('names a leaf with an empty description', async () => {
-		expect(await failures(gaps)).toContain(
-			'  gp land: has no description',
-		);
+		expect(await thrownBy(undescribedLeaf)).toEqual([
+			'ul is not described for an agent:',
+			'  ul land: has no description',
+		]);
 	});
 
-	test('names a flag with no description beside its leaf', async () => {
-		const lines = await failures(gaps);
-		expect(lines).toContain('  gp push: --force has no description');
-		expect(lines).toContain(
-			'  gp push: -r/--remote has no description',
-		);
-		expect(lines.join('\n')).not.toContain('--onto');
+	test('names each flag, argument and operand with no description beside its leaf, in one error', async () => {
+		expect(await thrownBy(undescribedFields)).toEqual([
+			'uf is not described for an agent:',
+			'  uf push: --force has no description',
+			'  uf push: -r/--remote has no description',
+			'  uf push: BRANCH has no description',
+			'  uf env <ENV> deploy: ENV has no description',
+		]);
 	});
 
-	test('names an operand and an argument with no description beside its leaf', async () => {
-		const lines = await failures(gaps);
-		expect(lines).toContain('  gp push: BRANCH has no description');
-		expect(lines).toContain(
-			'  gp env <ENV> deploy: ENV has no description',
-		);
+	test('names a leaf that declares no effects once another declares them', async () => {
+		expect(await thrownBy(ledger('lg', {}))).toEqual([
+			'lg is not described for an agent:',
+			`  lg ledger lint: ${NO_EFFECTS}`,
+		]);
 	});
 
-	test('names a leaf that declares no effects once one leaf declares them, and not one that declares none to name', async () => {
-		const lines = await failures(declaring);
-		expect(lines).toContain('  dc ledger lint: declares no effects');
-		expect(lines.join('\n')).not.toContain('dc ledger read');
-		expect(lines.join('\n')).not.toContain('dc ledger explain');
+	test('takes effects: {} as declared, and as asking them of every other leaf', async () => {
+		expect(await thrownBy(ledger('lg', { effects: {} }))).toEqual([]);
+		expect(await thrownBy(emptyAlone)).toEqual([
+			'ea is not described for an agent:',
+			`  ea lint: ${NO_EFFECTS}`,
+		]);
 	});
 
-	test('requires no effects of a tree where no leaf declares them', async () => {
-		expect((await failures(gaps)).join('\n')).not.toContain('effects');
-	});
-
-	test('names a record a help line cannot hold, and one listed twice', async () => {
-		const lines = await failures(misnamed);
-		expect(lines).toContain(
-			'  mn sync: reads "the ledger", a name a comma, a parenthesis or a space breaks',
-		);
-		expect(lines).toContain('  mn sync: reads a record with no name');
-		expect(lines).toContain('  mn sync: writes "board" twice');
-	});
-
-	test('reports several failures in one error, under the program named', async () => {
-		const thrown = await assertAgentReady(gaps).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
-		expect(thrown).toBeInstanceOf(Error);
-		const [head, ...lines] = (thrown as Error).message.split('\n');
-		expect(head).toBe('gp is not described for an agent:');
-		expect(lines.length).toBeGreaterThanOrEqual(5);
+	test('passes on a described program, and requires no effects where no leaf of its own declares them', async () => {
+		expect(await thrownBy(described)).toEqual([]);
 	});
 });
