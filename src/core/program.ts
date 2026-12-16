@@ -66,6 +66,7 @@ import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import {
 	builders,
 	commandAt,
+	declareCoreLeaves,
 	isBuilt,
 	isGroup,
 	isRoute,
@@ -2369,6 +2370,10 @@ function defineProgram<C extends Context, T>(
 
 	const defined = { build, tree, run, reader, groupNames };
 	declareWhole(defined, whole);
+	declareCoreLeaves(defined, [
+		...builder.map(() => builderLeaf),
+		COMPLETION,
+	]);
 	return defined;
 }
 

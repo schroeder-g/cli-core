@@ -537,6 +537,7 @@ describe('describeProgram', () => {
 				kind: 'flag',
 				names: ['-e', '--env'],
 				metavar: 'ENV',
+				description: 'The environment it works in.',
 				required: true,
 			},
 		]);
