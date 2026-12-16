@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
+import { flag, merge, object, or } from '../../args/index.ts';
 import {
+	assertAgentReady,
 	hermetic,
 	runCaptured,
 	usageError,
 } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
+import { declareWhole, describeProgram } from '../describe.ts';
+import type { FieldDescription } from '../describe.ts';
 import { Refusal } from '../errors.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec, VersionReport } from '../program.ts';
@@ -201,5 +205,122 @@ describe('--version', () => {
 			code: 1,
 			stdout: '',
 		});
+	});
+});
+
+describe('a declared version', () => {
+	const VERSION_FLAG: FieldDescription = {
+		kind: 'flag',
+		names: ['--version'],
+		description: 'Print the version.',
+		required: false,
+	};
+
+	const listing = defined({ version: () => REPORT, session });
+
+	const loads = { load: hermetic(config) };
+
+	const ran = (argv: readonly string[], of: typeof listing) =>
+		runCaptured(of.run, argv, loads);
+
+	const mistyped = 'Unexpected option or argument: "--verison".';
+
+	const lists = (page: string) =>
+		page
+			.split('\n')
+			.some(line => /^\s+--version\s+Print the version\.$/.test(line));
+
+	test('lists --version on the root page, in the described globals and for an unknown root flag near it, and nowhere where none is declared; assertAgentReady reads the globals', async () => {
+		expect(lists((await ran(['--help'], listing)).stdout)).toBe(true);
+		expect(lists((await ran(['help'], listing)).stdout)).toBe(true);
+		expect(lists((await ran(['task', '--help'], listing)).stdout)).toBe(
+			false,
+		);
+		const { globals } = await describeProgram(listing);
+		expect(globals).toContainEqual(VERSION_FLAG);
+		// The document lists the globals in the page's order, `--version`
+		// ahead of help, whose text is the page's own.
+		const page = (await ran(['--help'], listing)).stdout.split('\n');
+
+		const lineOf = (field: FieldDescription) =>
+			page.findIndex(
+				line =>
+					field.kind === 'flag'
+					&& line.trimStart().startsWith(field.names.join(', ')),
+			);
+
+		const at = globals.map(lineOf);
+		expect(at).not.toContain(-1);
+		expect(at).toEqual(at.toSorted((a, b) => a - b));
+		expect(globals.slice(-2)).toEqual([
+			VERSION_FLAG,
+			expect.objectContaining({ names: ['-h', '--help'] }),
+		]);
+		expect(page[at.at(-1) ?? -1]).toEndWith(
+			globals.at(-1)?.description ?? 'none',
+		);
+		expect(
+			JSON.parse((await ran(['help', '--json'], listing)).stdout)
+				.globals,
+		).toContainEqual(VERSION_FLAG);
+		expect(await ran(['--verison'], listing)).toEqual(
+			await usageError(listing.run, [], mistyped, loads, [
+				'Try: pr --version',
+			]),
+		);
+		// A value typed beside the mistyped option is never spelled.
+		for (const [argv, spelt] of [
+			[['--verison', 'PLACEHOLDER-VALUE'], 'pr --version <VALUE>'],
+			[['--verison=PLACEHOLDER-VALUE'], 'pr --version=<VALUE>'],
+			[
+				['--verison', 'PLACEHOLDER-VALUE', 'task'],
+				'pr --version <VALUE> task',
+			],
+		] as const)
+			expect((await ran(argv, listing)).stderr.split('\n').at(-2)).toBe(
+				`Try: ${spelt}`,
+			);
+		await assertAgentReady(listing);
+
+		const bare = defined({ session });
+		expect((await ran(['--help'], bare)).stdout).not.toContain(
+			'--version',
+		);
+		expect((await describeProgram(bare)).globals).not.toContainEqual(
+			VERSION_FLAG,
+		);
+		expect(await ran(['--verison'], bare)).toEqual(
+			await usageError(bare.run, [], mistyped, loads),
+		);
+
+		const task = leaf({
+			name: 'task',
+			description: 'Run it.',
+			plan: nothing,
+		});
+		const other = leaf({
+			name: 'other',
+			description: 'Run the other.',
+			plan: nothing,
+		});
+		const undescribed = {};
+		declareWhole(undescribed, () =>
+			Promise.resolve({
+				name: 'pr',
+				core: [],
+				exits: [],
+				variables: [],
+				program: merge(
+					or(task, other) as never,
+					object({ raw: flag('--raw') }),
+				),
+				commands: [task, other] as never,
+			}),
+		);
+		await expect(
+			assertAgentReady(undescribed as never),
+		).rejects.toThrow(
+			'pr is not described for an agent:\n  pr: --raw has no description',
+		);
 	});
 });

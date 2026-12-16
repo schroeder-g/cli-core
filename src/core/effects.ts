@@ -45,7 +45,8 @@ export const declareEffects = (
 
 /**
  * The effects the leaf `parser` declared: none where it declared none,
- * and an empty object where it declared that it has none.
+ * and an empty object where it declared that it has none. A route's
+ * stand-in not yet loaded answers none too: `describeProgram` loads it.
  */
 export const effectsOf = (parser: object): Effects | undefined =>
 	EFFECTS.get(parser);

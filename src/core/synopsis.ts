@@ -8,6 +8,11 @@ export const COMMANDS_SECTION = 'Commands';
 export const FLAGS_SECTION = 'Flags';
 /** The section an operand group's operand is listed under, on its page. */
 export const OPERAND_SECTION = 'Operand';
+/**
+ * The section a program's config variables are listed under, on its
+ * root page.
+ */
+export const VARIABLES_SECTION = 'Variables';
 
 // Optique's group() leaves this marker off the parser it wraps, so a
 // config-bound option under one never sees the loaded config.

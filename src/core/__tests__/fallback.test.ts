@@ -9,6 +9,7 @@ import { object, option, optional, string } from '../../args/index.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Context, Operand } from '../command.ts';
 import { Refusal } from '../errors.ts';
+import { log } from '../logging.ts';
 import type { Fallback, Looked, OperandSite } from '../fallback.ts';
 import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
@@ -80,9 +81,17 @@ function fallbackProgram(routed: boolean, bare = false) {
 	const root = commands(config).over<RunContext>();
 	const specs = commands(config).over<SpecContext>();
 
+	// Under FX_LOGS, what tells the level and the config a run read.
+	const logged = (ctx: RunContext) => {
+		if (ctx.env.FX_LOGS === undefined) return;
+		log.warning('greeting {greeting}', { greeting: ctx.greeting });
+		log.debug('at debug');
+	};
+
 	const seen =
 		(own: Record<string, unknown> = {}) =>
 		(ctx: SpecContext) => {
+			logged(ctx);
 			ctx.out(JSON.stringify({ spec: ctx.spec, ...own }));
 			return 0;
 		};
@@ -146,6 +155,7 @@ function fallbackProgram(routed: boolean, bare = false) {
 		over: (ctx, typed) => ({ ...ctx, spec: typed }),
 		alone: 'show',
 		screen: ctx => {
+			logged(ctx);
 			ctx.out(`screen ${ctx.spec.word}`);
 			return 0;
 		},
@@ -355,6 +365,52 @@ describe.each([false, true])(
 			expect(await run(['claimed', '--help', '--json'])).toEqual(
 				await run(['help', 'spec', '--json']),
 			);
+		});
+
+		test("reads --config, -q and -v typed past a quoted operand, on a terminal's screen as off one, and none past a -- the run typed", async () => {
+			const env = { NO_COLOR: '1', FX_LOGS: '1' };
+			const shown = '{"spec":{"word":"claim","value":"claim"}}\n';
+
+			const ran = (argv: readonly string[], tty = false) =>
+				run(argv, { env }, tty);
+
+			// What a route's load logs at debug, before any screen opens.
+			const loading = (tty: boolean) =>
+				routed ? 'debug: loading spec\n'.repeat(tty ? 1 : 2) : '';
+
+			for (const tty of [false, true])
+				for (const lead of [['claimed'], ['spec', '--', 'claim']]) {
+					const stdout = tty ? 'screen claim\n' : shown;
+					expect(
+						await ran([...lead, '-v', '--config', configFile], tty),
+					).toEqual({
+						code: 0,
+						stdout,
+						stderr: `${loading(tty)}warning: greeting from the file\ndebug: at debug\n`,
+					});
+					expect(
+						await ran([...lead, `--config=${configFile}`, '-q'], tty),
+					).toEqual({ code: 0, stdout, stderr: '' });
+					expect(await ran(lead, tty)).toEqual({
+						code: 0,
+						stdout,
+						stderr: 'warning: greeting hello\n',
+					});
+				}
+			// A run refused past the operand reads its level as typed too.
+			for (const lead of [['claimed'], ['spec', '--', 'claim']]) {
+				const refused = await ran([...lead, '-v', 'nope']);
+				expect(refused.code).toBe(2);
+				expect(refused.stderr.startsWith('debug: loading spec\n')).toBe(
+					routed,
+				);
+			}
+			// The run's own `--` ends its options: `-q` is the verb's word.
+			expect(await ran(['alpha', 'show', '--', '-q'])).toEqual({
+				code: 0,
+				stdout: '{"spec":{"word":"alpha","value":"alpha"},"id":"-q"}\n',
+				stderr: 'warning: greeting hello\n',
+			});
 		});
 
 		test("builds the lookup's context over the config the run's --config names", async () => {

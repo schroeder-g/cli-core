@@ -1,7 +1,15 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
-import { commandAt, NOT_BUILT_MARK } from './builders.ts';
+import { HELP_FLAGS, VERSION_OPTION } from './argv.ts';
+import {
+	commandAt,
+	declaredDescription,
+	listedAs,
+	membersOf,
+	namesOf,
+	screenAt,
+} from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
@@ -10,6 +18,7 @@ import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './program.ts';
+import { isUnder } from './spelling.ts';
 
 interface FieldFacts {
 	readonly description?: string;
@@ -37,7 +46,15 @@ export type FieldDescription = FieldFacts
 				readonly metavar?: string;
 		  }
 		| {
-				readonly kind: 'operand' | 'argument';
+				readonly kind: 'operand';
+				readonly metavar: string;
+				/** The path to the group whose name it follows. */
+				readonly group?: readonly string[];
+				/** A value that is one of these needs a `--` before it. */
+				readonly verbs?: readonly string[];
+		  }
+		| {
+				readonly kind: 'argument';
 				readonly metavar: string;
 		  }
 		| { readonly kind: 'passthrough' }
@@ -59,8 +76,19 @@ export interface LeafDescription {
 	readonly spelling: string;
 	readonly description: string;
 	readonly built: boolean;
+	readonly aliases?: readonly string[];
+	/** cli-core added it to the program, which did not build it. */
+	readonly core?: true;
 	readonly fields: readonly FieldDescription[];
 	readonly effects?: EffectsDescription;
+}
+
+export interface GroupDescription {
+	readonly path: readonly string[];
+	readonly description: string;
+	readonly aliases?: readonly string[];
+	/** Whether its name alone opens a screen on a terminal. */
+	readonly screen: boolean;
 }
 
 /** A program's tree as `help --json` prints it. */
@@ -68,21 +96,47 @@ export interface ProgramDescription {
 	/** Moves when a key is removed, renamed or changes its meaning. */
 	readonly version: number;
 	readonly name: string;
+	readonly brief?: string;
+	readonly description?: string;
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
 	readonly globals: readonly FieldDescription[];
+	/** Every group above a leaf described, in the tree's order. */
+	readonly groups?: readonly GroupDescription[];
 	readonly leaves: readonly LeafDescription[];
 }
 
 export interface Whole {
 	readonly name: string;
+	readonly brief?: string;
+	readonly description?: string;
+	/** The names of the leaves cli-core added to the program's own. */
+	readonly core: readonly string[];
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
 	readonly program: AnyParser;
 	readonly commands: readonly CommandParser<never>[];
+	/** Whether the program declares a version, which `--version` prints. */
+	readonly versioned?: boolean;
 }
 
 const DESCRIPTION_VERSION = 1;
+
+/** `-h/--help` as every page and the globals list it. */
+const HELP_FLAG = {
+	kind: 'flag',
+	names: [...HELP_FLAGS],
+	description: 'Show help information.',
+	required: false,
+} as const satisfies FieldDescription;
+
+/** `--version` as the root's page and the globals list it. */
+export const VERSION_FLAG = {
+	kind: 'flag',
+	names: [VERSION_OPTION],
+	description: 'Print the version.',
+	required: false,
+} as const satisfies FieldDescription;
 
 const WHOLE = new WeakMap<
 	object,
@@ -107,8 +161,16 @@ const namedOf = (field: Field): FieldDescription => {
 			...(metavar === undefined ? {} : { metavar }),
 			required: field.required,
 		};
+	if (field.operand !== undefined)
+		return {
+			kind: 'operand',
+			metavar: metavar ?? '',
+			group: [...field.operand.group],
+			verbs: [...field.operand.verbs],
+			required: field.required,
+		};
 	return {
-		kind: field.kind === 'operand' ? 'operand' : 'argument',
+		kind: 'argument',
 		metavar: metavar ?? '',
 		required: field.required,
 	};
@@ -146,17 +208,47 @@ const effectsDescribed = ({
 			}),
 });
 
-const keyOf = ({ names, metavar }: Field): string =>
-	names.length === 0 ? (metavar ?? '') : names.join(' ');
+/** A field's name: its flag names joined by `between`, else its metavar. */
+export const fieldName = (
+	{
+		names = [],
+		metavar,
+	}: { readonly names?: readonly string[]; readonly metavar?: string },
+	between = ' ',
+): string =>
+	names.length === 0 ? (metavar ?? '') : names.join(between);
+
+const groupsUnder = (
+	commands: Whole['commands'],
+	members: Whole['commands'],
+	above: readonly string[],
+): GroupDescription[] =>
+	members.flatMap(parser => {
+		const inside = membersOf(parser);
+		if (inside === undefined) return [];
+		const [name = '', ...aliases] = namesOf(parser);
+		const path = [...above, name];
+		return [
+			{
+				path,
+				description: declaredDescription(parser) ?? '',
+				...(aliases.length === 0 ? {} : { aliases }),
+				screen: screenAt(commands, path) !== undefined,
+			},
+			...groupsUnder(commands, inside, path),
+		];
+	});
 
 /**
  * `whole` described over `leaves`: all of its tree's, or some. A leaf
  * its tree does not hold is a `TypeError`.
  */
 export async function described(
-	{ name, exits, variables, program, commands }: Whole,
+	whole: Whole,
 	leaves: readonly Leaf[],
 ): Promise<ProgramDescription> {
+	const { name, brief, description, program, commands } = whole;
+	const { exits, variables, versioned, core } = whole;
 	const pages = new Map<string, Promise<Field[]>>();
 
 	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
@@ -169,7 +261,7 @@ export async function described(
 	};
 
 	const globals = await fieldsAt([]);
-	const global = new Set(globals.map(keyOf));
+	const global = new Set(globals.map(field => fieldName(field)));
 
 	// The builder says which operands a leaf takes; each one's own
 	// group's page says the rest, and no leaf's page lists it.
@@ -184,12 +276,26 @@ export async function described(
 	return {
 		version: DESCRIPTION_VERSION,
 		name,
+		...(brief === undefined ? {} : { brief }),
+		...(description === undefined ? {} : { description }),
 		exits: exits.map(({ code, means }) => ({ code, means })),
-		variables: variables.map(({ name: variable, description }) => ({
-			name: variable,
-			...(description === undefined ? {} : { description }),
-		})),
-		globals: globals.map(fieldOf),
+		variables: variables.map(
+			({ name: variable, description, key }) => ({
+				name: variable,
+				...(description === undefined ? {} : { description }),
+				...(key === undefined ? {} : { key }),
+			}),
+		),
+		// In the order the root's page lists them.
+		globals: [
+			...globals.map(fieldOf),
+			...(versioned === true ? [VERSION_FLAG] : []),
+			HELP_FLAG,
+		],
+		// A group none of whose leaves is asked about is left out.
+		groups: groupsUnder(commands, commands, []).filter(({ path }) =>
+			leaves.some(leaf => isUnder(leaf, path)),
+		),
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {
 				const found = commandAt(commands, leaf.path);
@@ -202,13 +308,20 @@ export async function described(
 					operandsAsked(commands, leaf.path).map(operandOf),
 				);
 				const own = (await fieldsAt(leaf.path)).filter(
-					field => !global.has(keyOf(field)),
+					field => !global.has(fieldName(field)),
 				);
 				return {
 					path: [...leaf.path],
 					spelling: spelled(name, leaf),
 					description: leaf.description,
 					built: leaf.built,
+					...(leaf.names.length > 1
+						? { aliases: leaf.names.slice(1) }
+						: {}),
+					...(leaf.path.length === 1
+					&& core.includes(leaf.path[0] ?? '')
+						? { core: true }
+						: {}),
 					fields: [...operands, ...own].map(fieldOf),
 					...(effects === undefined
 						? {}
@@ -271,7 +384,7 @@ export function leafLines(
 	const spellings = leaves.map(leaf => spelled(program, leaf));
 	const width = Math.max(0, ...spellings.map(({ length }) => length));
 	return leaves.map(({ description, built }, at) =>
-		`${(spellings[at] ?? '').padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
+		`${(spellings[at] ?? '').padEnd(width)}  ${listedAs(description, built)}`.trimEnd(),
 	);
 }
 

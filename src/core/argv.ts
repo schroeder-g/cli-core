@@ -1,7 +1,7 @@
 import type { LogLevel } from '@logtape/logtape';
 import type { Usage } from '@optique/core/usage';
 
-import { landedAt } from './landed.ts';
+import { landedAt, OPTIONS_END } from './landed.ts';
 
 export const DRY_RUN_OPTION = '--dry-run';
 
@@ -10,6 +10,10 @@ export const CONFIG_OPTION = '--config';
 export const JSON_OPTION = '--json';
 
 export const YES_OPTION = '--yes';
+
+export const ALL_OPTION = '--all';
+
+export const VERSION_OPTION = '--version';
 
 export const QUIET_FLAGS = ['-q', '--quiet'] as const;
 
@@ -34,6 +38,14 @@ const VERBOSE_LEVELS: readonly LogLevel[] = [
 	'debug',
 	'trace',
 ];
+
+/** Whether cli-core keeps `word`: the builder's leaf or a reserved word. */
+export const isKept = (
+	word: string | undefined,
+	builderLeaf: string,
+): boolean =>
+	word === builderLeaf
+	|| RESERVED_WORDS.some(reserved => reserved === word);
 
 const isOption = (token: string) => token.startsWith('-');
 
@@ -77,6 +89,24 @@ export const isGlobal = (
 	|| isQuiet(token)
 	|| isVerbose(token)
 	|| isHelp(token);
+
+/** Whether an argv flags one of `names`: before any `--`, no value. */
+export const flagged =
+	(names: readonly string[]) =>
+	(
+		argv: readonly string[],
+		valued: ReadonlySet<string> | undefined,
+	): boolean => {
+		for (let at = 0; at < argv.length; at++) {
+			const token = argv[at] ?? '';
+			if (token === OPTIONS_END) return false;
+			if (names.includes(token)) return true;
+			if (valued?.has(token) === true) at++;
+		}
+		return false;
+	};
+
+export const flagsHelp = flagged(HELP_FLAGS);
 
 /** The tokens before `--`, the only ones the reader reads. */
 const beforeTerminator = (
@@ -164,16 +194,6 @@ export function argvReader(
 	const landed = (argv: readonly string[]): string[] =>
 		landedAt(argv, valued).map(at => argv[at] ?? '');
 
-	const flagsHelp = (argv: readonly string[]): boolean => {
-		for (let i = 0; i < argv.length; i++) {
-			const token = argv[i] ?? '';
-			if (token === '--') return false;
-			if (valued.has(token)) i++;
-			else if (isHelp(token)) return true;
-		}
-		return false;
-	};
-
 	const isValue = (argv: readonly string[], at: number): boolean =>
 		valued.has(argv[at - 1] ?? '');
 
@@ -200,7 +220,8 @@ export function argvReader(
 		// 1.3.6 a registered context annotates a group's undefined state
 		// into an object its `or` cannot render help from ("{} is not
 		// iterable").
-		wantsHelp: argv => flagsHelp(argv) || words(argv)[0] === HELP,
+		wantsHelp: argv =>
+			flagsHelp(argv, valued) || words(argv)[0] === HELP,
 	};
 }
 

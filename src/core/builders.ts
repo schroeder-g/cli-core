@@ -1,5 +1,5 @@
 import { object, or } from '@optique/core/constructs';
-import { lineBreak, text } from '@optique/core/message';
+import { formatMessage, lineBreak, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
 import { map } from '@optique/core/modifiers';
 import type {
@@ -117,8 +117,6 @@ const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
-const CORE_LEAVES = new WeakMap<object, ReadonlySet<string>>();
-
 /** What closes the description of a command that only refuses. */
 export const NOT_BUILT_MARK = ' (not built)';
 
@@ -127,8 +125,13 @@ export const NOT_BUILT_MARK = ' (not built)';
 const DECLARED = new WeakMap<object, string>();
 
 /** `description` as a listing prints it: marked unless `built`. */
+export const listedAs = (
+	description: string,
+	built: boolean,
+): string => (built ? description : `${description}${NOT_BUILT_MARK}`);
+
 const described = (description: string, built: boolean): Message =>
-	doc(built ? description : `${description}${NOT_BUILT_MARK}`);
+	doc(listedAs(description, built));
 
 /**
  * The description `parser` was declared with, the mark left out; none
@@ -137,6 +140,25 @@ const described = (description: string, built: boolean): Message =>
 export const declaredDescription = (
 	parser: object,
 ): string | undefined => DECLARED.get(parser);
+
+/**
+ * `operand`, its description as text: code that is not type-checked
+ * may hand a message, as a leaf's argument takes.
+ */
+const worded = <O extends { readonly description?: string }>(
+	operand: O,
+): O => {
+	const description: unknown = operand.description;
+	return Array.isArray(description)
+		? {
+				...operand,
+				description: formatMessage(description as Message, {
+					colors: false,
+					quotes: false,
+				}),
+			}
+		: operand;
+};
 
 /** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
@@ -330,25 +352,6 @@ export const isBuilt = (parser: CommandParser<never>): boolean => {
 		: anyBuilt(members);
 };
 
-export const declareCoreLeaves = (
-	program: object,
-	names: readonly string[],
-): void => {
-	CORE_LEAVES.set(program, new Set(names));
-};
-
-/**
- * Whether `path` is a leaf cli-core adds to `program`, not one it
- * built.
- */
-export const isCoreLeaf = (
-	program: object,
-	[name, ...below]: readonly string[],
-): boolean =>
-	name !== undefined
-	&& below.length === 0
-	&& CORE_LEAVES.get(program)?.has(name) === true;
-
 /** Whether a group of `commands` is built: any of them is. */
 function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
 	return commands.some(isBuilt);
@@ -514,8 +517,9 @@ export function builders<
 	};
 
 	const operandGroup = <V, D extends C>(
-		spec: OperandGroupSpec<C, V, D, R>,
+		given: OperandGroupSpec<C, V, D, R>,
 	): CommandParser<C, R> => {
+		const spec = { ...given, operand: worded(given.operand) };
 		const commands = standingIn(spec.name, spec.commands);
 		const { alone } = spec;
 		if (

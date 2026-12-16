@@ -1,4 +1,23 @@
-export * from './core/argv.ts';
+export {
+	argvReader,
+	BASE_LEVEL,
+	COMPLETION,
+	CONFIG_OPTION,
+	configFromArgv,
+	DRY_RUN_OPTION,
+	HELP,
+	HELP_FLAGS,
+	isGlobal,
+	JSON_OPTION,
+	levelFromArgv,
+	QUIET_FLAGS,
+	RESERVED_WORDS,
+	valuedOptions,
+	VERBOSE_LONG,
+	VERBOSE_SHORT,
+	YES_OPTION,
+} from './core/argv.ts';
+export type { ArgvReader, DeclaredGlobals } from './core/argv.ts';
 export * from './core/command.ts';
 export {
 	commandAt,
@@ -15,6 +34,7 @@ export { describeProgram } from './core/describe.ts';
 export type {
 	EffectsDescription,
 	FieldDescription,
+	GroupDescription,
 	LeafDescription,
 	ProgramDescription,
 	WriteDescription,

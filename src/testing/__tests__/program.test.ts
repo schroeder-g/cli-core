@@ -109,11 +109,35 @@ describe('usageError', () => {
 
 	test('takes the root usage from below the brief its help opens with', async () => {
 		const unknown = 'Unexpected option or argument: "nope".';
-		const refused = await usageError(fixture.run, [], unknown, load);
-		expect(await run(['nope'])).toEqual({
-			...refused,
-			stderr: `${refused.stderr}Find a command: fx help <word>\n`,
-		});
+		expect(await run(['--nope'])).toEqual(
+			await usageError(
+				fixture.run,
+				[],
+				unknown.replace('nope', '--nope'),
+				load,
+			),
+		);
+	});
+
+	test('takes the lines after the error, and equals the run that prints them', async () => {
+		expect(await run(['nope'])).toEqual(
+			await usageError(
+				fixture.run,
+				[],
+				'Unexpected option or argument: "nope".',
+				load,
+				['Find a command: fx help <word>'],
+			),
+		);
+		expect(await run(['dev', 'strat'])).toEqual(
+			await usageError(
+				fixture.run,
+				['dev'],
+				'Unexpected option or argument: "strat".',
+				load,
+				['Try: fx dev start'],
+			),
+		);
 	});
 
 	test('fails for words whose help prints no usage', async () => {

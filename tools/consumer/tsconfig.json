@@ -1,20 +1,24 @@
+// The check in place, which the commit gate runs: the package is src, which
+// holds to neither option turned off here. check.sh proves the packed
+// package under tsconfig.packed.json and never copies this file.
 {
+	"extends": "./tsconfig.packed.json",
 	"compilerOptions": {
-		"strict": true,
-		"exactOptionalPropertyTypes": true,
-		"noUncheckedIndexedAccess": true,
-		"skipLibCheck": false,
-		"declaration": true,
-		"emitDeclarationOnly": true,
-		"outDir": "out",
-		"target": "esnext",
-		"module": "preserve",
-		"moduleResolution": "bundler",
-		"jsx": "react-jsx",
-		"lib": ["esnext"],
-		"types": ["bun"],
-		"verbatimModuleSyntax": true,
-		"allowImportingTsExtensions": true
-	},
-	"include": ["src"]
+		"noEmit": true,
+		"emitDeclarationOnly": false,
+		"exactOptionalPropertyTypes": false,
+		"noUncheckedIndexedAccess": false,
+		"paths": {
+			"@four7/cli-core": ["../../src/index.ts"],
+			"@four7/cli-core/args": ["../../src/args/index.ts"],
+			"@four7/cli-core/builder": ["../../src/builder/index.ts"],
+			"@four7/cli-core/config": ["../../src/core/config.ts"],
+			"@four7/cli-core/process": ["../../src/process/index.ts"],
+			"@four7/cli-core/screen": ["../../src/ui/screen.ts"],
+			"@four7/cli-core/ui": ["../../src/ui/index.ts"],
+			"@four7/cli-core/testing": ["../../src/testing/index.ts"],
+			"@four7/cli-core/git": ["../../src/git/index.ts"],
+			"@four7/cli-core/routes": ["../../src/routes/index.ts"]
+		}
+	}
 }

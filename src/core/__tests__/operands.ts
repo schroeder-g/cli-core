@@ -26,7 +26,7 @@ import type {
 	RunningProgram,
 } from '../command.ts';
 import { commands } from '../program.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { DefinedProgram, RunProgramOptions } from '../program.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 
@@ -244,7 +244,7 @@ export function operandProgram(mode: Mode = 'sync') {
 
 /** One run of `program` off a terminal, hermetic to the home's config. */
 export const runOf =
-	(program: ReturnType<typeof operandProgram>) =>
+	(program: Pick<DefinedProgram<Context, FixtureConfig>, 'run'>) =>
 	(
 		argv: readonly string[],
 		opts: RunProgramOptions<Context, FixtureConfig> = {},

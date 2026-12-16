@@ -1,7 +1,12 @@
 #!/usr/bin/env -S bun --env-file=/dev/null
 import { commands, runMain } from '@four7/cli-core';
 import type { Context } from '@four7/cli-core';
-import { argument, object, string } from '@four7/cli-core/args';
+import {
+	argument,
+	message,
+	object,
+	string,
+} from '@four7/cli-core/args';
 import { defineConfig, verbatim, z } from '@four7/cli-core/config';
 
 interface NotesContext extends Context {
@@ -14,11 +19,19 @@ const config = defineConfig({
 	schema: z
 		.strictObject({ file: z.string().default('notes.txt') })
 		.prefault({}),
-	variables: { FILE: { path: ['file'], read: verbatim } },
+	variables: {
+		FILE: {
+			path: ['file'],
+			read: verbatim,
+			description: 'The file the notes are kept in.',
+		},
+	},
 });
 
-const { leaf, group, program, present } =
-	commands(config).over<NotesContext>();
+const { leaf, group, program, present } = commands(config).over<
+	NotesContext,
+	'notes'
+>();
 
 const notes = async ({ file }: NotesContext): Promise<string[]> =>
 	(await Bun.file(file).exists())
@@ -28,7 +41,12 @@ const notes = async ({ file }: NotesContext): Promise<string[]> =>
 const add = leaf({
 	name: 'add',
 	description: 'Add a note.',
-	args: object({ text: argument(string({ metavar: 'TEXT' })) }),
+	args: object({
+		text: argument(string({ metavar: 'TEXT' }), {
+			description: message`The note.`,
+		}),
+	}),
+	effects: { writes: [{ record: 'notes', mode: 'appends' }] },
 	plan: ({ text }, ctx) => ({
 		steps: [
 			{
@@ -43,6 +61,7 @@ const add = leaf({
 const list = leaf({
 	name: 'list',
 	description: 'List the notes.',
+	effects: { reads: ['notes'] },
 	plan: () => ({
 		readOnly: true,
 		describe: () => ['print the notes'],
@@ -89,6 +108,7 @@ const tick = async (ctx: NotesContext): Promise<number> => {
 
 const nt = program({
 	name: 'nt',
+	version: () => ({ version: '1.0.0' }),
 	commands: [
 		group({
 			name: 'notes',

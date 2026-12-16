@@ -3,10 +3,10 @@ import {
 	commandAt,
 	landing,
 	membersOf,
-	namesOf,
 	scopeOf,
 } from '../core/builders.ts';
 import type { CommandParser } from '../core/command.ts';
+import { wordsBelow } from '../core/fallback.ts';
 import { spares } from '../core/operands.ts';
 import { namesSecret } from '../core/spelling.ts';
 import type { Field, Filled } from './fields.ts';
@@ -29,7 +29,7 @@ function operandField(commands: Commands, group: readonly string[]) {
 			&& namesSecret([], operand.metavar),
 		operand: {
 			group: [...group],
-			verbs: (membersOf(parser) ?? []).flatMap(namesOf),
+			verbs: wordsBelow(commands, group),
 		},
 	};
 	return [field];

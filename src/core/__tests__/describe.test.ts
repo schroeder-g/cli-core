@@ -1,14 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import { object } from '@optique/core/constructs';
-import { optional, withDefault } from '@optique/core/modifiers';
-import { argument, option } from '@optique/core/primitives';
+import { object, or } from '@optique/core/constructs';
+import { map, optional, withDefault } from '@optique/core/modifiers';
+import { argument, command, option } from '@optique/core/primitives';
 import { choice, string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { computed, secret } from '../command.ts';
-import type { Context, Operand, Route } from '../command.ts';
+import type {
+	Command,
+	Context,
+	GroupManifest,
+	Operand,
+} from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
 import type {
@@ -19,7 +24,6 @@ import type {
 import { Failure, Refusal, UsageError } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
 import { commands } from '../program.ts';
-import { manifestAt } from '../routes.ts';
 import { fixture, LOADS, nothing, run, session } from './fixture.ts';
 import { operandProgram, runOf } from './operands.ts';
 
@@ -30,8 +34,8 @@ const CONFIG_DESCRIPTION =
 
 const VARIABLES = [
 	{ name: 'PR_CONFIG', description: CONFIG_DESCRIPTION },
-	{ name: 'PR_ROOT', description: ROOT_DESCRIPTION },
-	{ name: 'PR_REMOTE' },
+	{ name: 'PR_ROOT', description: ROOT_DESCRIPTION, key: 'root' },
+	{ name: 'PR_REMOTE', key: 'remote' },
 ];
 
 const EXITS = [
@@ -66,6 +70,12 @@ const GLOBALS: FieldDescription[] = [
 		required: false,
 		repeats: true,
 	},
+	{
+		kind: 'flag',
+		names: ['-h', '--help'],
+		description: 'Show help information.',
+		required: false,
+	},
 ];
 
 const JSON_GLOBAL: FieldDescription = {
@@ -80,6 +90,7 @@ const BUILDER_LEAF: LeafDescription = {
 	spelling: 'pr i',
 	description: 'Build a command interactively, at a group.',
 	built: true,
+	core: true,
 	fields: [
 		{
 			kind: 'argument',
@@ -100,6 +111,7 @@ const COMPLETION_LEAF: LeafDescription = {
 	spelling: 'pr completion',
 	description: COMPLETION_DESCRIPTION,
 	built: true,
+	core: true,
 	fields: [
 		{
 			kind: 'argument',
@@ -278,6 +290,18 @@ describe('describeProgram', () => {
 			exits: EXITS,
 			variables: VARIABLES,
 			globals: [DRY_RUN, JSON_GLOBAL, ...AFTER_DRY_RUN],
+			groups: [
+				{
+					path: ['stack'],
+					description: 'Work on a stack.',
+					screen: false,
+				},
+				{
+					path: ['env'],
+					description: 'Work in one environment.',
+					screen: false,
+				},
+			],
 			leaves: [
 				{
 					path: ['land'],
@@ -345,6 +369,8 @@ describe('describeProgram', () => {
 						{
 							kind: 'operand',
 							metavar: 'ENV',
+							group: ['env'],
+							verbs: ['deploy'],
 							description: 'The environment.',
 							choices: ['dev', 'prod'],
 							required: false,
@@ -364,6 +390,176 @@ describe('describeProgram', () => {
 		])
 			expect(printed).not.toContain(withheld);
 		expect(Object.keys(described)[0]).toBe('version');
+	});
+
+	test('the whole tree holds the further keys, each new under version 1, as help --json prints them', async () => {
+		const keyed = program({
+			name: 'pr',
+			brief: 'Lands branches.',
+			description: 'Every way a branch lands.',
+			commands: [
+				// A leaf takes an alias only as Optique's own command.
+				command(
+					'find',
+					map(
+						or(
+							object({
+								id: option('--by-id', string({ metavar: 'ID' }), {
+									description: [{ type: 'text', text: 'By its id.' }],
+								}),
+							}),
+							object({
+								name: option('--by-name', string({ metavar: 'NAME' })),
+							}),
+						),
+						(): Command<Context, 'branch'> => ({ plan: nothing }),
+					),
+					{
+						aliases: ['f'],
+						description: [{ type: 'text', text: 'Find one.' }],
+					},
+				),
+				operandGroup({
+					name: 'env',
+					aliases: ['e'],
+					description: 'Work in one environment.',
+					operand: {
+						metavar: 'ENV',
+						value: string({ metavar: 'ENV' }),
+						description: 'The environment.',
+					},
+					screen: () => 0,
+					commands: [
+						envs.leaf({
+							name: 'deploy',
+							description: 'Deploy to it.',
+							plan: nothing,
+						}),
+						envs.group({
+							name: 'logs',
+							description: 'Read its logs.',
+							commands: [
+								envs.leaf({
+									name: 'tail',
+									description: 'Follow them.',
+									plan: nothing,
+								}),
+							],
+						}),
+					],
+					over: (ctx, typed) => ({ ...ctx, stage: typed }),
+				}),
+			],
+			session,
+		});
+		const described = await describeProgram(keyed);
+		const { stdout } = await runCaptured(
+			keyed.run,
+			['help', '--json'],
+			{
+				load: hermetic(prConfig),
+			},
+		);
+		expect(JSON.parse(stdout)).toEqual(jsonOf(described));
+
+		const operand: FieldDescription = {
+			kind: 'operand',
+			metavar: 'ENV',
+			group: ['env'],
+			// A leaf below the group needs the `--` as a verb does.
+			verbs: ['deploy', 'logs', 'tail'],
+			description: 'The environment.',
+			required: false,
+		};
+		expect(described).toEqual({
+			version: 1,
+			name: 'pr',
+			brief: 'Lands branches.',
+			description: 'Every way a branch lands.',
+			exits: EXIT_CODES.map(({ code, means }) => ({ code, means })),
+			variables: VARIABLES,
+			globals: GLOBALS,
+			groups: [
+				{
+					path: ['env'],
+					description: 'Work in one environment.',
+					aliases: ['e'],
+					screen: true,
+				},
+				{
+					path: ['env', 'logs'],
+					description: 'Read its logs.',
+					screen: false,
+				},
+			],
+			leaves: [
+				{
+					path: ['find'],
+					spelling: 'pr find',
+					description: 'Find one.',
+					built: true,
+					aliases: ['f'],
+					fields: [
+						{
+							kind: 'flag',
+							names: ['--by-id'],
+							metavar: 'ID',
+							description: 'By its id.',
+							required: false,
+						},
+						{
+							kind: 'flag',
+							names: ['--by-name'],
+							metavar: 'NAME',
+							required: false,
+						},
+					],
+				},
+				{
+					path: ['env', 'deploy'],
+					spelling: 'pr env <ENV> deploy',
+					description: 'Deploy to it.',
+					built: true,
+					fields: [operand],
+				},
+				{
+					path: ['env', 'logs', 'tail'],
+					spelling: 'pr env <ENV> logs tail',
+					description: 'Follow them.',
+					built: true,
+					fields: [operand],
+				},
+				BUILDER_LEAF,
+				COMPLETION_LEAF,
+			],
+		});
+
+		// Built by hand as before these keys, each type still checks.
+		const byHand: ProgramDescription = {
+			version: 1,
+			name: 'pr',
+			exits: [],
+			variables: [{ name: 'PR_HOME' }],
+			globals: [],
+			leaves: [
+				{
+					path: ['env', 'deploy'],
+					spelling: 'pr env <ENV> deploy',
+					description: 'Deploy to it.',
+					built: true,
+					fields: [{ kind: 'operand', metavar: 'ENV', required: true }],
+				},
+			],
+		};
+		const manifest: GroupManifest = {
+			name: 'env',
+			description: 'Work in one environment.',
+			leaves: { deploy: 'Deploy to it.' },
+		};
+		expect([byHand.groups, manifest.built]).toEqual([
+			undefined,
+			undefined,
+		]);
 	});
 
 	test('the whole tree shares no list with the program: a change to what it answered reaches no later answer', async () => {
@@ -613,6 +809,7 @@ describe('describeProgram', () => {
 		expect(described).toEqual(
 			jsonOf({
 				...whole,
+				groups: whole.groups?.filter(({ path }) => path[0] === 'spec'),
 				leaves: whole.leaves.filter(({ path }) => path[0] === 'spec'),
 			}),
 		);
@@ -624,6 +821,16 @@ describe('describeProgram', () => {
 			{
 				kind: 'operand',
 				metavar: 'SPEC',
+				group: ['spec'],
+				verbs: [
+					'show',
+					'status',
+					'task',
+					'notes',
+					'claim',
+					'log',
+					'add',
+				],
 				description: 'The spec.',
 				required: false,
 			},
@@ -852,52 +1059,5 @@ describe('the variables', () => {
 		});
 		expect(stdout).toContain('Exit codes:');
 		expect(stdout).not.toContain('Variables:');
-	});
-});
-
-describe('manifestAt', () => {
-	const leafRoute = (name: string, unbuilt?: true): Route<never> => ({
-		name,
-		description: `Does ${name}.`,
-		...(unbuilt === undefined ? {} : { unbuilt }),
-		load: () => {
-			throw new Error('never loaded');
-		},
-	});
-
-	const whole = () => {
-		throw new Error('never loaded');
-	};
-
-	const ROUTES: Route<never>[] = [
-		{
-			name: 'ship',
-			description: 'Ship it.',
-			group: {
-				whole,
-				members: [
-					leafRoute('now'),
-					leafRoute('later', true),
-					{
-						name: 'plan',
-						description: 'Plan it.',
-						group: { whole, members: [leafRoute('draft', true)] },
-					},
-				],
-			},
-		},
-	];
-
-	test('closes with the mark the description of an unbuilt leaf, and of a group holding no built one', () => {
-		const manifest = manifestAt(ROUTES, ['ship']);
-		expect(manifest?.description).toBe('Ship it.');
-		expect(manifest?.leaves).toEqual({
-			now: 'Does now.',
-			later: 'Does later. (not built)',
-			plan: 'Plan it. (not built)',
-		});
-		expect(manifest?.groups?.plan?.description).toBe(
-			'Plan it. (not built)',
-		);
 	});
 });

@@ -107,27 +107,29 @@ export const runCaptured = <O extends object>(
 /**
  * The run a usage error under `words` prints: nothing on stdout, and on
  * stderr the usage atop the words' help page, then `Error: ` and
- * `message`; exit 2.
+ * `message`, then each of `lines`, the `Try:` and `Find a command:`
+ * lines a refusal prints after it; exit 2.
  */
 export async function usageError<O extends object>(
 	run: (argv: readonly string[], opts?: O) => Promise<number>,
 	words: readonly string[],
 	message: string,
 	opts: NoInfer<O>,
+	lines: readonly string[] = [],
 ): Promise<Run> {
 	const help = await runCaptured(run, [...words, '--help'], opts);
-	const lines = help.stdout.split('\n');
-	const from = lines.findIndex(line => line.startsWith('Usage: '));
+	const page = help.stdout.split('\n');
+	const from = page.findIndex(line => line.startsWith('Usage: '));
 	if (help.code !== 0 || from < 0)
 		throw new Error(
 			`${[...words, '--help'].join(' ')} printed no usage: ${help.stderr}`,
 		);
-	const to = lines.indexOf('', from);
-	const usage = lines.slice(from, to < 0 ? undefined : to).join('\n');
+	const to = page.indexOf('', from);
+	const usage = page.slice(from, to < 0 ? undefined : to).join('\n');
 	return {
 		code: REFUSED,
 		stdout: '',
-		stderr: `${usage}\nError: ${message}\n`,
+		stderr: [usage, `Error: ${message}`, ...lines, ''].join('\n'),
 	};
 }
 
