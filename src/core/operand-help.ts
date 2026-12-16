@@ -5,6 +5,7 @@ import {
 	withAutomaticWidth,
 } from '@optique/core/internal/terminal';
 import { message, optionName } from '@optique/core/message';
+import type { Message } from '@optique/core/message';
 import { getDocPage } from '@optique/core/parser';
 import type { Mode, Parser } from '@optique/core/parser';
 import type { Usage, UsageTerm } from '@optique/core/usage';
@@ -115,14 +116,11 @@ export async function pageAcross<C extends Context>(
 	);
 }
 
-/**
- * The error help writes for a word it cannot place, as `runAsync`
- * writes it.
- */
-export function unplaced(options: RunOptions, word: string): string {
+/** `error` as `runAsync` writes an error. */
+function rendered(options: RunOptions, error: Message): string {
 	const { colors, maxWidth, format } = formatting(options);
 	return renderErrorMessage(
-		message`Unexpected option or subcommand: ${optionName(word)}.`,
+		error,
 		format({
 			messageFormatter: options.messageFormatter,
 			theme: options.theme,
@@ -132,3 +130,20 @@ export function unplaced(options: RunOptions, word: string): string {
 		}),
 	);
 }
+
+/**
+ * The error help writes for a word it cannot place, as `runAsync`
+ * writes it.
+ */
+export const unplaced = (options: RunOptions, word: string): string =>
+	rendered(
+		options,
+		message`Unexpected option or subcommand: ${optionName(word)}.`,
+	);
+
+/**
+ * The error a run writes for a word it cannot place, as `runAsync`
+ * writes Optique's parse error.
+ */
+export const unexpected = (options: RunOptions, word: string): string =>
+	rendered(options, message`Unexpected option or argument: ${word}.`);

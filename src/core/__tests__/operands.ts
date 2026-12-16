@@ -8,12 +8,21 @@ import type { ValueParser } from '@optique/core/valueparser';
 
 import { overriding } from '../../args/copy.ts';
 import { choiceWord } from '../../args/offers.ts';
+import { recording } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
+import {
+	declaredDescription,
+	declaredOf,
+	scopeOf,
+} from '../builders.ts';
+import { nameOf } from '../command.ts';
 import type {
 	Action,
+	CommandParser,
 	Context,
 	Operand,
+	Route,
 	RunningProgram,
 } from '../command.ts';
 import { commands } from '../program.ts';
@@ -247,3 +256,35 @@ export const runOf =
 			{ load: hermetic(config), ...opts },
 			capturing,
 		);
+
+/**
+ * The route of `parser`, each loader recording its words: a leaf by
+ * itself, a group by its whole and, reading an operand, by its scope.
+ */
+export function routeOf<C extends Context>(
+	parser: CommandParser<C>,
+	above: readonly string[] = [],
+): Route<C> {
+	const name = nameOf(parser);
+	const words = [...above, name].join(' ');
+	const base = { name, description: declaredDescription(parser) ?? '' };
+	const declared = declaredOf(parser);
+	if (declared === undefined)
+		return { ...base, load: recording(words, () => parser) };
+	const spec = scopeOf(parser)?.spec;
+	return {
+		...base,
+		group: {
+			...(declared.operand === undefined
+				? {}
+				: { operand: declared.operand }),
+			...(spec === undefined
+				? {}
+				: { scope: recording(`${words} scope`, () => spec) }),
+			whole: recording(words, () => parser),
+			members: (declared.members as CommandParser<C>[]).map(member =>
+				routeOf(member, [...above, name]),
+			),
+		},
+	};
+}

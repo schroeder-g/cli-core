@@ -8,6 +8,7 @@ import {
 } from './builders.ts';
 import { nameOf } from './command.ts';
 import type {
+	Awaitable,
 	CommandParser,
 	Context,
 	GroupManifest,
@@ -54,7 +55,21 @@ const LOADS: Readonly<Record<Purpose, Loads>> = {
 interface Walk {
 	readonly purpose: Purpose;
 	readonly above: readonly string[];
+	/** What the run's walks loaded, by loader, so each loads once a run. */
+	readonly loads?: Map<() => unknown, Promise<unknown>>;
 }
+
+/** What `load` answers, loaded once for every walk of `walk`'s run. */
+const once = <T>(
+	{ loads }: Walk,
+	load: () => Awaitable<T>,
+): Promise<T> => {
+	const held = loads?.get(load) as Promise<T> | undefined;
+	if (held !== undefined) return held;
+	const loaded = Promise.resolve().then(load);
+	loads?.set(load, loaded);
+	return loaded;
+};
 
 const builtUnder = (route: Route<never>): boolean =>
 	leavesOf([route]).some(({ built }) => built);
@@ -133,16 +148,16 @@ const pastOperand = (
 };
 
 const loading = async <C extends Context>(
-	{ above, purpose }: Walk,
+	walk: Walk,
 	load: () => CommandParser<C> | Promise<CommandParser<C>>,
 ): Promise<CommandParser<C>> => {
-	const command = above.join(' ');
+	const command = walk.above.join(' ');
 	log.debug('loading {command}', { command });
-	if (!LOADS[purpose].all) return load();
+	if (!LOADS[walk.purpose].all) return once(walk, load);
 	// Such a walk loads routes its words never named, so it names each:
 	// on the error thrown, which keeps its class, its cause and its code.
 	try {
-		return await load();
+		return await once(walk, load);
 	} catch (thrown) {
 		const named = `${command} does not load: `;
 		if (!(thrown instanceof Error))
@@ -294,7 +309,10 @@ async function reached<C extends Context>(
 			&& member.load === undefined
 			&& member.group === undefined);
 	if (whole) return walked(await loadedBy(route, walk), words, walk);
-	const scope = loads.operand ? await group.scope?.() : undefined;
+	const scope =
+		loads.operand && group.scope !== undefined
+			? await once(walk, group.scope)
+			: undefined;
 	return standIn(
 		route,
 		member === undefined
