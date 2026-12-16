@@ -78,11 +78,12 @@ const routes: Route[] = [
 ];
 
 describe('leavesOf', () => {
-	test("answers every leaf of built parsers in the tree's order, each with its path, names, description and build state", () => {
+	test("answers every leaf of built parsers in the tree's order, each with its path, names, its groups' names, description and build state", () => {
 		expect(leavesOf(built)).toEqual([
 			{
 				path: ['spec', 'show'],
 				names: ['show'],
+				groups: [['spec', 's']],
 				operands: [SPEC_SITE],
 				description: 'Show it.',
 				built: true,
@@ -90,6 +91,7 @@ describe('leavesOf', () => {
 			{
 				path: ['spec', 'task', 'log'],
 				names: ['log'],
+				groups: [['spec', 's'], ['task']],
 				operands: [SPEC_SITE],
 				description: 'Log on it.',
 				built: true,
@@ -97,6 +99,7 @@ describe('leavesOf', () => {
 			{
 				path: ['spec', 'task', 'move'],
 				names: ['move'],
+				groups: [['spec', 's'], ['task']],
 				operands: [SPEC_SITE],
 				description: 'Move it.',
 				built: false,
@@ -104,6 +107,7 @@ describe('leavesOf', () => {
 			{
 				path: ['logs'],
 				names: ['logs'],
+				groups: [],
 				operands: [],
 				description: 'Read the logs.',
 				built: true,
@@ -116,6 +120,7 @@ describe('leavesOf', () => {
 			{
 				path: ['spec', 'show'],
 				names: ['show'],
+				groups: [['spec']],
 				operands: [SPEC_SITE],
 				description: 'Show it.',
 				built: true,
@@ -123,6 +128,7 @@ describe('leavesOf', () => {
 			{
 				path: ['spec', 'task', 'log'],
 				names: ['log'],
+				groups: [['spec'], ['task']],
 				operands: [
 					SPEC_SITE,
 					{ group: ['spec', 'task'], metavar: 'TASK' },
@@ -133,6 +139,7 @@ describe('leavesOf', () => {
 			{
 				path: ['logs'],
 				names: ['logs', 'l'],
+				groups: [],
 				operands: [],
 				description: 'Read the logs.',
 				built: true,

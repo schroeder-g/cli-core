@@ -5,13 +5,13 @@ import { withDefault } from '@optique/core/modifiers';
 import { option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 
-import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
 import { config, LOADS, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
+import { runOf } from './operands.ts';
 
 type PrRecord = 'spec' | 'handoff' | 'board';
 
@@ -114,10 +114,7 @@ const defined = (
 
 const pr = defined();
 
-const opts = { load: hermetic(config) };
-
-const run = (argv: readonly string[], of = pr) =>
-	runCaptured(of.run, argv, opts);
+const run = (argv: readonly string[], of = pr) => runOf(of)(argv);
 
 const lines = (...found: string[]) => `${found.join('\n')}\n`;
 
@@ -270,6 +267,97 @@ describe('help <word>', () => {
 		);
 	});
 
+	test('names a near command under help ahead of the way to list them all, as the bare run spells it, on stderr and as data', async () => {
+		const records =
+			'  Records a command reads or writes: spec, handoff, board';
+		for (const [words, spelt] of [
+			[['stak', 'sync'], 'pr stack sync'],
+			[['initt'], 'pr init'],
+		] as const) {
+			const bare = await run(words);
+			expect(bare.stderr).toEndWith(lines(`Try: ${spelt}`));
+			expect(await run(['help', ...words])).toEqual({
+				code: 2,
+				stdout: '',
+				stderr: lines(
+					`error: no command matches ${words.join(' ')}`,
+					records,
+					`Try: ${spelt}`,
+					'Try: pr help --all',
+				),
+			});
+			expect(
+				JSON.parse((await run(['help', ...words, '--json'])).stdout),
+			).toEqual({
+				error: `no command matches ${words.join(' ')}`,
+				detail: [records.trim()],
+				try: [spelt, 'pr help --all'],
+			});
+		}
+		expect((await run(['help', 'lnad'])).stderr).toBe(
+			lines(
+				'error: no command matches lnad',
+				records,
+				'Try: pr help --all',
+			),
+		);
+	});
+
+	test('prints no word typed where an operand or a positional goes beside a near command under help, on stderr or as data', async () => {
+		const TYPED = 'PLACEHOLDER-VALUE';
+		const vault = program({
+			name: 'pr',
+			brief: 'Work on pull requests.',
+			commands: [
+				...TREE,
+				operandGroup({
+					name: 'vault',
+					description: 'Read the vault.',
+					operand: {
+						metavar: 'TOKEN',
+						value: string({ metavar: 'TOKEN' }),
+					},
+					commands: [
+						leaf({
+							name: 'open',
+							description: 'Open it.',
+							plan: nothing,
+						}),
+					],
+					over: ctx => ctx,
+				}),
+			],
+			session,
+		});
+		for (const [words, spelt] of [
+			[['valt', TYPED, 'open'], ['pr vault <TOKEN> open']],
+			[['valt', TYPED, 'opne'], ['pr vault']],
+			[['valt', TYPED], ['pr vault']],
+			[['spek', TYPED, 'show'], ['pr spec <SPEC> show']],
+			[['spek', TYPED, 'task', TYPED, 'claim'], [CLAIM]],
+			[['initt', TYPED], ['pr init']],
+		] as const) {
+			const { stderr } = await runOf(vault)(['help', ...words]);
+			expect(
+				stderr.split('\n').filter(line => line.startsWith('Try: ')),
+			).toEqual(
+				[...spelt, 'pr help --all'].map(line => `Try: ${line}`),
+			);
+			const { stdout } = await runOf(vault)([
+				'help',
+				...words,
+				'--json',
+			]);
+			expect(JSON.parse(stdout).try).toEqual([
+				...spelt,
+				'pr help --all',
+			]);
+			expect(JSON.stringify(JSON.parse(stdout).try)).not.toContain(
+				TYPED,
+			);
+		}
+	});
+
 	test('finds by word no command a first word names: its help page prints, as it did', async () => {
 		for (const [asked, flagged] of [
 			[
@@ -304,6 +392,7 @@ describe('help <word>', () => {
 		expect(stdout.trimEnd().split('\n')).toHaveLength(1);
 		expect(JSON.parse(stdout)).toEqual({
 			...whole,
+			groups: whole.groups?.filter(({ path }) => path[0] !== 'stack'),
 			leaves: whole.leaves.filter(({ path }) =>
 				['log', 'land'].includes(path.at(-1) ?? ''),
 			),

@@ -1,4 +1,4 @@
-import { COMPLETION, isGlobal, RESERVED_WORDS } from './argv.ts';
+import { COMPLETION, isGlobal, isKept } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
 import { commandAt, landing, membersOf, namesOf } from './builders.ts';
 import { nameOf } from './command.ts';
@@ -6,6 +6,7 @@ import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
 import { leavesOf } from './leaves.ts';
+import { isUnder } from './spelling.ts';
 import type { Streams } from './streams.ts';
 import { suggesting } from './surroundings.ts';
 import type { Surroundings } from './surroundings.ts';
@@ -99,13 +100,6 @@ const verbsOf = <C extends Context>(
 	return (found === undefined ? undefined : membersOf(found)) ?? [];
 };
 
-export const isKept = (
-	word: string | undefined,
-	builderLeaf: string,
-): boolean =>
-	word === builderLeaf
-	|| RESERVED_WORDS.some(reserved => reserved === word);
-
 /**
  * Whether the root answers `word` itself: a command of its own, or a
  * kept word.
@@ -171,6 +165,27 @@ function reachedAt<C extends Context>(
 }
 
 /**
+ * The words read as a command where the operand of the group at `group`
+ * goes: its verbs and every leaf below it, aliases too.
+ */
+export const wordsBelow = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	group: readonly string[],
+): string[] => {
+	const found = commandAt(commands, group);
+	const verbs =
+		(found === undefined ? undefined : membersOf(found)) ?? [];
+	return [
+		...new Set([
+			...verbs.flatMap(namesOf),
+			...leavesOf(commands).flatMap(leaf =>
+				isUnder(leaf, group) ? leaf.names : [],
+			),
+		]),
+	];
+};
+
+/**
  * `argv` with the word at `index` replaced by the group's name and
  * `words`, the first behind a `--` where it starts with `-` or names a
  * verb or a leaf below the group, which unquoted is refused as one.
@@ -182,12 +197,7 @@ function rewritten<C extends Context>(
 	index: number,
 	words: readonly string[],
 ): string[] {
-	const quoted = [
-		...verbsOf(group, commands).flatMap(namesOf),
-		...leavesOf(commands).flatMap(({ path, names }) =>
-			path[0] === group ? names : [],
-		),
-	];
+	const quoted = wordsBelow(commands, [group]);
 	const [first, ...rest] = words;
 	const operand =
 		first === undefined

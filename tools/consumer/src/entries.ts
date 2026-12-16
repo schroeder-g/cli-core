@@ -27,6 +27,8 @@ import { Title } from '@four7/cli-core/ui';
 
 import { config } from './program.ts';
 
+const SHOUT: NonEmptyString = 'SHOUT';
+
 export const entries = {
 	log,
 	form,
@@ -52,8 +54,6 @@ export const targets = names(['-t', '--target'], () => ['a', 'b'], {
 });
 
 export const since = timestamp();
-
-const SHOUT: NonEmptyString = 'SHOUT';
 
 const refusal = (input: string): Message =>
 	message`Expected capitals, but got ${text(input)}.`;
