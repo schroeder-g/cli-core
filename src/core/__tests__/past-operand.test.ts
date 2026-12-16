@@ -326,3 +326,81 @@ describe.each(TREES)(
 		});
 	},
 );
+
+describe.each(TREES)(
+	'a word refused past an operand group, %s',
+	(_, run) => {
+		test.each([
+			[
+				['help', 'spec', 'alpha', 'nosuch'],
+				['help', 'dev', 'nosuch'],
+			],
+			[
+				['spec', 'alpha', 'nosuch', '--help'],
+				['dev', 'nosuch', '--help'],
+			],
+			[
+				['help', 'spec', 'alpha', 'task', 'T1', 'nosuch'],
+				['help', 'dev', 'work', 'nosuch'],
+			],
+			[
+				['spec', 'alpha', 'task', 'T1', 'log', 'nosuch', '-h'],
+				['dev', 'work', 'log', 'nosuch', '-h'],
+			],
+		] as const)(
+			'is worded as Optique words it for help with no operand group: %p as %p',
+			async (across, plain) => {
+				for (const tty of [false, true]) {
+					const words = await run(plain, tty);
+					if (!tty)
+						expect(errorOf(words.stderr)).toBe(
+							'Error: Unexpected option or subcommand: `nosuch`.',
+						);
+					const { code, stderr } = await run(across, tty);
+					expect({ tty, code, error: errorOf(stderr) }).toEqual({
+						tty,
+						code: 2,
+						error: errorOf(words.stderr),
+					});
+				}
+			},
+		);
+
+		test.each([
+			[['spec', 'alpha', 'nosuch'], ['dev', 'nosuch'], 'nosuch'],
+			[
+				['spec', 'alpha', 'task', 'T1', 'nosuch'],
+				['dev', 'work', 'nosuch'],
+				'nosuch',
+			],
+			[
+				['spec', 'alpha', 'status', 'nosuch'],
+				['dev', 'status', 'nosuch'],
+				'nosuch',
+			],
+			[['spec', 'log'], ['dev', 'log'], 'log'],
+			[
+				['--dry-run', 'spec', 'claim'],
+				['--dry-run', 'dev', 'claim'],
+				'claim',
+			],
+		] as const)(
+			'is worded as Optique words it for a run with no operand group: %p as %p',
+			async (across, plain, word) => {
+				for (const tty of [false, true]) {
+					const words = await run(plain, tty);
+					if (!tty)
+						expect(errorOf(words.stderr)).toBe(
+							`Error: Unexpected option or argument: "${word}".`,
+						);
+					const { code, stderr } = await run(across, tty);
+					expect({ tty, code, error: errorOf(stderr) }).toEqual({
+						tty,
+						code: 2,
+						error: errorOf(words.stderr),
+					});
+				}
+			},
+		);
+	},
+);

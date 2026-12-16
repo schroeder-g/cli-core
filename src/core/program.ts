@@ -35,7 +35,7 @@ import { operandsAsked } from '../builder/operands.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './completion.ts';
-import { pageAcross, unplaced } from './operand-help.ts';
+import { pageAcross, unexpected, unplaced } from './operand-help.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -931,7 +931,7 @@ function usageRefusals<C extends Context, T>(
 			const run = refusedRun(compiled, tree, argv, landed);
 			const read = run === undefined ? undefined : refusalOf(run);
 			if (read?.wrong?.kind !== 'verb') return undefined;
-			const error = unplaced(options, read.wrong.site.word);
+			const error = unexpected(options, read.wrong.site.word);
 			await misused(
 				tree,
 				opened,

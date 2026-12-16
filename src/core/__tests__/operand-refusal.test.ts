@@ -212,9 +212,6 @@ const refusedWith = (
 		),
 	);
 
-const UNPLACED = (word: string) =>
-	`Unexpected option or subcommand: \`${word}\`.`;
-
 const UNEXPECTED = (word: string) =>
 	`Unexpected option or argument: "${word}".`;
 
@@ -223,7 +220,7 @@ describe('a verb from below an operand group', () => {
 		const refusal = {
 			code: 2,
 			stdout: '',
-			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+			stderr: refusedWith('pr spec ', UNEXPECTED('log'), [
 				'pr spec <SPEC> task log',
 			]),
 		};
@@ -235,13 +232,13 @@ describe('a verb from below an operand group', () => {
 		);
 		expect(await run(['--dry-run', 'spec', 'log'], screened)).toEqual({
 			...refusal,
-			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+			stderr: refusedWith('pr spec ', UNEXPECTED('log'), [
 				'pr --dry-run spec <SPEC> task log',
 			]),
 		});
 		expect(await run(['spec', 'log', '--text', 'a b'])).toEqual({
 			...refusal,
-			stderr: refusedWith('pr spec ', UNPLACED('log'), [
+			stderr: refusedWith('pr spec ', UNEXPECTED('log'), [
 				"pr spec <SPEC> task log --text 'a b'",
 			]),
 		});
@@ -250,7 +247,7 @@ describe('a verb from below an operand group', () => {
 		);
 		expect(await run(['spec', 'claim', 'zzz'])).toEqual({
 			...refusal,
-			stderr: refusedWith('pr spec ', UNPLACED('claim'), [
+			stderr: refusedWith('pr spec ', UNEXPECTED('claim'), [
 				'pr spec <SPEC> task claim zzz',
 			]),
 		});
@@ -264,7 +261,7 @@ describe('a verb from below an operand group', () => {
 		const piped = await run(['spec', '--', 'log'], screened);
 		expect(piped.code).toBe(2);
 		expect(piped.stderr).toStartWith('Usage: pr spec ');
-		expect(piped.stderr).not.toContain(UNPLACED('log'));
+		expect(piped.stderr).not.toContain(UNEXPECTED('log'));
 		expect(piped.stderr).not.toContain('Try: ');
 		expect(await run(['spec', 'log', 'show'])).toEqual({
 			code: 0,
@@ -286,7 +283,7 @@ describe('a verb from below an operand group', () => {
 		);
 		expect(code).toBe(2);
 		expect(JSON.parse(stdout)).toEqual({
-			error: UNPLACED('log'),
+			error: UNEXPECTED('log'),
 			try: ['pr --json spec <SPEC> task log'],
 		});
 	});
@@ -413,7 +410,7 @@ describe('a spelling through an operand group', () => {
 			},
 		);
 		expect((await run(['spec', 'log'], rootless)).stderr).toEqual(
-			refusedWith('pr spec ', UNPLACED('log'), [
+			refusedWith('pr spec ', UNEXPECTED('log'), [
 				'pr spec <SPEC> task log',
 			]),
 		);
@@ -455,7 +452,7 @@ describe('a spelling through an operand group', () => {
 		expect(loaded).toEqual(['spec']);
 		loaded.length = 0;
 		expect((await run(['spec', 'log'], defined)).stderr).toEqual(
-			refusedWith('pr spec ', UNPLACED('log'), [
+			refusedWith('pr spec ', UNEXPECTED('log'), [
 				'pr spec alpha task log',
 			]),
 		);
