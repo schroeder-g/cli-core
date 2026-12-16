@@ -7,6 +7,7 @@ import {
 } from './builders.ts';
 import { nameOf } from './command.ts';
 import type {
+	Awaitable,
 	CommandParser,
 	Context,
 	GroupManifest,
@@ -25,7 +26,21 @@ export type Purpose = 'run' | 'help' | 'complete' | 'build';
 interface Walk {
 	readonly purpose: Purpose;
 	readonly above: readonly string[];
+	/** What the run's walks loaded, by loader, so each loads once a run. */
+	readonly loads?: Map<() => unknown, Promise<unknown>>;
 }
+
+/** What `load` answers, loaded once for every walk of `walk`'s run. */
+const once = <T>(
+	{ loads }: Walk,
+	load: () => Awaitable<T>,
+): Promise<T> => {
+	const held = loads?.get(load) as Promise<T> | undefined;
+	if (held !== undefined) return held;
+	const loaded = Promise.resolve().then(load);
+	loads?.set(load, loaded);
+	return loaded;
+};
 
 /** `route`'s manifest, its nested groups' included. */
 function manifestOf(route: Route<never>): GroupManifest | undefined {
@@ -94,11 +109,11 @@ const pastOperand = (
 };
 
 const loading = async <C extends Context>(
-	{ above }: Walk,
+	walk: Walk,
 	load: () => CommandParser<C> | Promise<CommandParser<C>>,
 ): Promise<CommandParser<C>> => {
-	log.debug('loading {command}', { command: above.join(' ') });
-	return load();
+	log.debug('loading {command}', { command: walk.above.join(' ') });
+	return once(walk, load);
 };
 
 /** What `route` loads: its group's whole, or its command. */
@@ -222,7 +237,9 @@ async function reached<C extends Context>(
 			&& member.group === undefined);
 	if (whole) return walked(await loadedBy(route, walk), words, walk);
 	const scope =
-		walk.purpose === 'help' ? undefined : await group.scope?.();
+		walk.purpose === 'help' || group.scope === undefined
+			? undefined
+			: await once(walk, group.scope);
 	return standIn(
 		route,
 		member === undefined

@@ -404,3 +404,45 @@ describe.each(TREES)(
 		);
 	},
 );
+
+describe('a help flag an option past an operand group takes as its value', () => {
+	test.each([
+		[
+			['spec', 'alpha', 'show', '--summary', '-h'],
+			{ spec: { word: 'alpha', value: 'alpha' }, summary: '-h' },
+			['spec show', 'spec scope'],
+		],
+		[
+			['spec', 'alpha', 'task', 'T1', 'claim', '--owner', '-h'],
+			{
+				spec: { word: 'alpha', value: 'alpha' },
+				task: { word: 'T1', value: 'T1' },
+				owner: '-h',
+			},
+			['spec task claim', 'spec scope', 'spec task scope'],
+		],
+	] as const)(
+		'runs %p over each operand, as the eager tree does, its routes loading each scope',
+		async (argv, seen, loaded) => {
+			for (const [, run] of TREES) {
+				const ran = await run(argv);
+				expect({
+					code: ran.code,
+					stderr: ran.stderr,
+					seen: JSON.parse(ran.stdout || 'null'),
+				}).toEqual({ code: 0, stderr: '', seen });
+			}
+			expect((await runOf(routed)(argv)).loaded).toEqual([...loaded]);
+		},
+	);
+
+	test('asks no scope where the flag asks for help', async () => {
+		const run = runOf(routed);
+		expect(
+			await run(['spec', 'alpha', 'show', '--summary', 'x', '-h']),
+		).toMatchObject({ code: 0, loaded: ['spec show'] });
+		expect(
+			await run(['spec', 'alpha', 'task', 'T1', 'claim', '-h']),
+		).toMatchObject({ code: 0, loaded: ['spec task claim'] });
+	});
+});

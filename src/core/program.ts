@@ -1896,28 +1896,29 @@ function defineProgram<C extends Context, T>(
 	const routing = (
 		argv: readonly string[],
 		onTerminal: boolean,
+		read = reader,
 	): {
 		readonly purpose: Purpose;
 		readonly words: readonly string[];
 	} => {
 		if (asksCompletion(argv)) {
-			const words = reader.landed(argv.slice(2));
+			const words = read.landed(argv.slice(2));
 			return {
 				purpose: 'complete',
 				words: words[0] === HELP ? words.slice(1) : words,
 			};
 		}
-		const words = reader.landed(argv);
+		const words = read.landed(argv);
 		const [head] = words;
 		if (head === HELP)
 			return { purpose: 'help', words: words.slice(1) };
-		if (reader.wantsHelp(argv)) return { purpose: 'help', words };
+		if (read.wantsHelp(argv)) return { purpose: 'help', words };
 		if (head === builderLeaf)
 			return { purpose: 'build', words: words.slice(1) };
 		if (
 			head === undefined
 			&& spec.screen === undefined
-			&& opensBuilder(reader, argv, onTerminal)
+			&& opensBuilder(read, argv, onTerminal)
 		)
 			return { purpose: 'build', words };
 		return { purpose: 'run', words };
@@ -1925,11 +1926,29 @@ function defineProgram<C extends Context, T>(
 
 	const load = async (argv: readonly string[], onTerminal: boolean) => {
 		const { purpose, words } = routing(argv, onTerminal);
-		const loaded = await routed(spec.commands, words, {
-			purpose,
-			above: [],
-		});
-		return { program: over(loaded), commands: loaded };
+		const loads = new Map<() => unknown, Promise<unknown>>();
+
+		const walked = async (as: Purpose, read: readonly string[]) => {
+			const loaded = await routed(spec.commands, read, {
+				purpose: as,
+				above: [],
+				loads,
+			});
+			return { program: over(loaded), commands: loaded };
+		};
+
+		const tree = await walked(purpose, words);
+		if (purpose !== 'help') return tree;
+		// A help flag an option the walk loaded takes as its value asks
+		// for none: the run loads what a run of its words loads.
+		const again = routing(
+			argv,
+			onTerminal,
+			argvReader(valuedOptions(tree.program.usage), spec.globals),
+		);
+		return again.purpose === 'help'
+			? tree
+			: walked(again.purpose, again.words);
 	};
 
 	const tree = async (argv: readonly string[], onTerminal = false) =>
