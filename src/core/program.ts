@@ -82,6 +82,7 @@ import {
 import type { Landing } from './builders.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
+	Awaitable,
 	Command,
 	CommandBuilders,
 	CommandParser,
@@ -108,7 +109,7 @@ import {
 import { declareEffects } from './effects.ts';
 import { overEntries } from './marks.ts';
 import type { Whole } from './describe.ts';
-import { Refusal, UsageError } from './errors.ts';
+import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
@@ -172,6 +173,10 @@ const VARIABLES_SECTION = 'Variables';
 
 const ALL_OPTION = '--all';
 
+const VERSION_OPTION = '--version';
+
+const VERSION_COMMAND = 'version';
+
 const HELP_ASIDES: readonly string[] = [
 	JSON_OPTION,
 	ALL_OPTION,
@@ -220,6 +225,11 @@ export interface RefusalReport {
 	/** Whether it is a usage error, Optique's or a `UsageError`. */
 	readonly usage?: boolean;
 }
+
+/** What `--version` prints: the version, then any further fact. */
+export type VersionReport = { readonly version: string } & Readonly<
+	Record<string, string | boolean>
+>;
 
 /** What one run sets up, once its config is known to the loader. */
 export interface Session<C extends Context> {
@@ -308,6 +318,13 @@ export interface ProgramSpec<C extends Context, T> {
 	 * `help <word>` and `help --all` still answer.
 	 */
 	readonly search?: false;
+	/**
+	 * What `--version` answers as a root option, before any command word:
+	 * one `key: value` line per fact, `version` first, or the object
+	 * under `--json`. It runs ahead of the session, the context and the
+	 * config. A program with none refuses `--version`.
+	 */
+	readonly version?: () => Awaitable<VersionReport>;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -712,6 +729,8 @@ const flagsAll = flagging([ALL_OPTION]);
 
 const flagsHelp = flagging(HELP_FLAGS);
 
+const flagsVersion = flagging([VERSION_OPTION]);
+
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
 ): boolean =>
@@ -796,6 +815,17 @@ const refused = <C extends Context, T>(
 	reported(spec, report, json, write, refusal);
 	return report.code;
 };
+
+/** The exit code of what a run threw, a refusal reported by `refused`. */
+const ended = <C extends Context, T>(
+	error: unknown,
+	spec: ProgramSpec<C, T>,
+	json: boolean,
+	write: RefusalWriters,
+): number =>
+	error instanceof Refusal
+		? refused(error, spec, json, write)
+		: exitCode(error);
 
 /** The names, aliases too, of the commands of the group at `group`. */
 const verbsAt = <C extends Context>(
@@ -1761,8 +1791,55 @@ async function fellBack<C extends Context, T>(
 }
 
 /**
- * `runIn`, then the note its fallback explains, on stderr after the
- * refusal it ended on.
+ * What `--version` answers where `argv` holds it as a root option,
+ * before any command word and any `--`: none for another argv. It reads
+ * `--json` and the log level from those root options alone.
+ */
+async function versioned<C extends Context, T>(
+	{ spec, commands }: Pick<Compiled<C, T>, 'spec' | 'commands'>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T>,
+): Promise<number | undefined> {
+	const valued = valuedOptions(globalsOf(spec.globals).usage);
+	const [word = argv.length] = landedAt(argv, valued);
+	const root = argv.slice(0, word);
+	if (!flagsVersion(root, valued)) return undefined;
+	const write = writersOver(streamsOf(opts), opts.env ?? process.env);
+	const json = asksJson(spec, root, { valued });
+	await configureLogging(levelFromArgv(root), write.err);
+	try {
+		if (spec.version === undefined)
+			throw new Refusal(`${spec.name} declares no version`, {
+				try: commands.some(command =>
+					namesOf(command).includes(VERSION_COMMAND),
+				)
+					? [`${spec.name} ${VERSION_COMMAND}`]
+					: [],
+			});
+		const {
+			version,
+			...further
+		}: Record<string, string | boolean | undefined> =
+			await spec.version();
+		if (typeof version !== 'string')
+			throw new Failure(`${spec.name}'s version answered no version`);
+		if (json) write.out(JSON.stringify({ version, ...further }));
+		else
+			for (const [fact, value] of [
+				['version', version],
+				...Object.entries(further),
+			])
+				if (value !== undefined)
+					write.out(visibleText(`${fact}: ${value}`));
+		return 0;
+	} catch (error) {
+		return ended(error, spec, json, write);
+	}
+}
+
+/**
+ * `--version`'s answer, else `runIn`, then the note its fallback
+ * explains, on stderr after the refusal it ended on.
  */
 async function noting<C extends Context, T>(
 	compiled: Compiled<C, T>,
@@ -1771,7 +1848,9 @@ async function noting<C extends Context, T>(
 	reentered?: Reentered<C>,
 ): Promise<number> {
 	const notes: FallbackNote<unknown>[] = [];
-	const code = await runIn(compiled, argv, opts, reentered, notes);
+	const code =
+		(await versioned(compiled, argv, opts))
+		?? (await runIn(compiled, argv, opts, reentered, notes));
 	const [note] = notes;
 	const { fallback } = compiled.spec;
 	if (code !== REFUSED || note === undefined || fallback === undefined)
@@ -2088,8 +2167,7 @@ async function runIn<C extends Context, T>(
 			refusedUsage(closed, opened),
 		);
 	} catch (error) {
-		if (!(error instanceof Refusal)) return exitCode(error);
-		return refused(error, spec, json, { out: writeOut, err: writeErr });
+		return ended(error, spec, json, { out: writeOut, err: writeErr });
 	} finally {
 		prompts.close();
 	}
