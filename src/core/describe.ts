@@ -1,7 +1,7 @@
 import { describe } from '../builder/fields.ts';
 import type { AnyParser, Field } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
-import { commandAt } from './builders.ts';
+import { commandAt, NOT_BUILT_MARK } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { effectsOf } from './effects.ts';
@@ -217,6 +217,62 @@ export async function described(
 			}),
 		),
 	};
+}
+
+const recordsAt = (
+	commands: Whole['commands'],
+	path: readonly string[],
+): string[] => {
+	const found = commandAt(commands, path);
+	const { reads = [], writes = [] } =
+		(found === undefined ? undefined : effectsOf(found)) ?? {};
+	return [
+		...reads,
+		...writes.map(write =>
+			typeof write === 'string' ? write : write.record,
+		),
+	];
+};
+
+/** Every record the leaves of `commands` declare, once each, in order. */
+export const declaredRecords = (
+	commands: Whole['commands'],
+): string[] => [
+	...new Set(
+		leavesOf(commands).flatMap(({ path }) => recordsAt(commands, path)),
+	),
+];
+
+/**
+ * The leaves of `commands` whose spelling, description or records hold
+ * every word, case aside. It reads no field, so it runs no default.
+ */
+export function matching(
+	commands: Whole['commands'],
+	words: readonly string[],
+): Leaf[] {
+	const sought = words.map(word => word.toLowerCase());
+	return leavesOf(commands).filter(leaf => {
+		const held = [
+			spelled('', leaf),
+			leaf.description,
+			...recordsAt(commands, leaf.path),
+		].map(text => text.toLowerCase());
+		return sought.every(
+			word => word !== '' && held.some(text => text.includes(word)),
+		);
+	});
+}
+
+export function leafLines(
+	program: string,
+	leaves: readonly Leaf[],
+): string[] {
+	const spellings = leaves.map(leaf => spelled(program, leaf));
+	const width = Math.max(0, ...spellings.map(({ length }) => length));
+	return leaves.map(({ description, built }, at) =>
+		`${(spellings[at] ?? '').padEnd(width)}  ${description}${built ? '' : NOT_BUILT_MARK}`.trimEnd(),
+	);
 }
 
 /** `program`'s whole tree; a copy or a wrapper of one is a `TypeError`. */

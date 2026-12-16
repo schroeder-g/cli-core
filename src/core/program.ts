@@ -57,7 +57,6 @@ import {
 	JSON_OPTION,
 	levelFromArgv,
 	QUIET_FLAGS,
-	RESERVED_WORDS,
 	valuedOptions,
 	VERBOSE_LONG,
 	VERBOSE_SHORT,
@@ -99,7 +98,13 @@ import type {
 	LoadedConfig,
 	VariableDescription,
 } from './config.ts';
-import { declareWhole, described } from './describe.ts';
+import {
+	declaredRecords,
+	declareWhole,
+	described,
+	leafLines,
+	matching,
+} from './describe.ts';
 import { declareEffects } from './effects.ts';
 import { overEntries } from './marks.ts';
 import type { Whole } from './describe.ts';
@@ -109,6 +114,7 @@ import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { landedAt, OPTIONS_END } from './landed.ts';
 import { leavesOf } from './leaves.ts';
+import type { Leaf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
@@ -122,7 +128,12 @@ import {
 	withoutHint,
 } from './spelling.ts';
 import type { Known, Options, RefusedRun } from './spelling.ts';
-import { assertFallback, fallenBack } from './fallback.ts';
+import {
+	assertFallback,
+	fallenBack,
+	isKept,
+	isRootWord,
+} from './fallback.ts';
 import type {
 	Fallback,
 	FallbackNote,
@@ -158,6 +169,14 @@ const DETAIL_INDENT = '  ';
 const TRY_LABEL = 'Try: ';
 
 const VARIABLES_SECTION = 'Variables';
+
+const ALL_OPTION = '--all';
+
+const HELP_ASIDES: readonly string[] = [
+	JSON_OPTION,
+	ALL_OPTION,
+	...HELP_FLAGS,
+];
 
 // Optique builds its completion command inside a run and exports none
 // of it: these are its shells and its page's words, held to that page
@@ -283,6 +302,12 @@ export interface ProgramSpec<C extends Context, T> {
 	 * operand of one operand group.
 	 */
 	readonly fallback?: Fallback<C>;
+	/**
+	 * `false` prints `Find a command: <name> help <word>` on no help page
+	 * and after no refusal, and `Every command: …` on no root page;
+	 * `help <word>` and `help --all` still answer.
+	 */
+	readonly search?: false;
 }
 
 /** What sets up one run: the spec's, or a caller's over it. */
@@ -503,6 +528,13 @@ interface Compiled<C extends Context, T> {
 		words?: readonly string[],
 		argv?: readonly string[],
 	) => Promise<Whole>;
+	/**
+	 * The whole tree a search reads, and the top-level commands that did
+	 * not load, each left as its manifest tells it.
+	 */
+	readonly searched: () => Promise<
+		Whole & { readonly unloaded: string[] }
+	>;
 }
 
 /**
@@ -585,15 +617,35 @@ const exitsOf = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
 
+const searchLine = <C extends Context, T>({
+	name,
+	search,
+}: ProgramSpec<C, T>): string | undefined =>
+	search === false ? undefined : `Find a command: ${name} help <word>`;
+
 /**
- * What closes every help page of `spec`: its footer, then its exit
- * codes.
+ * What closes a help page of `spec`: its footer, then its exit codes,
+ * a page that `lists` commands pointing to the search between them.
  */
-const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
+const closingOf = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+	lists?: 'root' | 'group',
+) => {
+	const { name } = spec;
 	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
 		.join('; ');
-	return paragraphs(prose(spec.footer), doc(`Exit codes: ${exits}.`));
+	const find = lists === undefined ? undefined : searchLine(spec);
+	return paragraphs(
+		prose(spec.footer),
+		prose(
+			find === undefined || lists !== 'root'
+				? undefined
+				: `Every command: ${name} help ${ALL_OPTION}, or as JSON: ${name} help ${JSON_OPTION}`,
+		),
+		prose(find),
+		doc(`Exit codes: ${exits}.`),
+	);
 };
 
 /** A refusal's reason after `label`, then its detail indented. */
@@ -638,18 +690,27 @@ interface JsonPhase<C extends Context> {
 	readonly parsed?: boolean;
 }
 
-const flagsJson = (
-	argv: readonly string[],
-	valued: ReadonlySet<string> | undefined,
-): boolean => {
-	for (let at = 0; at < argv.length; at++) {
-		const token = argv[at] ?? '';
-		if (token === OPTIONS_END) return false;
-		if (token === JSON_OPTION) return true;
-		if (valued?.has(token) === true) at++;
-	}
-	return false;
-};
+/** Whether an argv flags one of `names`: before any `--`, no value. */
+const flagging =
+	(names: readonly string[]) =>
+	(
+		argv: readonly string[],
+		valued: ReadonlySet<string> | undefined,
+	): boolean => {
+		for (let at = 0; at < argv.length; at++) {
+			const token = argv[at] ?? '';
+			if (token === OPTIONS_END) return false;
+			if (names.includes(token)) return true;
+			if (valued?.has(token) === true) at++;
+		}
+		return false;
+	};
+
+const flagsJson = flagging([JSON_OPTION]);
+
+const flagsAll = flagging([ALL_OPTION]);
+
+const flagsHelp = flagging(HELP_FLAGS);
 
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
@@ -758,12 +819,7 @@ function refusedRun<C extends Context, T>(
 ): RefusedRun | undefined {
 	const valued = valuedOptions(usage);
 	const stands = landedAt(argv, valued);
-	const lead = argv[stands[0] ?? -1];
-	if (
-		lead === builderLeaf
-		|| RESERVED_WORDS.some(word => word === lead)
-	)
-		return undefined;
+	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
 	const globals = globalsOf(spec.globals).usage;
 	const read = new Map<string, Options>();
@@ -979,12 +1035,20 @@ function usageRefusals<C extends Context, T>(
 				detail: [],
 				try: await written(tree, landed, read),
 			};
-			return read.wrong?.kind === 'operand'
+			await (read.wrong?.kind === 'operand'
 				? misused(tree, opened, {
 						...refusal,
 						message: goesBefore(read.wrong.site.metavar),
 					})
-				: misused(tree, opened, refusal, shown);
+				: misused(tree, opened, refusal, shown));
+			const find = searchLine(compiled.spec);
+			if (
+				find !== undefined
+				&& refusal.try.length === 0
+				&& run.leaf === undefined
+				&& run.stands[landed.read] !== undefined
+			)
+				write.err(find);
 		},
 		displaced: async (tree, opened, landed) => {
 			if (
@@ -1065,19 +1129,24 @@ const variablesSection = (
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
-	closing: Message,
+	closing: (listsCommands: boolean) => Message,
 	variables: readonly VariableDescription[],
 ): Program<C> {
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
 			const found = program.getDocFragments(...args);
 			const fragments = found.fragments.map(unrevealing);
+			const lists = found.fragments.some(
+				fragment =>
+					fragment.type === 'section'
+					&& fragment.title === COMMANDS_SECTION,
+			);
 			return Object.assign(copyOf(found), {
 				fragments:
 					variables.length === 0
 						? fragments
 						: [...fragments, variablesSection(variables)],
-				footer: paragraphs(found.footer, closing),
+				footer: paragraphs(found.footer, closing(lists)),
 			});
 		},
 	});
@@ -1114,31 +1183,108 @@ const closedFor = <C extends Context, T>(
 		lead === undefined || (lead === HELP && rest.length === 0);
 	return closedBy(
 		program,
-		closingOf(spec),
+		lists =>
+			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : undefined),
 		atRoot ? (config.variables ?? []) : [],
 	);
 };
 
+const leavesUnder = (
+	{ commands }: Whole,
+	path: readonly string[],
+): Leaf[] =>
+	leavesOf(commands).filter(leaf =>
+		path.every((name, at) => leaf.path[at] === name),
+	);
+
 /**
- * `help [<command path>] --json`: the leaves under that path described
- * to `write`. None, and nothing loaded, for any other argv.
+ * What `help <word>…` finds and `help --all` lists, as JSON or one line
+ * a leaf. The text reads no leaf's page, so it runs no default.
  */
-async function describing<C extends Context, T>(
-	{ spec, whole }: Pick<Compiled<C, T>, 'spec' | 'whole'>,
+async function found<C extends Context, T>(
+	{ spec, searched }: Pick<Compiled<C, T>, 'spec' | 'searched'>,
+	words: readonly string[],
+	json: boolean,
+	write: RefusalWriters,
+): Promise<number> {
+	const tree = await searched();
+	for (const command of tree.unloaded)
+		write.err(`${spec.name}: ${command} does not load`);
+	const leaves =
+		words.length === 0
+			? leavesOf(tree.commands)
+			: matching(tree.commands, words);
+	if (leaves.length === 0) {
+		const records = declaredRecords(tree.commands);
+		const none = new Refusal(`no command matches ${words.join(' ')}`, {
+			detail:
+				records.length === 0
+					? []
+					: [
+							`Records a command reads or writes: ${records.join(', ')}`,
+						],
+			try: [`${spec.name} ${HELP} ${ALL_OPTION}`],
+		});
+		// The search is cli-core's own, so its JSON needs no declared --json.
+		if (json) return refused(none, spec, true, write);
+		throw none;
+	}
+	if (json) write.out(JSON.stringify(await described(tree, leaves)));
+	else for (const line of leafLines(spec.name, leaves)) write.out(line);
+	return 0;
+}
+
+/**
+ * What help answers ahead of Optique's page: the leaves under a command
+ * path, as JSON or one line each, or those its words find. None, and
+ * nothing loaded, for any other argv.
+ */
+async function helped<C extends Context, T>(
+	compiled: Pick<
+		Compiled<C, T>,
+		'spec' | 'commands' | 'builderLeaf' | 'whole' | 'searched'
+	>,
 	argv: readonly string[],
-	valued: ReadonlySet<string>,
-	write: (line: string) => void,
+	{ program, commands }: Loaded<C>,
+	write: RefusalWriters,
 ): Promise<number | undefined> {
+	const { spec, whole } = compiled;
+	const valued = valuedOptions(program.usage);
 	const read = argvReader(valued, spec.globals);
-	const words = describedPath(read, argv, valued);
-	if (words === undefined) return undefined;
+	// A `--` that quotes an operand ends no options: one past it counts.
+	const options = unquotedOf(commands, read, argv);
+	const json = flagsJson(options, valued);
+	// Plain words alone: an option help does not take is help's to refuse.
+	const [lead, ...words] = read.plainWords(
+		argv.filter(token => !HELP_ASIDES.includes(token)),
+	);
+	if (lead !== HELP) {
+		if (!json || !flagsHelp(options, valued)) return undefined;
+		const stood = read.landed(argv);
+		const tree = await whole(stood);
+		const landed = landing(tree.commands, stood);
+		if (landed.read < stood.length && leafOf(landed) === undefined)
+			return undefined;
+		write.out(
+			JSON.stringify(
+				await described(tree, leavesUnder(tree, landed.path)),
+			),
+		);
+		return 0;
+	}
+	const [first] = words;
+	if (first !== undefined && !isRootWord<C>(compiled, first))
+		return found(compiled, words, json, write);
+	const all = flagsAll(argv, valued);
+	if (!json && !all) return undefined;
+	if (first === undefined && !json)
+		return found(compiled, [], json, write);
 	const tree = await whole(words, argv);
 	const landed = landing(tree.commands, words);
 	if (landed.read < words.length) return undefined;
-	const under = leavesOf(tree.commands).filter(leaf =>
-		landed.path.every((name, at) => leaf.path[at] === name),
-	);
-	write(JSON.stringify(await described(tree, under)));
+	const under = leavesUnder(tree, landed.path);
+	if (json) write.out(JSON.stringify(await described(tree, under)));
+	else for (const line of leafLines(spec.name, under)) write.out(line);
 	return 0;
 }
 
@@ -1180,7 +1326,8 @@ const sharedOptions = <C extends Context, T>(
 	programName: spec.name,
 	brief: prose(spec.brief),
 	description: prose(spec.description),
-	footer: closingOf(spec),
+	// Closes the root's page and help's own; closedBy closes the rest.
+	footer: closingOf(spec, 'root'),
 	help: {
 		command: { group: COMMANDS_SECTION },
 		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
@@ -1885,7 +2032,7 @@ async function runIn<C extends Context, T>(
 		});
 		if (fallen !== undefined)
 			return await runIn(compiled, fallen, opts, reentered, notes);
-		const told = await describing(compiled, argv, valued, writeOut);
+		const told = await helped(compiled, argv, loaded, writers);
 		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
@@ -2082,16 +2229,7 @@ function defineProgram<C extends Context, T>(
 	const tree = async (argv: readonly string[], onTerminal = false) =>
 		(await load(argv, onTerminal)).program;
 
-	const whole = async (
-		words: readonly string[] = [],
-		argv?: readonly string[],
-	): Promise<Whole> => {
-		const loaded =
-			(argv === undefined ? undefined : loadedFor.get(argv))
-			?? (await routed(spec.commands, words, {
-				purpose: 'describe',
-				above: [],
-			}));
+	const wholeOf = (loaded: readonly CommandParser<C>[]): Whole => {
 		// Optique adds its completion command to a run, never to the tree.
 		const added = [completionStandIn<C>()];
 		return {
@@ -2107,7 +2245,44 @@ function defineProgram<C extends Context, T>(
 		};
 	};
 
-	const compiled = { spec, config, commands, load, builderLeaf, whole };
+	const whole = async (
+		words: readonly string[] = [],
+		argv?: readonly string[],
+	): Promise<Whole> =>
+		wholeOf(
+			(argv === undefined ? undefined : loadedFor.get(argv))
+				?? (await routed(spec.commands, words, {
+					purpose: 'describe',
+					above: [],
+				})),
+		);
+
+	const searched = async () => {
+		const unloaded: string[] = [];
+		const loaded = await Promise.all(
+			spec.commands.map(async member => {
+				const walk = (purpose: Purpose) =>
+					routed([member], [], { purpose, above: [] });
+
+				// One route that fails takes no other command's answer with it.
+				return walk('describe').catch(() => {
+					unloaded.push(isRoute(member) ? member.name : nameOf(member));
+					return walk('help');
+				});
+			}),
+		);
+		return { ...wholeOf(loaded.flat()), unloaded };
+	};
+
+	const compiled = {
+		spec,
+		config,
+		commands,
+		load,
+		builderLeaf,
+		whole,
+		searched,
+	};
 
 	const run = (
 		argv: readonly string[],

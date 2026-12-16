@@ -29,6 +29,7 @@ const LOOKED: Readonly<Record<string, Looked<string>>> = {
 	alpha: { words: ['alpha'] },
 	'alpha@T02': { words: ['alpha', 'task', 'T02'] },
 	criteria: { words: ['criteria'] },
+	claimed: { words: ['claim'] },
 	dashed: { words: ['-dashed'] },
 	closed: { unread: 'the server is closed' },
 };
@@ -298,9 +299,9 @@ describe.each([false, true])(
 			});
 		});
 
-		test("routes help, the builder's words and the globals the same", async () => {
-			expect(await run(['help', 'alpha'])).toEqual(
-				await run(['help', 'spec', 'alpha']),
+		test("routes a help flag, the builder's words and the globals the same", async () => {
+			expect(await run(['alpha', '--help'])).toEqual(
+				await run(['spec', 'alpha', '--help']),
 			);
 			expect(await run(['alpha', 'show', '--help'])).toEqual(
 				await run(['spec', 'alpha', 'show', '--help']),
@@ -318,6 +319,42 @@ describe.each([false, true])(
 				site: site('help', 'show'),
 				greeting: 'hello',
 			});
+		});
+
+		test('help finds by word a word the lookup would answer, and looks nothing up', async () => {
+			for (const argv of [
+				['help', 'alpha'],
+				['help', 'closed'],
+				['help', 'claim'],
+			])
+				expect(await run(argv)).toEqual(await runPlain(argv));
+			expect(await run(['help', 'claim'])).toEqual({
+				code: 0,
+				stdout: 'fx spec <SPEC> task <TASK> claim  Claim it.\n',
+				stderr: '',
+			});
+			expect((await run(['help', 'alpha'])).stderr).toBe(
+				'error: no command matches alpha\nTry: fx help --all\n',
+			);
+			expect(lookups).toEqual([]);
+			expect(await run(['alpha', '--help'])).toEqual(
+				await run(['spec', 'alpha', '--help']),
+			);
+			expect(lookups).toHaveLength(1);
+		});
+
+		test('keeps as the operand a word the lookup answers that names a leaf below the group', async () => {
+			expect(await run(['claimed'])).toEqual(
+				await run(['spec', '--', 'claim']),
+			);
+			expect(await run(['claimed'])).toEqual({
+				code: 0,
+				stdout: '{"spec":{"word":"claim","value":"claim"}}\n',
+				stderr: '',
+			});
+			expect(await run(['claimed', '--help', '--json'])).toEqual(
+				await run(['help', 'spec', '--json']),
+			);
 		});
 
 		test("builds the lookup's context over the config the run's --config names", async () => {
@@ -377,15 +414,6 @@ describe.each([false, true])(
 					word: 'closed',
 					unread: 'the server is closed',
 					longForm: ['spec', 'closed', '--help'],
-					purpose: 'help',
-				}),
-			);
-			expect(await run(['help', 'closed'])).toEqual(
-				await noted(['help', 'closed'], {
-					kind: 'unread',
-					word: 'closed',
-					unread: 'the server is closed',
-					longForm: ['help', 'spec', 'closed'],
 					purpose: 'help',
 				}),
 			);

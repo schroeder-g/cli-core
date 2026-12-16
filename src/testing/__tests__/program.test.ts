@@ -109,9 +109,11 @@ describe('usageError', () => {
 
 	test('takes the root usage from below the brief its help opens with', async () => {
 		const unknown = 'Unexpected option or argument: "nope".';
-		expect(await run(['nope'])).toEqual(
-			await usageError(fixture.run, [], unknown, load),
-		);
+		const refused = await usageError(fixture.run, [], unknown, load);
+		expect(await run(['nope'])).toEqual({
+			...refused,
+			stderr: `${refused.stderr}Find a command: fx help <word>\n`,
+		});
 	});
 
 	test('fails for words whose help prints no usage', async () => {

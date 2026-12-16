@@ -671,7 +671,11 @@ describe('describeProgram', () => {
 
 	test('the whole tree is left to help as it was for a path that names no command', async () => {
 		const { code, stdout } = await run(['help', 'nowhere', '--json']);
-		expect({ code, stdout }).toEqual({ code: 2, stdout: '' });
+		expect({ code, stdout }).toEqual({
+			code: 2,
+			stdout:
+				'{"error":"no command matches nowhere","detail":["Records a command reads or writes: config, service"],"try":["fx help --all"]}\n',
+		});
 	});
 
 	test('the whole tree is not asked by a --json after --, as an option value, beside an unknown option, or by a leaf run', async () => {
@@ -792,6 +796,10 @@ describe('the variables', () => {
 				`  PR_CONFIG                   ${CONFIG_DESCRIPTION}`,
 				`  PR_ROOT                     ${ROOT_DESCRIPTION}`,
 				'  PR_REMOTE',
+				'',
+				'Every command: pr help --all, or as JSON: pr help --json',
+				'',
+				'Find a command: pr help <word>',
 				'',
 				'Exit codes: 0 landed; 3 held.',
 			].join('\n'),
