@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
+import { doc } from '../command.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
 import { commands } from '../program.ts';
@@ -21,14 +22,17 @@ export const LAZY = {
 /** Each time the routed group loaded. */
 export const LOADS: string[] = [];
 
-const nothing = () => Promise.resolve({ steps: [] });
+export const nothing = () => Promise.resolve({ steps: [] });
 
-const environment = option('-e', '--env', string({ metavar: 'ENV' }));
+const environment = option('-e', '--env', string({ metavar: 'ENV' }), {
+	description: doc('The environment it works in.'),
+});
 
 const services = option(
 	'-s',
 	'--service',
 	string({ metavar: 'SERVICES' }),
+	{ description: doc('The services it starts.') },
 );
 
 export const config = defineConfig({
@@ -41,7 +45,11 @@ export const config = defineConfig({
 		})
 		.prefault({}),
 	variables: {
-		GREETING: { path: ['greeting'], read: verbatim },
+		GREETING: {
+			path: ['greeting'],
+			read: verbatim,
+			description: 'How it greets.',
+		},
 		PORT: { path: ['port'], read: numeral },
 	},
 });
@@ -55,6 +63,10 @@ const { leaf, group, program } = commands(config).over<
 >();
 
 export type FixtureConfig = typeof config.defaults;
+
+export const session = () => ({
+	context: (base: Context) => ({ ...base, root: process.cwd() }),
+});
 
 /**
  * A program over the base context: a routed group, a group whose leaves
@@ -111,7 +123,9 @@ export const fixture = program({
 					description: 'Start it.',
 					args: object({
 						services: optional(services),
-						fresh: flag('--fresh'),
+						fresh: flag('--fresh', {
+							description: doc('Start from nothing.'),
+						}),
 					}),
 					effects: {
 						reads: ['config'],
@@ -139,9 +153,7 @@ export const fixture = program({
 			plan: nothing,
 		}),
 	],
-	session: () => ({
-		context: base => ({ ...base, root: process.cwd() }),
-	}),
+	session,
 });
 
 /** One run of the fixture off a terminal, hermetic to the home's config. */

@@ -11,3 +11,4 @@ export * from './routes.ts';
 export * from './git.ts';
 export * from './listeners.ts';
 export * from './surrounded.ts';
+export * from './agent-ready.ts';
