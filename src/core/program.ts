@@ -26,6 +26,7 @@ import type { ValueParser } from '@optique/core/valueparser';
 import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
+import { noop } from 'es-toolkit/function';
 
 import { copyOf, overriding } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
@@ -1072,12 +1073,15 @@ async function usageLine<C extends Context>(
 }
 
 /**
- * Help asked past an operand group: where its words land, and the
- * words.
+ * Help asked past an operand group: where its words land, the words,
+ * and the argv less the help command and the words it landed on.
  */
 interface HelpAcross<C extends Context> {
 	readonly at: Landing<C>;
 	readonly words: readonly string[];
+	readonly past: readonly string[];
+	/** Whether the help command asked it, not a help flag. */
+	readonly asked: boolean;
 }
 
 /**
@@ -1087,16 +1091,54 @@ interface HelpAcross<C extends Context> {
 function helpPastOperands<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	read: ArgvReader,
+	valued: ReadonlySet<string>,
 	argv: readonly string[],
 ): HelpAcross<C> | undefined {
-	const words = read.landed(argv);
+	const stands = landedAt(argv, valued);
+	const words = stands.map(index => argv[index] ?? '');
 	const quotes = landing(commands, words).operands.filter(
 		({ quoted }) => quoted,
 	).length;
 	if (!read.wantsHelp(unquoted(argv, quotes))) return undefined;
-	const asked = words[0] === HELP ? words.slice(1) : words;
-	const at = landing(commands, asked);
-	return at.operands.length > 0 ? { at, words: asked } : undefined;
+	const lead = words[0] === HELP ? 1 : 0;
+	const at = landing(commands, words.slice(lead));
+	if (at.operands.length === 0) return undefined;
+	const landedOn = new Set(stands.slice(0, lead + at.read));
+	return {
+		at,
+		words: words.slice(lead),
+		past: argv.filter((_, index) => !landedOn.has(index)),
+		asked: lead === 1,
+	};
+}
+
+/**
+ * Whether Optique's help refuses the words past `leaf`, read as they
+ * would be with no operand group above it; its error goes to `misused`.
+ */
+async function refusedPast<C extends Context>(
+	options: RunOptions,
+	globals: DeclaredGlobals | undefined,
+	leaf: CommandParser<C>,
+	{ past, asked }: HelpAcross<C>,
+	misused: (message: string, shown: string) => Promise<void>,
+): Promise<boolean> {
+	const words = [nameOf(leaf), ...past];
+	try {
+		await parsedBy(
+			withGlobals(or(leaf), globals),
+			{
+				...options,
+				args: asked ? [HELP, ...words] : words,
+				stdout: noop,
+			},
+			misused,
+		);
+	} catch (error) {
+		if (!(error instanceof Exit)) throw error;
+		return error.code !== 0;
+	}
+	return false;
 }
 
 /**
@@ -1106,27 +1148,34 @@ function helpPastOperands<C extends Context>(
 async function helpAcross<C extends Context>(
 	options: RunOptions,
 	tree: Loaded<C>,
-	{ at: { command, path, read }, words }: HelpAcross<C>,
+	helping: HelpAcross<C>,
 	write: RefusalWriters & {
 		readonly misused: Misused<C>;
+		readonly globals: DeclaredGlobals | undefined;
 	},
 ): Promise<number> {
-	const word = words[read];
-	if (
-		word === undefined
-		|| (command !== undefined && membersOf(command) === undefined)
-	) {
-		await helpPage(options, tree, path, write.out);
-		return 0;
+	const { command, path, read } = helping.at;
+	const word = helping.words[read];
+
+	const refuse = (message: string, shown: string) =>
+		write.misused(tree, path, { message, detail: [], try: [] }, shown);
+
+	const leaf =
+		command !== undefined && membersOf(command) === undefined
+			? command
+			: undefined;
+	if (leaf !== undefined) {
+		if (
+			await refusedPast(options, write.globals, leaf, helping, refuse)
+		)
+			return REFUSED;
+	} else if (word !== undefined) {
+		const error = unplaced(options, word);
+		await refuse(parseError([error]), error);
+		return REFUSED;
 	}
-	const error = unplaced(options, word);
-	await write.misused(
-		tree,
-		path,
-		{ message: parseError([error]), detail: [], try: [] },
-		error,
-	);
-	return REFUSED;
+	await helpPage(options, tree, path, write.out);
+	return 0;
 }
 
 /** The program a screen opened by one run reaches. */
@@ -1293,13 +1342,13 @@ async function performed<C extends Context>(
  * writes the usage above it and the error less its hint.
  */
 async function parsedBy<C extends Context>(
-	tree: Loaded<C>,
+	program: Program<C>,
 	options: RunOptions,
 	misused: (error: string, shown: string) => Promise<void>,
 ) {
 	const held: string[] = [];
 	try {
-		return await runAsync(tree.program, {
+		return await runAsync(program, {
 			contexts: [],
 			...options,
 			aboveError: 'none',
@@ -1638,7 +1687,7 @@ async function runIn<C extends Context, T>(
 		landed: Landing<C>,
 	) =>
 		parsedBy(
-			tree,
+			tree.program,
 			read.wantsHelp(argv)
 				? options
 				: {
@@ -1718,12 +1767,17 @@ async function runIn<C extends Context, T>(
 				? await reenter(loaded, read, [])
 				: await opening(spec.screen, read);
 		}
-		const helping = helpPastOperands(loaded.commands, read, argv);
+		const helping = helpPastOperands(
+			loaded.commands,
+			read,
+			valued,
+			argv,
+		);
 		if (helping !== undefined)
 			return await helpAcross(options, closed, helping, {
-				out: writeOut,
-				err: writeErr,
+				...writers,
 				misused,
+				globals: spec.globals,
 			});
 		const landed = landing(loaded.commands, read.landed(argv));
 		json = asksJson(spec, argv, { valued, landed });

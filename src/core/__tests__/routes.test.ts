@@ -12,17 +12,15 @@ import {
 } from '../../routes/__tests__/kit.ts';
 import type { KitContext } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import {
-	declaredDescription,
-	declaredOf,
-	scopeOf,
-} from '../builders.ts';
-import { nameOf } from '../command.ts';
-import type { CommandParser, Context, Route } from '../command.ts';
+import type { Route } from '../command.ts';
 import { commands } from '../program.ts';
 import { manifestAt } from '../routes.ts';
 import { config } from './fixture.ts';
-import { operandProgram, runOf as runOperands } from './operands.ts';
+import {
+	operandProgram,
+	routeOf,
+	runOf as runOperands,
+} from './operands.ts';
 
 const { program } = commands(config).over<KitContext>();
 
@@ -366,38 +364,6 @@ describe('a program over routes', () => {
 		).toThrow('bad lost has nothing to load');
 	});
 });
-
-/**
- * The route of `parser`, each loader recording its words: a leaf by
- * itself, a group by its whole and, reading an operand, by its scope.
- */
-function routeOf(
-	parser: CommandParser<Context>,
-	above: readonly string[] = [],
-): Route<Context> {
-	const name = nameOf(parser);
-	const words = [...above, name].join(' ');
-	const base = { name, description: declaredDescription(parser) ?? '' };
-	const declared = declaredOf(parser);
-	if (declared === undefined)
-		return { ...base, load: recording(words, () => parser) };
-	const spec = scopeOf(parser)?.spec;
-	return {
-		...base,
-		group: {
-			...(declared.operand === undefined
-				? {}
-				: { operand: declared.operand }),
-			...(spec === undefined
-				? {}
-				: { scope: recording(`${words} scope`, () => spec) }),
-			whole: recording(words, () => parser),
-			members: (declared.members as CommandParser<Context>[]).map(
-				member => routeOf(member, [...above, name]),
-			),
-		},
-	};
-}
 
 test('an operand group past its operand reads it by its scope, a nested operand deriving from it, as the eager tree does', async () => {
 	const fx = operandProgram();
