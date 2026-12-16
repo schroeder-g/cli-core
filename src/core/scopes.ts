@@ -52,6 +52,28 @@ async function valuesAlong(
 	return values;
 }
 
+/** The scope of each command on `path` among `commands`, if any. */
+const scopesOn = <C extends Context>(
+	commands: readonly CommandParser<C>[],
+	path: readonly string[],
+) =>
+	path.map((_, at) =>
+		scopeOf(commandAt(commands, path.slice(0, at + 1))),
+	);
+
+/**
+ * Throws the `UsageError` a run of `words` meets where an operand's
+ * value refuses the word typed for it.
+ */
+export async function readOperands<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	words: readonly string[],
+): Promise<void> {
+	const { path, operands } = landing(commands, words);
+	if (operands.length > 0)
+		await valuesAlong(path, scopesOn(commands, path), words);
+}
+
 /**
  * `ctx` scoped by each operand group `words` cross or land on, in turn:
  * its operand typed, or left out and resolved, handed to its `over`.
@@ -62,9 +84,7 @@ export async function scopedAt<C extends Context>(
 	ctx: C,
 ): Promise<C> {
 	const { path, operands } = landing(commands, words);
-	const scopes = path.map((_, at) =>
-		scopeOf(commandAt(commands, path.slice(0, at + 1))),
-	);
+	const scopes = scopesOn(commands, path);
 	if (operands.length === 0) return ctx;
 	const values = await valuesAlong(path, scopes, words);
 	let scoped: Context = ctx;

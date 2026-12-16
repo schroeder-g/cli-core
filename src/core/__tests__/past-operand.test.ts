@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
+import { stripVTControlCharacters } from 'node:util';
 
 import { object } from '@optique/core/constructs';
 import { optional } from '@optique/core/modifiers';
@@ -24,6 +25,12 @@ const LEAVES = [
 		['dev', 'work', 'log'],
 	],
 ] as const;
+
+const REFUSED_SPEC =
+	'Error: `SPEC`: Expected one of "alpha" and "beta", but got "gamma".';
+
+const REFUSED_TASK =
+	'Error: `TASK`: Expected one of "T1" and "T2", but got "T9".';
 
 interface PxContext extends Context {
 	readonly spec?: Operand<string>;
@@ -279,3 +286,43 @@ describe.each(TREES)('help past an operand group, %s', (_, run) => {
 		}
 	});
 });
+
+describe.each(TREES)(
+	'a run that stops at an operand group, %s',
+	(_, run) => {
+		test.each([
+			[['spec', 'gamma'], ['spec'], REFUSED_SPEC],
+			[['spec', 'alpha', 'task', 'T9'], ['spec', 'task'], REFUSED_TASK],
+			[['spec', 'gamma', 'task', 'T1'], ['spec', 'task'], REFUSED_SPEC],
+			[['--dry-run', 'spec', 'gamma'], ['spec'], REFUSED_SPEC],
+		] as const)(
+			'refuses an operand %p its value refuses under the usage at %p, on a terminal and off one',
+			async (argv, group, error) => {
+				const page = await run(['help', ...group]);
+				const expected = {
+					code: 2,
+					stdout: '',
+					stderr: `${usageOf(page.stdout)}\n${error}\n`,
+				};
+				for (const tty of [false, true]) {
+					const { code, stdout, stderr } = await run(argv, tty);
+					expect({
+						tty,
+						code,
+						stdout,
+						stderr: stripVTControlCharacters(stderr),
+					}).toEqual({ tty, ...expected });
+				}
+			},
+		);
+
+		test('prints the page of a group whose operands its values take, off a terminal', async () => {
+			const page = await run(['help', 'spec', 'task']);
+			expect(await run(['spec', 'alpha', 'task', 'T1'])).toMatchObject({
+				code: 2,
+				stdout: '',
+				stderr: page.stdout,
+			});
+		});
+	},
+);

@@ -100,7 +100,7 @@ import { landedAt, OPTIONS_END } from './landed.ts';
 import { leavesOf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
-import { scopedAt } from './scopes.ts';
+import { readOperands, scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
 	refusalOf,
@@ -1090,7 +1090,6 @@ interface HelpAcross<C extends Context> {
  */
 function helpPastOperands<C extends Context>(
 	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
 	valued: ReadonlySet<string>,
 	argv: readonly string[],
 ): HelpAcross<C> | undefined {
@@ -1099,7 +1098,8 @@ function helpPastOperands<C extends Context>(
 	const quotes = landing(commands, words).operands.filter(
 		({ quoted }) => quoted,
 	).length;
-	if (!read.wantsHelp(unquoted(argv, quotes))) return undefined;
+	if (!argvReader(valued).wantsHelp(unquoted(argv, quotes)))
+		return undefined;
 	const lead = words[0] === HELP ? 1 : 0;
 	const at = landing(commands, words.slice(lead));
 	if (at.operands.length === 0) return undefined;
@@ -1767,12 +1767,7 @@ async function runIn<C extends Context, T>(
 				? await reenter(loaded, read, [])
 				: await opening(spec.screen, read);
 		}
-		const helping = helpPastOperands(
-			loaded.commands,
-			read,
-			valued,
-			argv,
-		);
+		const helping = helpPastOperands(loaded.commands, valued, argv);
 		if (helping !== undefined)
 			return await helpAcross(options, closed, helping, {
 				...writers,
@@ -1806,8 +1801,12 @@ async function runIn<C extends Context, T>(
 		const alone = aloneOf(loaded.commands, valued, argv);
 		if (alone !== undefined)
 			return await runIn(compiled, alone, opts, reentered, notes);
+		// The operand a screen would refuse is refused off a terminal too.
 		if (namesGroup(loaded.commands, placed, path))
-			return await usage(closed, path);
+			return await readOperands(loaded.commands, path).then(
+				() => usage(closed, path),
+				refusedUsage(closed, opened),
+			);
 		const value = await parse(closed, read, opened, landed);
 		json = asksJson(spec, argv, { valued, landed, parsed: value.json });
 		if (value.level !== level)
