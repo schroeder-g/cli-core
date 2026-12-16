@@ -18,10 +18,12 @@ import { join } from 'node:path';
 import { object } from '@optique/core/constructs';
 import { option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
+import { z } from 'zod';
 
 import { fixtureTree, runCaptured } from '../../testing/index.ts';
 import { builders } from '../builders.ts';
 import type { Context } from '../command.ts';
+import { defineConfig, verbatim } from '../config.ts';
 import type { Environment } from '../config.ts';
 import { config, fixture } from './fixture.ts';
 
@@ -204,6 +206,39 @@ describe('the config variable and the file a load reads', () => {
 		).toThrow(
 			/invalid config in the environment:\n {2}port \(FIXTURE_PORT\)/,
 		);
+	});
+});
+
+describe('the variables of a config', () => {
+	test('the variables a program reads are the one naming its file, then each declared, by full name', () => {
+		expect(config.variables).toEqual([
+			{
+				name: 'FIXTURE_CONFIG',
+				description: 'The config file, over the default locations.',
+			},
+			{ name: 'FIXTURE_GREETING', description: 'How it greets.' },
+			{ name: 'FIXTURE_PORT' },
+		]);
+	});
+
+	test('the variables a program reads list the one naming its file once, as the config describes it', () => {
+		const declaring = defineConfig({
+			name: 'fixture',
+			envPrefix: 'FIXTURE_',
+			schema: z
+				.strictObject({ file: z.string().optional() })
+				.prefault({}),
+			variables: {
+				CONFIG: {
+					path: ['file'],
+					read: verbatim,
+					description: 'Where it is kept.',
+				},
+			},
+		});
+		expect(declaring.variables).toEqual([
+			{ name: 'FIXTURE_CONFIG', description: 'Where it is kept.' },
+		]);
 	});
 });
 

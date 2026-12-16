@@ -7,7 +7,8 @@ import type { Mode, Parser } from '@optique/core/parser';
 import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import { shellLine } from '../core/plan.ts';
-import { SECRET_NAME } from '../core/spelling.ts';
+import { isComputedTerm } from '../core/marks.ts';
+import { isSecretEntry } from '../core/spelling.ts';
 
 const PASSTHROUGH_KEY = '--';
 
@@ -50,7 +51,8 @@ export interface OperandSlot {
  * (`metavar` alone), a pass-through term or an operand group's operand
  * (`operand`). A `multi` repeats: an option per word, a positional per
  * word after `--`, or a flag as many times as its count when it has no
- * metavar. A `secret` field's value is never shown.
+ * metavar. A `secret` field's value is never shown, and it carries
+ * neither `choices` nor `staticDefault`.
  */
 export interface Field {
 	readonly kind: FieldKind;
@@ -62,6 +64,8 @@ export interface Field {
 	readonly required: boolean;
 	readonly secret: boolean;
 	readonly staticDefault?: string;
+	/** Each run computes its default, so it has no `staticDefault`. */
+	readonly computedDefault?: true;
 }
 
 export interface Level {
@@ -192,13 +196,6 @@ const choicesOf = (
 		? literals(program, [...path, longName(term.names), ''])
 		: Promise.resolve(plain(documented).split(', '));
 
-const isSecret = (term: FieldTerm): boolean =>
-	term.type !== 'passthrough'
-	&& [
-		...(term.type === 'option' ? term.names : []),
-		term.metavar ?? '',
-	].some(name => SECRET_NAME.test(name));
-
 /** Where a path lands: how far down it resolves, and what lies below. */
 export interface Place {
 	/** The words of the path the page resolved, a group or a leaf at each. */
@@ -252,11 +249,13 @@ async function fieldsOf(
 		entries.map(async (entry): Promise<Field> => {
 			const term = entry.term as FieldTerm;
 			const shape = shapes.get(termKey(term)) ?? ROOT_SHAPE;
+			const secret = isSecretEntry(entry);
 			const choices =
-				entry.choices === undefined
+				entry.choices === undefined || secret
 					? undefined
 					: await choicesOf(program, path, term, entry.choices);
 			const kind = kindOf(term, shape, choices !== undefined);
+			const computed = isComputedTerm(term);
 			return {
 				kind,
 				names: term.type === 'option' ? term.names : [],
@@ -264,9 +263,10 @@ async function fieldsOf(
 				description: plain(entry.description),
 				choices,
 				required: !shape.optional && term.type !== 'passthrough',
-				secret: isSecret(term),
+				secret,
+				...(computed ? { computedDefault: true } : {}),
 				staticDefault:
-					entry.default === undefined
+					entry.default === undefined || computed || secret
 						? undefined
 						: plain(entry.default),
 			};

@@ -12,6 +12,7 @@ import {
 } from '../../args/index.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { Refusal, UsageError } from '../errors.ts';
+import { secret as marked } from '../command.ts';
 import { commands } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
 import type { Context } from '../command.ts';
@@ -297,7 +298,8 @@ describe('a refused word', () => {
 			stdout: '',
 			stderr: refusedWith('pr spec ', 'log', [
 				"pr spec x task log --text 'it is done'",
-				"pr audit log --text 'it is done'",
+				// audit's log reads no `--text`, so its value is not shown.
+				'pr audit log --text <VALUE>',
 			]),
 		});
 		expect(await run(['trail'], plain)).toEqual({
@@ -383,7 +385,8 @@ describe('a refused flag', () => {
 			code: 2,
 			stdout: '',
 			stderr: refusedWith('pr ', '--confg=a.toml', [
-				'pr --config=a.toml',
+				// The root is no command wholly known, so the value is masked.
+				'pr --config=<FILE>',
 			]),
 		});
 		for (const [typed, flags] of [
@@ -454,6 +457,312 @@ describe("a secret option's value", () => {
 		);
 		expect(stderr).toContain('Try: pr env deploy --token <TOKEN>\n');
 		expect(stderr).not.toContain('S3CRET');
+	});
+});
+
+describe('a value in a Try: line, shown only where its option is known to be no secret', () => {
+	// What was typed, how a loaded command's line shows it, and how the
+	// line of a command behind a route the run never loaded does.
+	const TYPED = [
+		[['--token', 'PLACEHOLDER'], '--token <TOKEN>', '--token <VALUE>'],
+		[['-t', 'PLACEHOLDER'], '-t <TOKEN>', '-t <VALUE>'],
+		[['--token=PLACEHOLDER'], '--token=<TOKEN>', '--token=<VALUE>'],
+		[['--with', 'PLACEHOLDER'], '--with <TOKEN>', '--with <VALUE>'],
+		[['--with=PLACEHOLDER'], '--with=<TOKEN>', '--with=<VALUE>'],
+		[['-w', 'PLACEHOLDER'], '-w <WORD>', '-w <VALUE>'],
+		[['--word=PLACEHOLDER'], '--word=<WORD>', '--word=<VALUE>'],
+		[['--dsn', 'PLACEHOLDER'], '--dsn <URL>', '--dsn <VALUE>'],
+		[['-tPLACEHOLDER'], '-t<TOKEN>', '-t<VALUE>'],
+		[['-ft', 'PLACEHOLDER'], '-ft <TOKEN>', '-f<VALUE> <VALUE>'],
+		[['-ftPLACEHOLDER'], '-ft<TOKEN>', '-f<VALUE>'],
+		[['-vt', 'PLACEHOLDER'], '-vt <TOKEN>', '-vt <VALUE>'],
+		[['-fw', 'PLACEHOLDER'], '-fw <WORD>', '-f<VALUE> <VALUE>'],
+		[['--token', '-PLACEHOLDER'], '--token <TOKEN>', '--token <VALUE>'],
+		[['-t', '--PLACEHOLDER'], '-t <TOKEN>', '-t <VALUE>'],
+	] as const;
+
+	const token = () =>
+		optional(option('-t', '--token', string({ metavar: 'TOKEN' })));
+
+	const put = () =>
+		leaf({
+			name: 'put',
+			description: 'Put one.',
+			args: object({
+				token: token(),
+				// A secret by its metavar alone.
+				sign: optional(option('--with', string({ metavar: 'TOKEN' }))),
+				// A secret by its author's mark alone.
+				word: optional(
+					marked(option('-w', '--word', string({ metavar: 'WORD' }))),
+				),
+				dsn: optional(option('--dsn', string({ metavar: 'URL' }))),
+				zone: optional(
+					option('-z', '--zone', string({ metavar: 'ZONE' })),
+				),
+				force: optional(flag('-f', '--force')),
+			}),
+			plan: nothing,
+		});
+
+	const store = () =>
+		group({
+			name: 'store',
+			description: 'Keep things.',
+			commands: [put()],
+		});
+
+	const sealed = (lazy: boolean) =>
+		program({
+			name: 'vt',
+			globals: { json: true },
+			commands: [
+				lazy
+					? {
+							name: 'store',
+							description: 'Keep things.',
+							group: {
+								members: [{ name: 'put', description: 'Put one.' }],
+								whole: store,
+							},
+						}
+					: store(),
+				leaf({
+					name: 'ship',
+					description: 'Ship it.',
+					args: object({
+						target: optional(
+							option('-t', '--target', string({ metavar: 'TARGET' })),
+						),
+						force: optional(flag('--force')),
+					}),
+					plan: nothing,
+				}),
+				leaf({
+					name: 'login',
+					description: 'Log in.',
+					args: object({ token: token() }),
+					plan: nothing,
+				}),
+				leaf({
+					name: 'logs',
+					description: 'Read the logs.',
+					args: object({
+						tail: optional(
+							option('-t', '--tail', string({ metavar: 'TAIL' })),
+						),
+					}),
+					plan: nothing,
+				}),
+				operandGroup({
+					name: 'vault',
+					description: 'Work in one vault.',
+					operand: {
+						metavar: 'API_KEY',
+						value: string({ metavar: 'API_KEY' }),
+					},
+					over: ctx => ctx,
+					commands: [
+						leaf({
+							name: 'open',
+							description: 'Open it.',
+							args: object({ force: optional(flag('--force')) }),
+							plan: nothing,
+						}),
+					],
+				}),
+			],
+			session: () => ({ context: base => base }),
+		});
+
+	// `quoted` where Optique's own Error: line quotes the value typed.
+	const tried = async (
+		argv: readonly string[],
+		lazy = false,
+		quoted = false,
+	) => {
+		const { stderr, stdout } = await run(
+			['--json', ...argv],
+			sealed(lazy),
+		);
+		if (!quoted) expect(stderr + stdout).not.toContain('PLACEHOLDER');
+		const lines = stderr
+			.split('\n')
+			.filter(line => line.startsWith('Try: '))
+			.map(line => line.slice('Try: vt --json '.length));
+		expect(
+			(JSON.parse(stdout) as { try?: string[] }).try ?? [],
+		).toEqual(lines.map(line => `vt --json ${line}`));
+		return lines;
+	};
+
+	test.each(TYPED)(
+		'%j is masked by its metavar where the run loaded its command, behind a route too',
+		async (typed, shown) => {
+			// Optique's own Error: line quotes a token it refuses, so the
+			// mistyped option comes first and is the one refused.
+			const { stderr, stdout } = await run(
+				['--json', 'store', 'put', '--forec', ...typed],
+				sealed(true),
+			);
+			expect(stderr).toContain(
+				`Try: vt --json store put --force ${shown}\n`,
+			);
+			expect(JSON.parse(stdout)).toMatchObject({
+				try: [`vt --json store put --force ${shown}`],
+			});
+			expect(stderr + stdout).not.toContain('PLACEHOLDER');
+		},
+	);
+
+	test.each(TYPED)(
+		'%j is masked behind a route the run never loaded, and by its metavar where the command is loaded',
+		async (typed, known, unknown) => {
+			expect(await tried(['store', 'ptu', ...typed])).toEqual([
+				`store put ${known}`,
+			]);
+			expect(await tried(['store', 'ptu', ...typed], true)).toEqual([
+				`store put ${unknown}`,
+			]);
+		},
+	);
+
+	test('is masked under a group typed toward, whose commands the line does not name', async () => {
+		expect(
+			await tried(['stoer', 'put', '--token', '-PLACEHOLDER']),
+		).toEqual(['store put --token <VALUE>']);
+	});
+
+	test('is masked on every line where one command typed toward reads its option as a secret, or is not loaded', async () => {
+		expect(await tried(['logn', '-t', 'PLACEHOLDER'])).toEqual([
+			'login -t <TOKEN>',
+			'logs -t <TAIL>',
+		]);
+		expect(await tried(['logn', '-tPLACEHOLDER'])).toEqual([
+			'login -t<TOKEN>',
+			'logs -t<TAIL>',
+		]);
+	});
+
+	test('is shown where every command typed toward reads its option as no secret', async () => {
+		expect(await tried(['ship', '-t', 'harbor', '--forec'])).toEqual([
+			'ship -t harbor --force',
+		]);
+		expect(await tried(['shpi', '-t', 'harbor', '--force'])).toEqual([
+			'ship -t harbor --force',
+		]);
+		expect(await tried(['shpi', '-t', '-harbor'])).toEqual([
+			'ship -t -harbor',
+		]);
+	});
+
+	test('is masked after an option its command is not known to read, unless the word is an option it reads', async () => {
+		expect(
+			await tried([
+				'ship',
+				'--target',
+				'harbor',
+				'--forec',
+				'--zone',
+				'-PLACEHOLDER',
+				'--zoen',
+				'--force',
+			]),
+		).toEqual([
+			'ship --target harbor --force --zone <VALUE> <VALUE> --force',
+		]);
+	});
+
+	test('is masked under every option offered for one the run did not recognise, where its command reads a secret or is not wholly known', async () => {
+		for (const lazy of [false, true]) {
+			expect(
+				await tried(['store', 'put', '--tokne', 'PLACEHOLDER'], lazy),
+			).toEqual([
+				'store put --token <TOKEN>',
+				'store put --zone <ZONE>',
+			]);
+			expect(
+				await tried(
+					['store', 'put', '--tokne=PLACEHOLDER'],
+					lazy,
+					true,
+				),
+			).toEqual([
+				'store put --token=<TOKEN>',
+				'store put --zone=<ZONE>',
+			]);
+			expect(
+				await tried(['store', 'put', '--t', 'PLACEHOLDER'], lazy),
+			).toEqual(['store put -t <TOKEN>']);
+			expect(
+				await tried(
+					['store', 'put', '-zone', 'PLACEHOLDER'],
+					lazy,
+					true,
+				),
+			).toEqual(['store put --zone <ZONE>']);
+			expect(
+				await tried(['store', 'put', '--forec', 'PLACEHOLDER'], lazy),
+			).toEqual(['store put --force <VALUE>']);
+			expect(
+				await tried(
+					['store', 'put', '--zoen', '-ft', 'PLACEHOLDER'],
+					lazy,
+				),
+			).toEqual([
+				'store put --token -ft <TOKEN>',
+				'store put --zone -ft <TOKEN>',
+			]);
+			expect(
+				await tried(
+					['store', 'put', '--zoen', '-PLACEHOLDER', 'PLACEHOLDER'],
+					lazy,
+				),
+			).toEqual([
+				'store put --token <TOKEN> <TOKEN>',
+				'store put --zone <ZONE> <ZONE>',
+			]);
+		}
+		expect(await tried(['--confg', 'PLACEHOLDER', 'ship'])).toEqual([
+			'--config <FILE> ship',
+		]);
+	});
+
+	test('is masked after an option no command typed toward reads', async () => {
+		expect(
+			await tried(['stoer', 'put', '--tokne', 'PLACEHOLDER']),
+		).toEqual(['store put --tokne <VALUE>']);
+		expect(await tried(['logn', '--tokne', 'PLACEHOLDER'])).toEqual([
+			'login --tokne <VALUE>',
+			'logs --tokne <VALUE>',
+		]);
+		expect(
+			await tried(['logn', '--tokne', '-t', 'PLACEHOLDER']),
+		).toEqual(['login --tokne -t <TOKEN>', 'logs --tokne -t <TAIL>']);
+	});
+
+	test('is shown under the option offered where its command is wholly known and reads no secret', async () => {
+		expect(await tried(['ship', '--targte', 'harbor'])).toEqual([
+			'ship --target harbor',
+		]);
+		expect(await tried(['ship', '--targte=harbor'])).toEqual([
+			'ship --target=harbor',
+		]);
+	});
+
+	test('is masked after a -- as before one', async () => {
+		expect(
+			await tried(['shpi', '--', '--token', 'PLACEHOLDER']),
+		).toEqual(['ship -- --token <VALUE>']);
+	});
+
+	test('is masked where it is an operand its metavar names a secret', async () => {
+		expect(await tried(['vault', 'PLACEHOLDER', 'opn'])).toEqual([
+			'vault <API_KEY> open',
+		]);
+		expect(
+			await tried(['vault', 'PLACEHOLDER', 'open', '--forec']),
+		).toEqual(['vault <API_KEY> open --force']);
 	});
 });
 

@@ -21,7 +21,7 @@ export const LAZY = {
 /** Each time the routed group loaded. */
 export const LOADS: string[] = [];
 
-const nothing = () => Promise.resolve({ steps: [] });
+export const nothing = () => Promise.resolve({ steps: [] });
 
 const environment = option('-e', '--env', string({ metavar: 'ENV' }));
 
@@ -41,7 +41,11 @@ export const config = defineConfig({
 		})
 		.prefault({}),
 	variables: {
-		GREETING: { path: ['greeting'], read: verbatim },
+		GREETING: {
+			path: ['greeting'],
+			read: verbatim,
+			description: 'How it greets.',
+		},
 		PORT: { path: ['port'], read: numeral },
 	},
 });
@@ -55,6 +59,10 @@ const { leaf, group, program } = commands(config).over<
 >();
 
 export type FixtureConfig = typeof config.defaults;
+
+export const session = () => ({
+	context: (base: Context) => ({ ...base, root: process.cwd() }),
+});
 
 /**
  * A program over the base context: a routed group, a group whose leaves
@@ -139,9 +147,7 @@ export const fixture = program({
 			plan: nothing,
 		}),
 	],
-	session: () => ({
-		context: base => ({ ...base, root: process.cwd() }),
-	}),
+	session,
 });
 
 /** One run of the fixture off a terminal, hermetic to the home's config. */

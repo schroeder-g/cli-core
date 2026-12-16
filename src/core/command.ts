@@ -1,18 +1,25 @@
+import type { DocEntry } from '@optique/core/doc';
 import { message, text } from '@optique/core/message';
 import type { Message } from '@optique/core/message';
+import { withDefault } from '@optique/core/modifiers';
 import type { NonEmptyString } from '@optique/core/nonempty';
 import type { Mode, Parser } from '@optique/core/parser';
+import type { Usage, UsageTerm } from '@optique/core/usage';
 import type { ValueParser } from '@optique/core/valueparser';
 
+import { copyOf, overriding } from '../args/copy.ts';
 import type { Effects } from './effects.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
+import { markedComputed, markedSecret, overEntries } from './marks.ts';
 import type { Streams } from './streams.ts';
 import type { Environment } from './xdg.ts';
 
 // Type-only, never set: the records a command's leaves were built over,
 // so a program over named records refuses a command built over others.
 declare const RECORDS: unique symbol;
+
+const COMPUTED_DEFAULT = 'computed';
 
 /** What cli-core awaits: the value, or a promise of it. */
 export type Awaitable<T> = T | Promise<T>;
@@ -185,6 +192,77 @@ export const doc = (description: string): Message =>
 /** `text` as a message, or none for none. */
 export const prose = (text: string | undefined): Message | undefined =>
 	text === undefined ? undefined : doc(text);
+
+type AnyParser = Parser<Mode, unknown, unknown>;
+
+const usageMarked = (usage: Usage): Usage =>
+	usage.map((term): UsageTerm => {
+		switch (term.type) {
+			case 'optional':
+			case 'multiple':
+			case 'sequence':
+				return { ...term, terms: usageMarked(term.terms) };
+			case 'exclusive':
+				return { ...term, terms: term.terms.map(usageMarked) };
+			default:
+				return markedSecret(term);
+		}
+	});
+
+/** `parser`, each help entry of it changed by `change`. */
+const withEntries = <P extends AnyParser>(
+	parser: P,
+	change: (entry: DocEntry) => DocEntry,
+): P =>
+	overriding<AnyParser>(parser, {
+		getDocFragments: (...args) => {
+			const found = parser.getDocFragments(...args);
+			return Object.assign(copyOf(found), {
+				fragments: found.fragments.map(fragment =>
+					overEntries(fragment, change),
+				),
+			});
+		},
+	}) as P;
+
+/**
+ * `parser`, each option and argument of it a secret whatever its name:
+ * help and a description withhold its default and its choices, the
+ * builder hides what is typed for it, and a `Try:` line shows its value
+ * as its metavar. A field left unmarked is a secret by its names alone.
+ */
+export const secret = <P extends AnyParser>(parser: P): P =>
+	overriding<AnyParser>(
+		withEntries(parser, entry => ({
+			...entry,
+			term: markedSecret(entry.term),
+		})),
+		{ usage: usageMarked(parser.usage) },
+	) as P;
+
+/**
+ * `parser` with a default no help page and no description runs
+ * `compute` to print: help shows `shown` in its place and a description
+ * says `computed`. A run calls `compute` as Optique's `withDefault`
+ * does, more than once and on a run it then refuses, so it is cheap,
+ * repeatable and asks nothing. Optique's own `withDefault` also runs a
+ * function default to print it.
+ */
+export const computed = <M extends Mode, V, S>(
+	parser: Parser<M, V, S>,
+	compute: () => V,
+	shown = COMPUTED_DEFAULT,
+) => {
+	const says = doc(shown);
+	return withEntries(
+		withDefault(parser, compute, { message: says }),
+		// The entries the default is of, and no other under `parser`.
+		entry =>
+			entry.default === says
+				? { ...entry, term: markedComputed(entry.term) }
+				: entry,
+	);
+};
 
 /** A command parser's name: the first term of its usage. */
 export const nameOf = (parser: CommandParser<never>): string => {

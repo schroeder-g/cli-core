@@ -16,6 +16,10 @@ const CONFIG_FILE = 'config.toml';
 /** The variable, past the prefix, that names the config file. */
 const CONFIG_VARIABLE = 'CONFIG';
 
+/** What `--config` and the config variable both say they set. */
+export const CONFIG_FILE_DESCRIPTION =
+	'The config file, over the default locations.';
+
 export type { ConfigContext, ConfigMeta } from '@optique/config';
 
 export { z } from 'zod';
@@ -35,6 +39,13 @@ type Paths<T> = T extends object
 export interface Variable<I> {
 	readonly path: Paths<I>;
 	readonly read: (text: string) => unknown;
+	readonly description?: string;
+}
+
+/** A variable a program reads, under its full name, prefix included. */
+export interface VariableDescription {
+	readonly name: string;
+	readonly description?: string;
 }
 
 /** Where a flag-backed value may also come from, as help spells it. */
@@ -142,6 +153,9 @@ export function defineConfig<
 	variables,
 }: ConfigSpec<T, I, V>): DefinedConfig<T, V> {
 	const defaults: T = schema.parse({});
+
+	const fullName = (key: string): string => `${envPrefix}${key}`;
+
 	const context = createConfigContext({ schema });
 
 	const locate = (
@@ -149,8 +163,7 @@ export function defineConfig<
 		env: Environment,
 	): Location => {
 		// An empty variable names no file, as an empty overlay one sets no key.
-		const named =
-			path ?? (env[`${envPrefix}${CONFIG_VARIABLE}`] || undefined);
+		const named = path ?? (env[fullName(CONFIG_VARIABLE)] || undefined);
 		return named === undefined
 			? {
 					file: join(xdgHome('config', env), name, CONFIG_FILE),
@@ -175,7 +188,7 @@ export function defineConfig<
 		for (const [key, variable] of Object.entries<Variable<I>>(
 			variables,
 		)) {
-			const variableName = `${envPrefix}${key}`;
+			const variableName = fullName(key);
 			const text = env[variableName];
 			if (!text) continue;
 			const path = variable.path as readonly string[];
@@ -245,7 +258,7 @@ export function defineConfig<
 		const variable: Variable<I> = variables[key];
 		return {
 			key: (variable.path as readonly string[]).join('.'),
-			variable: `${envPrefix}${key}`,
+			variable: fullName(key),
 		};
 	};
 
@@ -260,9 +273,30 @@ export function defineConfig<
 		});
 	}
 
+	// The file's variable leads, once: a program that declares the key
+	// itself describes it.
+	const listed: VariableDescription[] = [
+		...new Map<string, string | undefined>([
+			[CONFIG_VARIABLE, CONFIG_FILE_DESCRIPTION],
+			...Object.entries<Variable<I>>(variables).map(
+				([key, { description }]) =>
+					[
+						key,
+						key === CONFIG_VARIABLE
+							? (description ?? CONFIG_FILE_DESCRIPTION)
+							: description,
+					] as const,
+			),
+		]),
+	].map(([key, description]) => ({
+		name: fullName(key),
+		...(description === undefined ? {} : { description }),
+	}));
+
 	return {
 		defaults,
 		context,
+		variables: listed,
 		load,
 		loadVariables,
 		fileOf,
@@ -275,6 +309,8 @@ export function defineConfig<
 export interface Config<T> {
 	readonly defaults: T;
 	readonly context: ConfigContext<T>;
+	/** Every variable it reads, the one naming its file first. */
+	readonly variables?: readonly VariableDescription[];
 	readonly load: (path?: string, env?: Environment) => LoadedConfig<T>;
 	/**
 	 * The variables of `env` laid over the defaults, validated, with no
@@ -288,6 +324,7 @@ export interface Config<T> {
  * variable lands, and the flags that also live in the config.
  */
 export interface DefinedConfig<T, V> extends Config<T> {
+	readonly variables: readonly VariableDescription[];
 	/**
 	 * The file a load of `path` under `env` reads, whether or not it
 	 * exists: `path`, else the one `<envPrefix>CONFIG` names, else the

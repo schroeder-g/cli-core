@@ -4,6 +4,8 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { merge, object, or } from '@optique/core/constructs';
 import type { SourceContext } from '@optique/core/context';
+import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
+import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
 import {
 	map,
@@ -46,6 +48,7 @@ import { presenter } from '../ui/views.ts';
 import {
 	argvReader,
 	BASE_LEVEL,
+	COMPLETION,
 	CONFIG_OPTION,
 	configFromArgv,
 	DRY_RUN_OPTION,
@@ -90,7 +93,16 @@ import type {
 	Screen,
 	Tolerated,
 } from './command.ts';
-import type { Config, LoadedConfig } from './config.ts';
+import { CONFIG_FILE_DESCRIPTION } from './config.ts';
+import type {
+	Config,
+	LoadedConfig,
+	VariableDescription,
+} from './config.ts';
+import { declareWhole, described } from './describe.ts';
+import { declareEffects } from './effects.ts';
+import { overEntries } from './marks.ts';
+import type { Whole } from './describe.ts';
 import { Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, REFUSED } from './exit.ts';
@@ -102,20 +114,21 @@ import { lineReader } from './prompt.ts';
 import { scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
+	isSecretEntry,
+	optionsOf,
 	refusalOf,
-	secretOptions,
 	siteKey,
 	takesWords,
 	withoutHint,
 } from './spelling.ts';
-import type { Known, RefusedRun } from './spelling.ts';
+import type { Known, Options, RefusedRun } from './spelling.ts';
 import { assertFallback, fallenBack } from './fallback.ts';
 import type {
 	Fallback,
 	FallbackNote,
 	FallbackRun,
 } from './fallback.ts';
-import { assertRoutes, routed } from './routes.ts';
+import { assertRoutes, isRouted, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
 import {
@@ -143,6 +156,25 @@ export const BUILDER = 'i';
 const DETAIL_INDENT = '  ';
 
 const TRY_LABEL = 'Try: ';
+
+const VARIABLES_SECTION = 'Variables';
+
+// Optique builds its completion command inside a run and exports none
+// of it: these are its shells and its page's words, held to that page
+// by a test.
+const COMPLETION_SHELLS = [bash, fish, nu, pwsh, zsh].map(
+	({ name }) => name,
+);
+
+const COMPLETION_DESCRIPTION =
+	'Generate shell completion script or provide completions.';
+
+const COMPLETION_SHELL = `Shell type (${COMPLETION_SHELLS.join(', ')}). Generate completion script when used alone, or provide completions when followed by arguments.`;
+
+const COMPLETION_ARGS =
+	"Command line arguments for completion suggestions (used by shell integration; you usually don't need to provide this).";
+
+const BUILDER_GROUP = 'The group to build a command at.';
 
 /** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
 const VISIBLE_SPACING = ['\n', '\t'];
@@ -320,9 +352,7 @@ const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
 		yes: optIn(yes, YES_OPTION, 'Answer yes to every confirmation.'),
 		config: optional(
 			option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
-				description: doc(
-					'The config file, over the default locations.',
-				),
+				description: doc(CONFIG_FILE_DESCRIPTION),
 			}),
 		),
 		level: withDefault(
@@ -465,6 +495,14 @@ interface Compiled<C extends Context, T> {
 	) => Promise<Loaded<C>>;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
+	/**
+	 * The tree a description reads: every route under `words` loaded,
+	 * once, so what `load` answered for the same `argv` is read again.
+	 */
+	readonly whole: (
+		words?: readonly string[],
+		argv?: readonly string[],
+	) => Promise<Whole>;
 }
 
 /**
@@ -543,12 +581,16 @@ const opensBuilder = (
 	onTerminal: boolean,
 ) => onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
 
+const exitsOf = <C extends Context, T>(
+	spec: ProgramSpec<C, T>,
+): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
+
 /**
  * What closes every help page of `spec`: its footer, then its exit
  * codes.
  */
 const closingOf = <C extends Context, T>(spec: ProgramSpec<C, T>) => {
-	const exits = (spec.exits ?? EXIT_CODES)
+	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
 		.join('; ');
 	return paragraphs(prose(spec.footer), doc(`Exit codes: ${exits}.`));
@@ -596,6 +638,19 @@ interface JsonPhase<C extends Context> {
 	readonly parsed?: boolean;
 }
 
+const flagsJson = (
+	argv: readonly string[],
+	valued: ReadonlySet<string> | undefined,
+): boolean => {
+	for (let at = 0; at < argv.length; at++) {
+		const token = argv[at] ?? '';
+		if (token === OPTIONS_END) return false;
+		if (token === JSON_OPTION) return true;
+		if (valued?.has(token) === true) at++;
+	}
+	return false;
+};
+
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
 ): boolean =>
@@ -612,14 +667,7 @@ const asksJson = <C extends Context, T>(
 	const declared = spec.globals?.json === true;
 	if (declared && parsed !== undefined) return parsed;
 	const leaf = landed === undefined ? undefined : leafOf(landed);
-	if (!declared && !switchesJson(leaf)) return false;
-	for (let at = 0; at < argv.length; at++) {
-		const token = argv[at] ?? '';
-		if (token === OPTIONS_END) return false;
-		if (token === JSON_OPTION) return true;
-		if (valued?.has(token) === true) at++;
-	}
-	return false;
+	return (declared || switchesJson(leaf)) && flagsJson(argv, valued);
 };
 
 interface RefusalWriters {
@@ -645,6 +693,12 @@ const refusalDocument = <C extends Context, T>(
 	}
 };
 
+/** The `Try: ` line of each spelling a refusal or its report holds. */
+export const tryLines = ({
+	try: spellings = [],
+}: Pick<RefusalReport, 'try'>): string[] =>
+	spellings.map(spelling => visibleText(`${TRY_LABEL}${spelling}`));
+
 /** The one writer of a refusal's `Try: ` lines and JSON document. */
 const reported = <C extends Context, T>(
 	spec: ProgramSpec<C, T>,
@@ -653,8 +707,7 @@ const reported = <C extends Context, T>(
 	write: RefusalWriters,
 	thrown?: Refusal,
 ) => {
-	for (const spelling of report.try ?? [])
-		write.err(visibleText(`${TRY_LABEL}${spelling}`));
+	for (const line of tryLines(report)) write.err(line);
 	const document = json
 		? refusalDocument(spec, report, thrown)
 		: undefined;
@@ -712,6 +765,8 @@ function refusedRun<C extends Context, T>(
 	)
 		return undefined;
 	const leaf = leafOf(landed);
+	const globals = globalsOf(spec.globals).usage;
+	const read = new Map<string, Options>();
 	return {
 		program: spec.name,
 		leaves: leavesOf(spec.commands),
@@ -725,14 +780,24 @@ function refusedRun<C extends Context, T>(
 				: // Past its name: a leaf's usage opens on the command itself.
 					{ wordy: takesWords(leaf.usage.slice(1)) },
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
-		flags: [
-			...(leaf === undefined
-				? []
-				: extractOptionNames(leaf.usage, true)),
-			...extractOptionNames(globalsOf(spec.globals).usage, true),
-			...HELP_FLAGS,
-		],
-		secrets: secretOptions(usage),
+		options: path => {
+			const key = siteKey(path);
+			const at = commandAt(commands, path);
+			const own =
+				at === undefined || membersOf(at) !== undefined
+					? undefined
+					: at.usage;
+			const found =
+				read.get(key)
+				?? optionsOf(
+					[...(own ?? []), ...globals],
+					HELP_FLAGS,
+					// A routed leaf may be its stand-in, which reads nothing.
+					own !== undefined && !isRouted(spec.commands, path),
+				);
+			read.set(key, found);
+			return found;
+		},
 	};
 }
 
@@ -975,6 +1040,25 @@ const parseError = (lines: readonly string[]) =>
 		.trim()
 		.replace(ERROR_LABEL, '');
 
+/** `fragment`, a secret option's or argument's default and choices cut. */
+const unrevealing = (fragment: DocFragment): DocFragment =>
+	overEntries(fragment, entry =>
+		isSecretEntry(entry)
+			? { ...entry, default: undefined, choices: undefined }
+			: entry,
+	);
+
+const variablesSection = (
+	variables: readonly VariableDescription[],
+): DocFragment => ({
+	type: 'section',
+	title: VARIABLES_SECTION,
+	entries: variables.map(({ name, description }) => ({
+		term: { type: 'literal', value: name },
+		description: prose(description),
+	})),
+});
+
 /**
  * `program`, each help page closed by `closing` after the command's own
  * footer, which Optique's footer option would replace.
@@ -982,16 +1066,102 @@ const parseError = (lines: readonly string[]) =>
 function closedBy<C extends Context>(
 	program: Program<C>,
 	closing: Message,
+	variables: readonly VariableDescription[],
 ): Program<C> {
 	return Object.defineProperty(copyOf(program), 'getDocFragments', {
 		value: (...args: Parameters<Program<C>['getDocFragments']>) => {
-			const fragments = program.getDocFragments(...args);
-			return Object.assign(copyOf(fragments), {
-				footer: paragraphs(fragments.footer, closing),
+			const found = program.getDocFragments(...args);
+			const fragments = found.fragments.map(unrevealing);
+			return Object.assign(copyOf(found), {
+				fragments:
+					variables.length === 0
+						? fragments
+						: [...fragments, variablesSection(variables)],
+				footer: paragraphs(found.footer, closing),
 			});
 		},
 	});
 }
+
+/**
+ * `help [<command path>] --json`'s path, where `argv` asks it: `--json`
+ * a flag, `help` its lead word, and no option help does not take, which
+ * is help's to refuse.
+ */
+const describedPath = (
+	read: ArgvReader,
+	argv: readonly string[],
+	valued: ReadonlySet<string>,
+): string[] | undefined => {
+	if (!flagsJson(argv, valued)) return undefined;
+	const [lead, ...words] = read.plainWords(
+		argv.filter(token => token !== JSON_OPTION),
+	);
+	return lead === HELP ? words : undefined;
+};
+
+/** `program` closed for `argv`: the variables on the root's page alone. */
+const closedFor = <C extends Context, T>(
+	{ spec, config }: Pick<Compiled<C, T>, 'spec' | 'config'>,
+	program: Program<C>,
+	argv: readonly string[],
+): Program<C> => {
+	const [lead, ...rest] = argvReader(
+		valuedOptions(program.usage),
+		spec.globals,
+	).landed(argv);
+	const atRoot =
+		lead === undefined || (lead === HELP && rest.length === 0);
+	return closedBy(
+		program,
+		closingOf(spec),
+		atRoot ? (config.variables ?? []) : [],
+	);
+};
+
+/**
+ * `help [<command path>] --json`: the leaves under that path described
+ * to `write`. None, and nothing loaded, for any other argv.
+ */
+async function describing<C extends Context, T>(
+	{ spec, whole }: Pick<Compiled<C, T>, 'spec' | 'whole'>,
+	argv: readonly string[],
+	valued: ReadonlySet<string>,
+	write: (line: string) => void,
+): Promise<number | undefined> {
+	const read = argvReader(valued, spec.globals);
+	const words = describedPath(read, argv, valued);
+	if (words === undefined) return undefined;
+	const tree = await whole(words, argv);
+	const landed = landing(tree.commands, words);
+	if (landed.read < words.length) return undefined;
+	const under = leavesOf(tree.commands).filter(leaf =>
+		landed.path.every((name, at) => leaf.path[at] === name),
+	);
+	write(JSON.stringify(await described(tree, under)));
+	return 0;
+}
+
+const completionStandIn = <C extends Context>(): CommandParser<C> => {
+	const standIn = command(
+		COMPLETION,
+		object({
+			shell: optional(
+				argument(string({ metavar: 'SHELL' }), {
+					description: doc(COMPLETION_SHELL),
+				}),
+			),
+			args: multiple(
+				argument(string({ metavar: 'ARG' }), {
+					description: doc(COMPLETION_ARGS),
+				}),
+			),
+		}),
+		{ description: doc(COMPLETION_DESCRIPTION) },
+	);
+	declareEffects(standIn, {});
+	return standIn as unknown as CommandParser<C>;
+};
 
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
@@ -1132,7 +1302,7 @@ async function helpAcross<C extends Context>(
 /** The program a screen opened by one run reaches. */
 function runningOf<C extends Context>({
 	options,
-	closing,
+	closed,
 	builderLeaf,
 	writeErr,
 	tree,
@@ -1142,7 +1312,10 @@ function runningOf<C extends Context>({
 	build,
 }: {
 	readonly options: RunOptions;
-	readonly closing: Message;
+	readonly closed: (
+		program: Program<C>,
+		argv: readonly string[],
+	) => Program<C>;
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
 	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
@@ -1172,8 +1345,9 @@ function runningOf<C extends Context>({
 	};
 
 	const page = async (path: readonly string[]) => {
-		const loaded = await tree([HELP, ...path]);
-		return { ...loaded, program: closedBy(loaded.program, closing) };
+		const asked = [HELP, ...path];
+		const loaded = await tree(asked);
+		return { ...loaded, program: closed(loaded.program, asked) };
 	};
 
 	const argv = (words: readonly string[]) => [...globals, ...words];
@@ -1671,7 +1845,7 @@ async function runIn<C extends Context, T>(
 			ctx,
 			runningOf({
 				options,
-				closing: closingOf(spec),
+				closed: (next, at) => closedFor(compiled, next, at),
 				builderLeaf,
 				writeErr,
 				tree,
@@ -1696,7 +1870,7 @@ async function runIn<C extends Context, T>(
 	await configureLogging(level, writeErr);
 	try {
 		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
-		const program = closedBy(loaded.program, closingOf(spec));
+		const program = closedFor(compiled, loaded.program, argv);
 		const closed = { ...loaded, program };
 		// The tree this run parses, its loaded groups' options included.
 		const valued = valuedOptions(program.usage);
@@ -1711,6 +1885,8 @@ async function runIn<C extends Context, T>(
 		});
 		if (fallen !== undefined)
 			return await runIn(compiled, fallen, opts, reentered, notes);
+		const told = await describing(compiled, argv, valued, writeOut);
+		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
 				return await usage(closed, []);
@@ -1818,7 +1994,11 @@ function defineProgram<C extends Context, T>(
 					command(
 						builderLeaf,
 						object({
-							builder: multiple(argument(groupWord(groupNames))),
+							builder: multiple(
+								argument(groupWord(groupNames), {
+									description: doc(BUILDER_GROUP),
+								}),
+							),
 						}),
 						{
 							description: doc(
@@ -1828,16 +2008,26 @@ function defineProgram<C extends Context, T>(
 					),
 				];
 
-	const over = (members: readonly CommandParser<C>[]): Program<C> => {
+	const over = (
+		members: readonly CommandParser<C>[],
+		more: readonly CommandParser<C>[] = [],
+	): Program<C> => {
 		const [first, ...rest] = members;
 		if (first === undefined)
 			throw new Error(`${spec.name} declares no command`);
-		return withGlobals<C>(or(first, ...rest, ...builder), spec.globals);
+		return withGlobals<C>(
+			or(first, ...rest, ...builder, ...more),
+			spec.globals,
+		);
 	};
+
+	for (const own of builder) declareEffects(own, {});
 
 	const build = () => over(commands);
 
-	const reader = argvReader(valuedOptions(build().usage), spec.globals);
+	const standing = valuedOptions(build().usage);
+
+	const reader = argvReader(standing, spec.globals);
 
 	/** What `argv`'s words ask of the commands they name, and the words. */
 	const routing = (
@@ -1854,6 +2044,9 @@ function defineProgram<C extends Context, T>(
 				words: words[0] === HELP ? words.slice(1) : words,
 			};
 		}
+		const asked = describedPath(reader, argv, standing);
+		if (asked !== undefined)
+			return { purpose: 'describe', words: asked };
 		const words = reader.landed(argv);
 		const [head] = words;
 		if (head === HELP)
@@ -1870,25 +2063,60 @@ function defineProgram<C extends Context, T>(
 		return { purpose: 'run', words };
 	};
 
+	// What a load for a description answered, by the argv it was for.
+	const loadedFor = new WeakMap<
+		readonly string[],
+		readonly CommandParser<C>[]
+	>();
+
 	const load = async (argv: readonly string[], onTerminal: boolean) => {
 		const { purpose, words } = routing(argv, onTerminal);
 		const loaded = await routed(spec.commands, words, {
 			purpose,
 			above: [],
 		});
+		if (purpose === 'describe') loadedFor.set(argv, loaded);
 		return { program: over(loaded), commands: loaded };
 	};
 
 	const tree = async (argv: readonly string[], onTerminal = false) =>
 		(await load(argv, onTerminal)).program;
 
+	const whole = async (
+		words: readonly string[] = [],
+		argv?: readonly string[],
+	): Promise<Whole> => {
+		const loaded =
+			(argv === undefined ? undefined : loadedFor.get(argv))
+			?? (await routed(spec.commands, words, {
+				purpose: 'describe',
+				above: [],
+			}));
+		// Optique adds its completion command to a run, never to the tree.
+		const added = [completionStandIn<C>()];
+		return {
+			name: spec.name,
+			exits: exitsOf(spec),
+			variables: config.variables ?? [],
+			program: over(loaded, added),
+			commands: [
+				...loaded,
+				...builder,
+				...added,
+			] as unknown as Whole['commands'],
+		};
+	};
+
+	const compiled = { spec, config, commands, load, builderLeaf, whole };
+
 	const run = (
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T> = {},
-	): Promise<number> =>
-		runWith({ spec, config, commands, load, builderLeaf }, argv, opts);
+	): Promise<number> => runWith(compiled, argv, opts);
 
-	return { build, tree, run, reader, groupNames };
+	const defined = { build, tree, run, reader, groupNames };
+	declareWhole(defined, whole);
+	return defined;
 }
 
 /** No views of a program's own: cli-core's alone. */
