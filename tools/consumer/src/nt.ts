@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun --env-file=/dev/null
 import { resolve } from 'node:path';
 
-import { cli, runMain } from '@four7/cli-core';
+import { cli, isGlobal, runMain } from '@four7/cli-core';
 import type { Types } from '@four7/cli-core';
 import {
 	argument,
@@ -26,12 +26,17 @@ const config = defineConfig({
 	},
 });
 
-/** The notes a run keeps, in files under the directory it started in. */
+/** A run's notes files, named from the directory it started in. */
 class Notes {
 	constructor(private readonly cwd: string) {}
 
+	/** `file` from the run's directory; an absolute one as it is. */
+	path(file: string): string {
+		return resolve(this.cwd, file);
+	}
+
 	async read(file: string): Promise<string[]> {
-		const kept = Bun.file(resolve(this.cwd, file));
+		const kept = Bun.file(this.path(file));
 		return (await kept.exists())
 			? (await kept.text()).split('\n').filter(Boolean)
 			: [];
@@ -39,7 +44,7 @@ class Notes {
 
 	async write(file: string, notes: readonly string[]): Promise<void> {
 		await Bun.write(
-			resolve(this.cwd, file),
+			this.path(file),
 			notes.map(note => `${note}\n`).join(''),
 		);
 	}
@@ -76,7 +81,14 @@ const add = leaf({
 			{
 				title: 'Append the note',
 				cwd: ctx.root,
-				argv: ['sh', '-c', 'echo "$1" >> "$2"', 'sh', text, ctx.file],
+				argv: [
+					'sh',
+					'-c',
+					'echo "$1" >> "$2"',
+					'sh',
+					text,
+					ctx.notes.path(ctx.file),
+				],
 			},
 		],
 	}),
@@ -138,8 +150,15 @@ const nt = program({
 			screen: tick,
 		}),
 	],
-	words: argv =>
-		argv[0] === '+' ? ['notes', 'add', ...argv.slice(1)] : argv,
+	// `nt + 'buy milk'` is `nt notes add 'buy milk'`, past any globals.
+	words: argv => {
+		const at = argv.findIndex(
+			(word, i) => !isGlobal(word) && argv[i - 1] !== '--config',
+		);
+		return argv[at] === '+'
+			? argv.toSpliced(at, 1, 'notes', 'add')
+			: argv;
+	},
 });
 
 await runMain(nt.run);

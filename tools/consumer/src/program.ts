@@ -36,10 +36,9 @@ const kit = cli({
 		notes: () => import('./View.tsx').then(module => module.View),
 	},
 	records: RECORDS,
-	session: ({ config, run }) => ({
+	session: ({ config }) => ({
 		context: base => ({
 			...base,
-			root: run.cwd,
 			file: config().file,
 		}),
 	}),
