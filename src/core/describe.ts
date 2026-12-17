@@ -12,7 +12,7 @@ import {
 } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
-import { effectsOf, recordsOf } from './effects.ts';
+import { assertDeclares, effectsOf, recordsOf } from './effects.ts';
 import type { Effects, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
@@ -349,6 +349,24 @@ const recordsAt = (
 	);
 };
 
+/**
+ * Throws where a leaf of `commands` declares a record that is none of
+ * `records`, naming the leaf by its path: a leaf is held to the list
+ * as it is built only by the builders that were given it.
+ */
+export const assertKept = (
+	commands: Whole['commands'],
+	records: readonly string[] | undefined,
+): void => {
+	if (records === undefined) return;
+	for (const { path } of leavesOf(commands)) {
+		const found = commandAt(commands, path);
+		const effects = found === undefined ? undefined : effectsOf(found);
+		if (effects !== undefined)
+			assertDeclares(path.join(' '), effects, records);
+	}
+};
+
 /** Every record the leaves of `commands` declare, once each, in order. */
 export const declaredRecords = (
 	commands: Whole['commands'],
@@ -402,7 +420,8 @@ export async function describeProgram<
 			'describeProgram: not the object program() answered. A copy or a wrapper of a program cannot be described; pass the program itself.',
 		);
 	const whole = await load();
-	// The tree's leaves were held to `R` as each was built.
+	// Each leaf was held to `R`: as it was built by the builders given
+	// the list, and again as the program took it or loaded it.
 	return described(whole, leavesOf(whole.commands)) as Promise<
 		ProgramDescription<R>
 	>;

@@ -108,6 +108,7 @@ import type {
 	VariableDescription,
 } from './config.ts';
 import {
+	assertKept,
 	declaredRecords,
 	declareWhole,
 	described,
@@ -2364,6 +2365,8 @@ function defineProgram<C extends Context, T, R extends string>(
 		isRoute(member) ? standIn(member) : member,
 	);
 
+	assertKept(commands as unknown as Whole['commands'], records);
+
 	const groupNames = commands.filter(isGroup).map(nameOf);
 	assertFallback(spec.name, spec.fallback, commands);
 
@@ -2491,6 +2494,7 @@ function defineProgram<C extends Context, T, R extends string>(
 		// Optique adds its completion command to a run, never to the tree.
 		const held = [...loaded, ...builder, completionStandIn<C>()];
 		const commands = held as unknown as Whole['commands'];
+		assertKept(commands, records);
 		return {
 			name: spec.name,
 			...(spec.brief === undefined ? {} : { brief: spec.brief }),

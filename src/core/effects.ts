@@ -105,7 +105,9 @@ export const assertDeclares = (
 	);
 	if (stray !== undefined)
 		throw new Error(
-			`${leaf} declares the record ${stray}, which is none of the program's: ${records.join(', ')}`,
+			records.length === 0
+				? `${leaf} declares the record ${stray}, and the program was given no records`
+				: `${leaf} declares the record ${stray}, which is none of the program's: ${records.join(', ')}`,
 		);
 };
 

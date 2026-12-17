@@ -317,7 +317,7 @@ describe("a program's records, named once as over's second type", () => {
 		expect(strays.map(nameOf)).toEqual(['reads', 'replaces']);
 	});
 
-	test('hold across builder sets: a command built over other records joins neither a group nor the program, and one built over fewer joins both', () => {
+	test('hold across builder sets: a command built over other records joins neither a group nor the program, which refuses it where the type is cast away, and one built over fewer joins both', () => {
 		const unnamed = commands(config)
 			.over()
 			.leaf({
@@ -347,11 +347,20 @@ describe("a program's records, named once as over's second type", () => {
 		});
 		const whole = program({
 			name: 'wh',
-			// @ts-expect-error a command over any record is none over Kept
-			commands: [few, fewer, unnamed],
+			commands: [few, fewer],
 			session: () => ({ context: base => base }),
 		});
 		expect(nameOf(any)).toBe('any');
 		expect(typeof whole.run).toBe('function');
+		expect(() =>
+			program({
+				name: 'wh',
+				// @ts-expect-error a command over any record is none over Kept
+				commands: [few, fewer, unnamed],
+				session: () => ({ context: base => base }),
+			}),
+		).toThrow(
+			"unnamed declares the record ledger, which is none of the program's: spec, task, handoff, board",
+		);
 	});
 });
