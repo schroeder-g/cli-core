@@ -656,11 +656,19 @@ const exitsOf = <C extends Context, T>(
  */
 type Page = 'root' | 'group' | 'leaf';
 
+/**
+ * The line that points to the help search of the program `name`, as a
+ * page that lists commands closes on it and a usage error ends on it:
+ * `Find a command: <name> help <word>`, `<word>` written so.
+ */
+export const findCommandLine = (name: string): string =>
+	`Find a command: ${name} help <word>`;
+
 const searchLine = <C extends Context, T>({
 	name,
 	search,
 }: ProgramSpec<C, T>): string | undefined =>
-	search === false ? undefined : `Find a command: ${name} help <word>`;
+	search === false ? undefined : findCommandLine(name);
 
 /**
  * What closes a help page of `spec`: its footer, then its exit codes,

@@ -7,7 +7,7 @@ import { string } from '@optique/core/valueparser';
 
 import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../describe.ts';
-import { commands } from '../program.ts';
+import { commands, findCommandLine } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
 import { config, LOADS, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
@@ -522,6 +522,16 @@ describe('the line that points to the search', () => {
 			);
 			expect(page).not.toContain('Every command:');
 		}
+	});
+
+	test('is findCommandLine\u2019s for the program\u2019s name, as written on a page and after a refusal, for a program that writes it itself', async () => {
+		expect(findCommandLine('pr')).toBe(FIND);
+		expect((await run(['help'])).stdout).toContain(
+			`\n\n${findCommandLine('pr')}\n\n`,
+		);
+		expect((await run(['nope'])).stderr).toEndWith(
+			`\n${findCommandLine('pr')}\n`,
+		);
 	});
 
 	test('points to the search on no page of a leaf', async () => {
