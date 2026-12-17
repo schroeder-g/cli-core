@@ -27,6 +27,8 @@ const untyped = leaf as (spec: {
 	readonly plan: typeof nothing;
 }) => unknown;
 
+const untypedOf = (built: unknown) => built as typeof untyped;
+
 const sow = leaf({
 	name: 'sow',
 	description: 'Sow a plot.',
@@ -111,6 +113,61 @@ describe("a program's records, given as a value where its commands are configure
 				plan: nothing,
 			}),
 		).toThrow('weed declares the record plot');
+	});
+
+	test('are named by none where the list is empty: a leaf that declares one is refused in those words', () => {
+		expect(() =>
+			untypedOf(commands(config, { records: [] }).over<Context>().leaf)(
+				{
+					name: 'reap',
+					description: 'Reads a record of a program that keeps none.',
+					effects: { reads: ['shed'] },
+					plan: nothing,
+				},
+			),
+		).toThrow(
+			'reap declares the record shed, and the program was given no records',
+		);
+	});
+
+	test('hold a leaf built without the list: the program refuses it as it is defined, and a routed one as it loads', async () => {
+		const loose = commands(config).over<Context, Kept>();
+		const stray = untypedOf(loose.leaf)({
+			name: 'raze',
+			description: 'Reads a record the program does not keep.',
+			effects: { reads: ['shed'] },
+			plan: nothing,
+		}) as typeof sow;
+		expect(() =>
+			program({
+				name: 'gd',
+				commands: [
+					group({
+						name: 'plot',
+						description: 'Work a plot.',
+						commands: [sow, stray],
+					}),
+				],
+				session,
+			}),
+		).toThrow(
+			"plot raze declares the record shed, which is none of the program's: plot, seed",
+		);
+		const routed = program({
+			name: 'gd',
+			commands: [
+				sow,
+				{
+					name: 'raze',
+					description: 'Reads a record the program does not keep.',
+					load: () => stray,
+				},
+			],
+			session,
+		});
+		await expect(describeProgram(routed)).rejects.toThrow(
+			"raze declares the record shed, which is none of the program's: plot, seed",
+		);
 	});
 
 	test('are refused where the list names one twice', () => {
