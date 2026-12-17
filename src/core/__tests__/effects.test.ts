@@ -13,7 +13,7 @@ import type { Effects, Write } from '../effects.ts';
 import { commands } from '../program.ts';
 import { config, run } from './fixture.ts';
 
-type Kept = 'spec' | 'task' | 'handoff' | 'board';
+type Kept = (typeof RECORDS)[number];
 
 const OWN_FOOTER = 'The leaf closes its own page.';
 
@@ -21,6 +21,11 @@ const APPENDED: Write<Kept> = { record: 'handoff', mode: 'appends' };
 
 const DECLARED: Effects<Kept> = {
 	reads: ['spec', 'task'],
+	writes: [APPENDED, { record: 'board', mode: 'replaces' }],
+};
+
+const DECLARED_FILE: Effects<Kept> = {
+	reads: ['spec'],
 	writes: [APPENDED, { record: 'board', mode: 'replaces' }],
 };
 
@@ -32,7 +37,10 @@ const CLOSING = '\n\nThe program closes every page.\n\nExit codes: ';
 
 const FORCE = object({ force: flag('--force') });
 
-const { leaf, group, program } = commands(config).over<Context, Kept>();
+const RECORDS = ['spec', 'task', 'handoff', 'board'] as const;
+
+const { leaf, group, program, writing, replaces, appends, removes } =
+	commands(config, { records: RECORDS }).over<Context>();
 
 const nothing = () => ({ steps: [] });
 
@@ -65,7 +73,7 @@ const land = leaf({
 const drop = leaf({
 	name: 'drop',
 	description: 'Drop it.',
-	effects: { writes: ['task', { record: 'board', mode: 'removes' }] },
+	effects: { writes: [...appends('task'), ...removes('board')] },
 	plan: nothing,
 });
 
@@ -151,12 +159,37 @@ describe("a leaf's declared effects", () => {
 		expect(effectsOf(land)).toEqual(DECLARED);
 	});
 
-	test('name a write given as a bare record on the help page with no mode', async () => {
+	test('name each write on the help page with its mode, and print no Reads: line where the leaf only writes', async () => {
 		const page = await help('drop');
 		expect(page).toContain(
-			'\n\nWrites: task, board (removes)\n\nThe program closes every page.',
+			'\n\nWrites: task (appends), board (removes)\n\nThe program closes every page.',
 		);
 		expect(page).not.toContain('Reads:');
+	});
+
+	test('take no write that names no mode: a bare record fails to type-check and is refused when the leaf is built', () => {
+		expect(() =>
+			leaf({
+				name: 'bare',
+				description: 'Writes a record and says not how.',
+				// @ts-expect-error a write names its mode
+				effects: { writes: ['task'] },
+				plan: nothing,
+			}),
+		).toThrow(
+			'bare declares a write of task with no mode: replaces, appends or removes',
+		);
+		expect(() =>
+			leaf({
+				name: 'vague',
+				description: 'Writes a record in a mode there is none of.',
+				// @ts-expect-error 'edits' is no mode
+				effects: { writes: [{ record: 'task', mode: 'edits' }] },
+				plan: nothing,
+			}),
+		).toThrow(
+			'vague declares a write of task with no mode: replaces, appends or removes',
+		);
 	});
 
 	test('print one line alone on the help page where the leaf only reads', async () => {
@@ -225,24 +258,55 @@ describe("a leaf's declared effects", () => {
 	});
 });
 
+describe("the writes of a leaf's effects, built by their mode", () => {
+	test('are one write per record named, in the mode the builder is of', () => {
+		expect(replaces('board')).toEqual([
+			{ record: 'board', mode: 'replaces' },
+		]);
+		expect(appends('handoff', 'task')).toEqual([
+			{ record: 'handoff', mode: 'appends' },
+			{ record: 'task', mode: 'appends' },
+		]);
+		expect(removes()).toEqual([]);
+		expect(writing('removes')('spec')).toEqual([
+			{ record: 'spec', mode: 'removes' },
+		]);
+	});
+
+	test("are typed to the program's records: any other fails to type-check", () => {
+		// @ts-expect-error 'ledger' is no record of Kept
+		const stray: readonly Write<Kept>[] = replaces('ledger');
+		// @ts-expect-error 'edits' is no mode
+		const vague = writing('edits');
+		expect([stray.length, typeof vague]).toEqual([1, 'function']);
+	});
+
+	test('are declared as writes written by hand are', () => {
+		const built = leaf({
+			name: 'file',
+			description: 'File it.',
+			effects: {
+				reads: ['spec'],
+				writes: [...appends('handoff'), ...replaces('board')],
+			},
+			plan: nothing,
+		});
+		expect(effectsOf(built)).toEqual(DECLARED_FILE);
+	});
+});
+
 describe("a program's records, named once as over's second type", () => {
 	test('are the only ones a leaf reads or writes: any other fails to type-check', () => {
+		const typed = commands(config).over<Context, Kept>();
 		const strays = [
-			leaf({
+			typed.leaf({
 				name: 'reads',
 				description: 'Reads a record the program does not keep.',
 				// @ts-expect-error 'ledger' is no record of Kept
 				effects: { reads: ['ledger'] },
 				plan: nothing,
 			}),
-			leaf({
-				name: 'writes',
-				description: 'Writes a record the program does not keep.',
-				// @ts-expect-error 'ledger' is no record of Kept
-				effects: { writes: ['ledger'] },
-				plan: nothing,
-			}),
-			leaf({
+			typed.leaf({
 				name: 'replaces',
 				description: 'Replaces a record the program does not keep.',
 				// @ts-expect-error 'ledger' is no record of Kept
@@ -250,7 +314,7 @@ describe("a program's records, named once as over's second type", () => {
 				plan: nothing,
 			}),
 		];
-		expect(strays.map(nameOf)).toEqual(['reads', 'writes', 'replaces']);
+		expect(strays.map(nameOf)).toEqual(['reads', 'replaces']);
 	});
 
 	test('hold across builder sets: a command built over other records joins neither a group nor the program, and one built over fewer joins both', () => {

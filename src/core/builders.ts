@@ -20,6 +20,7 @@ import type {
 	CommandBuilders,
 	CommandParser,
 	Context,
+	GroupManifest,
 	GroupSpec,
 	LeafSpec,
 	Member,
@@ -32,8 +33,10 @@ import type {
 } from './command.ts';
 import {
 	assertDeclares,
+	assertModes,
 	declareEffects,
 	effectLines,
+	writing,
 } from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
@@ -444,8 +447,11 @@ export function builders<C extends Context, R extends string = string>(
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
-		if (spec.effects !== undefined && records !== undefined)
-			assertDeclares(spec.name, spec.effects, records);
+		if (spec.effects !== undefined) {
+			assertModes(spec.name, spec.effects);
+			if (records !== undefined)
+				assertDeclares(spec.name, spec.effects, records);
+		}
 		const effects = footerMessage(effectLines(spec.effects ?? {}));
 		const planned = map(
 			section(FLAGS_SECTION, args),
@@ -562,7 +568,41 @@ export function builders<C extends Context, R extends string = string>(
 		});
 	};
 
-	return { leaf, group, operandGroup, notBuilt };
+	const refusingGroup = (
+		manifest: GroupManifest,
+		plan: Planner<unknown, C>,
+	): CommandParser<C, R> => {
+		const { name, description, aliases, operand } = manifest;
+		if (operand !== undefined)
+			throw new Error(
+				`${name} reads an operand, ${operand.metavar}: refusingGroup builds no operand group`,
+			);
+		return group({
+			name,
+			description,
+			aliases,
+			commands: [
+				...Object.entries(manifest.leaves).map(([word, about]) =>
+					leaf({ name: word, description: about, effects: {}, plan }),
+				),
+				...Object.values(manifest.groups ?? {}).map(nested =>
+					refusingGroup(nested, plan),
+				),
+			],
+		});
+	};
+
+	return {
+		leaf,
+		group,
+		operandGroup,
+		notBuilt,
+		refusingGroup,
+		writing,
+		replaces: writing('replaces'),
+		appends: writing('appends'),
+		removes: writing('removes'),
+	};
 }
 
 /** `members`, each route in place as its stand-in. */
