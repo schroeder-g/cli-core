@@ -136,7 +136,7 @@ import {
 	optionsOf,
 	refusalOf,
 	siteKey,
-	takesWords,
+	wordsTaken,
 	withoutHint,
 } from './spelling.ts';
 import type { Known, Options, RefusedRun } from './spelling.ts';
@@ -875,7 +875,7 @@ function refusedRun<C extends Context, T>(
 			leaf === undefined
 				? undefined
 				: // Past its name: a leaf's usage opens on the command itself.
-					{ wordy: takesWords(leaf.usage.slice(1)) },
+					{ words: wordsTaken(leaf.usage.slice(1)) },
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
 		options: path => {
 			const key = siteKey(path);

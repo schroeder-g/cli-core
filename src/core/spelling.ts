@@ -193,10 +193,34 @@ export function optionsOf(
 	return { names, valued, secrets, whole };
 }
 
-export const takesWords = (usage: Usage): boolean =>
-	termsOf(usage).some(
-		({ type }) => type === 'argument' || type === 'passthrough',
-	);
+/**
+ * The most words `usage` reads: one per argument, the most of its
+ * alternatives, and no end of them for one that repeats or passes
+ * through.
+ */
+export const wordsTaken = (usage: Usage): number => {
+	let most = 0;
+	for (const term of usage)
+		switch (term.type) {
+			case 'argument':
+				most += 1;
+				break;
+			case 'passthrough':
+				return Infinity;
+			case 'multiple':
+				if (wordsTaken(term.terms) > 0) return Infinity;
+				break;
+			case 'optional':
+			case 'sequence':
+				most += wordsTaken(term.terms);
+				break;
+			case 'exclusive':
+				most += Math.max(0, ...term.terms.map(wordsTaken));
+				break;
+			default:
+		}
+	return most;
+};
 
 /** The one key of an operand group among a run's: its path. */
 export const siteKey = (group: readonly string[]): string =>
@@ -221,8 +245,8 @@ export interface RefusedRun {
 	readonly valued: ReadonlySet<string>;
 	readonly stands: readonly number[];
 	readonly landing: Pick<Landing<never>, 'path' | 'read' | 'operands'>;
-	/** The leaf landed on; `wordy` where it reads a word past its name. */
-	readonly leaf?: { readonly wordy: boolean };
+	/** The leaf landed on, and the most words it reads past its name. */
+	readonly leaf?: { readonly words: number };
 	/**
 	 * The command names, aliases too, of the innermost operand group
 	 * landed through.
@@ -273,13 +297,18 @@ const isBundle = (names: ReadonlySet<string>, token: string): boolean =>
 		names.has(`-${letter}`),
 	);
 
-/** The first option not taken or word not read, whichever came first. */
+/**
+ * The first option not taken or word not read, whichever came first.
+ * A word past the name of a leaf that reads words is its argument, so
+ * an option not taken after it comes first too.
+ */
 function refusedAt(run: RefusedRun): number | undefined {
 	const { argv, stands, landing } = run;
 	const { names, valued } = run.options(landing.path);
 	const unread = stands[landing.read];
+	const pastWords = (run.leaf?.words ?? 0) > 0;
 	for (const [at, token] of argv.entries()) {
-		if (token === OPTIONS_END || at === unread) break;
+		if (token === OPTIONS_END || (at === unread && !pastWords)) break;
 		if (valued.has(argv[at - 1] ?? '')) continue;
 		if (
 			isFlag(token)
@@ -458,6 +487,49 @@ function argvShown(
 }
 
 /**
+ * Whether the leaf `run` landed on reads its words with `flag` in place
+ * of the option at `at`. Asked only of an option past the leaf's first
+ * word, where a word more than the leaf takes, or a value `flag` is
+ * left without, is refused in the option's place.
+ */
+function isReadWith(
+	run: RefusedRun,
+	at: number,
+	flag: string,
+): boolean {
+	const { argv, stands, landing, leaf } = run;
+	const first = stands[landing.read];
+	if (leaf === undefined || first === undefined || at < first)
+		return true;
+	const { valued } = run.options(landing.path);
+
+	const takesNext = (index: number): boolean => {
+		const token = argv[index] ?? '';
+		return (
+			!token.includes(VALUE_SIGN)
+			&& valued.has(index === at ? flag : token)
+		);
+	};
+
+	let words = 0;
+	for (let index = first; index < argv.length; index++) {
+		const token = argv[index] ?? '';
+		if (token === OPTIONS_END) {
+			words += argv.length - index - 1;
+			break;
+		}
+		if (!isFlag(token)) words++;
+		else if (takesNext(index)) {
+			const value = argv[index + 1];
+			if (index === at && (value === undefined || isFlag(value)))
+				return false;
+			index++;
+		}
+	}
+	return words <= leaf.words;
+}
+
+/**
  * Near less the dashes, or the same name under other dashes. What was
  * typed for the refused option is shown only where the command landed
  * on is wholly known and reads no secret.
@@ -474,7 +546,8 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 			flag =>
 				flag !== name
 				&& (undashed(flag) === undashed(name)
-					|| isNear(undashed(name), undashed(flag))),
+					|| isNear(undashed(name), undashed(flag)))
+				&& isReadWith(run, at, flag),
 		)
 		.map(flag =>
 			asTyped(
@@ -591,7 +664,7 @@ function misplaced(run: RefusedRun): Misplaced | undefined {
 			|| isFlag(word)
 			|| word === OPTIONS_END
 			|| typed !== undefined
-			|| leaf.wordy
+			|| leaf.words > 0
 			? undefined
 			: { kind: 'operand', word, at, site };
 	}
