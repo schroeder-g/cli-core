@@ -438,7 +438,8 @@ export async function describeProgram<
 	C extends Context,
 	T,
 	R extends string = string,
->(program: DefinedProgram<C, T, R>): Promise<ProgramDescription<R>> {
+	S = undefined,
+>(program: DefinedProgram<C, T, R, S>): Promise<ProgramDescription<R>> {
 	const load = WHOLE.get(program);
 	if (load === undefined)
 		throw new TypeError(
