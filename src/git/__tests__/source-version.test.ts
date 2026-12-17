@@ -87,18 +87,41 @@ test('source provenance outside a checkout: the version alone', async () => {
 	expect(await sourceVersion(packageIn(dir))).toEqual(PACKAGE);
 });
 
-test('source provenance of a package below a checkout root, as under node_modules or in a workspace: the version alone', async () => {
-	const installed = join(dir, 'node_modules', '@scratch', 'tool');
+test("source provenance of a workspace package below its checkout's root: the checkout's commit, and .dirty with an uncommitted change anywhere in it", async () => {
 	const member = join(dir, 'packages', 'tool');
 	writeFileSync(
 		join(dir, 'package.json'),
 		JSON.stringify({ name: 'host', version: '9.9.9' }),
 	);
-	const urls = [packageIn(installed), packageIn(member)];
+	const url = packageIn(member);
+	initRepo(dir);
+	const commit = short(dir);
+	expect(await sourceVersion(url)).toEqual(built(commit));
+	expect(await sourceVersion(join(dir, 'main.ts'))).toEqual({
+		name: 'host',
+		version: `9.9.9+${commit}`,
+	});
+	writeFileSync(join(dir, 'untracked'), '');
+	expect(await sourceVersion(url)).toEqual(built(commit, 'dirty'));
+});
+
+test('source provenance of a package under node_modules, tracked by the checkout around it or not: the version alone', async () => {
+	const installed = join(dir, 'node_modules', '@scratch', 'tool');
+	const nested = join(dir, 'packages', 'host', 'node_modules', 'tool');
+	const urls = [packageIn(installed), packageIn(nested)];
 	initRepo(dir);
 	for (const url of urls)
 		expect(await sourceVersion(url)).toEqual(PACKAGE);
-	expect((await sourceVersion(join(dir, 'main.ts'))).name).toBe('host');
+});
+
+test('source provenance of a package below a checkout root that the checkout does not track: the version alone', async () => {
+	const copied = join(dir, 'vendor', 'tool');
+	writeFileSync(join(dir, '.gitignore'), 'vendor/\n');
+	const url = packageIn(copied);
+	initRepo(dir);
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
+	const late = packageIn(join(dir, 'packages', 'late'));
+	expect(await sourceVersion(late)).toEqual(PACKAGE);
 });
 
 test('source provenance of a package above a checkout root, which does not hold it: the version alone', async () => {

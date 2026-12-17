@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { capture } from '../process/spawn.ts';
 import { findRoot } from './root.ts';
 
 const PACKAGE_FILE = 'package.json';
+
+const DEPENDENCIES = 'node_modules';
 
 const GIT_TIMEOUT_MS = 5000;
 
@@ -84,13 +86,36 @@ function packageAt(file: string): SourceVersion {
 }
 
 /**
+ * Whether the checkout at `root` holds the package at `home` below it
+ * as its own source: it tracks the package's `package.json`, and no
+ * `node_modules` lies between them, where a package is a host's
+ * dependency whether or not the host tracks it.
+ */
+async function isSourceOf(
+	root: string,
+	home: string,
+): Promise<boolean> {
+	const below = relative(root, home).split(sep);
+	return (
+		!below.includes(DEPENDENCIES)
+		&& (await gitIn(root, [
+			'ls-files',
+			'--error-unmatch',
+			'--',
+			join(...below, PACKAGE_FILE),
+		])) !== undefined
+	);
+}
+
+/**
  * The `SourceVersion` of the module at `url`, an `import.meta.url` or a
  * path, read from the nearest `package.json` up from it. Where a git
- * checkout's root holds that file, the version takes the short HEAD
- * commit as build metadata, then `.dirty` when the tree has uncommitted
- * changes; a version that carries build metadata takes them after a
- * `.`. A `Refusal` when no `package.json` encloses the module or it
- * holds no name and version.
+ * checkout's root holds that file, or holds the package below it as
+ * its own source, a workspace's member say, the version takes the
+ * checkout's short HEAD commit as build metadata, then `.dirty` when
+ * its tree has uncommitted changes; a version that carries build
+ * metadata takes them after a `.`. A `Refusal` when no `package.json`
+ * encloses the module or it holds no name and version.
  *
  * @public
  */
@@ -104,22 +129,24 @@ export async function sourceVersion(
 	const home = findRoot(module, { marker: PACKAGE_FILE, owned: false });
 	const { name, version } = packageAt(join(home, PACKAGE_FILE));
 
-	// A checkout above the package is a host's, as under `node_modules`,
-	// and an entry named `.git` may be none that git takes for this root.
+	// An entry named `.git` may be none that git takes for this root, and
+	// a checkout above a package it does not track is a host's.
+	const root = enclosing(home);
 	if (
-		enclosing(home) !== home
-		|| (await gitIn(home, ['rev-parse', '--show-toplevel'])) !== home
+		root === undefined
+		|| (await gitIn(root, ['rev-parse', '--show-toplevel'])) !== root
+		|| (root !== home && !(await isSourceOf(root, home)))
 	)
 		return { name, version };
 	const [commit, status] = await Promise.all([
-		gitIn(home, [
+		gitIn(root, [
 			'rev-parse',
 			'--verify',
 			'--quiet',
 			'--short',
 			'HEAD',
 		]),
-		gitIn(home, ['status', '--porcelain']),
+		gitIn(root, ['status', '--porcelain']),
 	]);
 	if (commit === undefined) return { name, version };
 	const build =
