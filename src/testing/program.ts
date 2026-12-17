@@ -133,6 +133,23 @@ export async function usageError<O extends object>(
 	};
 }
 
+/**
+ * What `<words> --help` prints to stdout, run in this process over
+ * `opts`, off a terminal; a help that exits non-zero throws, naming the
+ * words, the code and what it wrote to stderr.
+ */
+export async function printedHelp<O extends object>(
+	run: (argv: readonly string[], opts?: O) => Promise<number>,
+	words: readonly string[],
+	opts: NoInfer<O>,
+): Promise<string> {
+	const asked = [...words, '--help'];
+	const { code, stdout, stderr } = await runCaptured(run, asked, opts);
+	if (code !== 0)
+		throw new Error(`${asked.join(' ')} exited ${code}: ${stderr}`);
+	return stdout;
+}
+
 /** One word a completion offers, and what it says of it. */
 export interface Candidate {
 	readonly name: string;

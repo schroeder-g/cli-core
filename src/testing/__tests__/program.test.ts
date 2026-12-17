@@ -8,6 +8,7 @@ import {
 	candidates,
 	fixtureTree,
 	hermetic,
+	printedHelp,
 	runCaptured,
 	startCaptured,
 	usageError,
@@ -144,6 +145,26 @@ describe('usageError', () => {
 		await expect(
 			usageError(fixture.run, ['nope'], 'unused', load),
 		).rejects.toThrow('nope --help printed no usage');
+	});
+});
+
+describe('printedHelp', () => {
+	const load = { load: hermetic(config) };
+
+	test('is what `<words> --help` prints to stdout, run in this process: a leaf\u2019s page, a group\u2019s and the root\u2019s', async () => {
+		for (const words of [['dev', 'start'], ['dev'], []])
+			expect(await printedHelp(fixture.run, words, load)).toBe(
+				(await run([...words, '--help'])).stdout,
+			);
+		expect(
+			await printedHelp(fixture.run, ['dev', 'start'], load),
+		).toContain('Usage: fx dev start');
+	});
+
+	test('throws where the help exits non-zero, naming the words, the code and what stderr held', async () => {
+		await expect(
+			printedHelp(fixture.run, ['dev', 'strat'], load),
+		).rejects.toThrow(/^dev strat --help exited 2: [^]*strat/);
 	});
 });
 
