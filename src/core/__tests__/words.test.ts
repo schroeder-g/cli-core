@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 
 import { object, option, optional, string } from '../../args/index.ts';
 import {
@@ -8,9 +8,10 @@ import {
 	runCaptured,
 	shown,
 } from '../../testing/index.ts';
-import type { Run } from '../../testing/index.ts';
+import type { Run, Step } from '../../testing/index.ts';
 import type { Context, Operand } from '../command.ts';
 import { Refusal } from '../errors.ts';
+import { log } from '../logging.ts';
 import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
 import type { Purpose } from '../routes.ts';
@@ -23,12 +24,25 @@ const ENTER = '\r';
 const DOWN = '\u001b[B';
 
 /**
- * What the rewrite expands: `@go` to `g go`, and `old`, a retired
- * verb, to `go`. Its output holds neither, so it leaves that alone.
+ * What the rewrite expands word by word: `@go` to `g go`, `old`, a
+ * retired verb, to `go`, and `@v` to `--version`.
  */
 const SHORTHAND: Readonly<Record<string, readonly string[]>> = {
 	'@go': ['g', 'go'],
 	old: ['go'],
+	'@v': ['--version'],
+};
+
+/**
+ * The shorthand expanded, and `g moved` moved to the lazy route
+ * `far moved`. Its answer holds none of what it rewrites.
+ */
+const expand = (argv: readonly string[]): readonly string[] => {
+	const words = argv.flatMap(word => SHORTHAND[word] ?? [word]);
+	const at = words.indexOf('moved');
+	return at > 0 && words[at - 1] === 'g'
+		? words.toSpliced(at - 1, 1, 'far')
+		: words;
 };
 
 /** One call of the rewrite: the argv, the run and the purpose. */
@@ -38,15 +52,10 @@ interface Call {
 	readonly purpose: Purpose;
 }
 
-const calls: Call[] = [];
-
-/** Each run the session was handed, one per inner run. */
-const runs: ProgramRun[] = [];
-
-beforeEach(() => {
-	calls.length = 0;
-	runs.length = 0;
-});
+/** What `g`'s screen does with the run it can start again. */
+type Opening = (
+	run: (argv: readonly string[]) => Promise<number>,
+) => Promise<number>;
 
 interface TaskContext extends Context {
 	readonly task: Operand<string>;
@@ -58,23 +67,44 @@ const tasks = commands(config).over<TaskContext>();
 
 const tag = optional(option('--tag', string({ metavar: 'TAG' })));
 
-/**
- * `wp g go [--tag TAG]` and `wp g old`, `g`'s screen running what the
- * test hands it; `wp task TASK show`, `show` its alone verb, and a
- * fallback that reads a root word starting `T` as a task.
- */
-/** What `g`'s screen does with the run it can start again. */
-type Opening = (
-	run: (argv: readonly string[]) => Promise<number>,
-) => Promise<number>;
+/** A leaf that writes `ran <said>`. */
+const saying = (name: string, said: string) =>
+	root.leaf({
+		name,
+		description: `Say ${said}.`,
+		plan: () => ({
+			readOnly: true,
+			run: ctx => {
+				ctx.out(`ran ${said}`);
+				return 0;
+			},
+		}),
+	});
 
-const program = (
-	screen: Opening,
-	words: (argv: readonly string[]) => readonly string[] = argv =>
-		argv.flatMap(word => SHORTHAND[word] ?? [word]),
-) =>
-	root.program({
+const opts: RunProgramOptions<Context, FixtureConfig> = {
+	load: hermetic(config),
+};
+
+/**
+ * `wp g go [--tag TAG]`, `wp g old` and `wp g moved`, `g`'s screen
+ * running what `screen` hands it; the lazy route `wp far moved`;
+ * `wp task TASK show`, `show` its alone verb, and a fallback that
+ * reads a root word starting `T` as a task. Each program records its
+ * own rewrite's calls and the runs its session was handed.
+ */
+function rewriting({
+	screen = () => Promise.resolve(0),
+	words = expand,
+}: {
+	readonly screen?: Opening;
+	readonly words?: (argv: readonly string[]) => readonly string[];
+} = {}) {
+	const calls: Call[] = [];
+	const runs: ProgramRun[] = [];
+	const program = root.program({
 		name: 'wp',
+		globals: { json: true },
+		version: () => ({ version: '1.0.0' }),
 		commands: [
 			root.group({
 				name: 'g',
@@ -92,20 +122,24 @@ const program = (
 							},
 						}),
 					}),
-					root.leaf({
-						name: 'old',
-						description: 'Go, as it was once spelled.',
-						plan: () => ({
-							readOnly: true,
-							run: ctx => {
-								ctx.out('ran old');
-								return 0;
-							},
-						}),
-					}),
+					saying('old', 'old'),
+					saying('moved', 'g moved'),
 				],
 				screen: (_ctx, running) => screen(next => running.run(next)),
 			}),
+			{
+				name: 'far',
+				description: 'Loaded when named.',
+				group: {
+					members: [{ name: 'moved', description: 'Say far moved.' }],
+					whole: () =>
+						root.group({
+							name: 'far',
+							description: 'Loaded when named.',
+							commands: [saying('moved', 'far moved')],
+						}),
+				},
+			},
 			root.operandGroup({
 				name: 'task',
 				description: 'Read one task.',
@@ -147,37 +181,54 @@ const program = (
 		},
 	});
 
-const nothingOpens = () => Promise.resolve(0);
+	return {
+		program,
+		/** Each call's argv and purpose. */
+		called: () => calls.map(({ argv, purpose }) => [argv, purpose]),
+		ran: (argv: readonly string[], tty = false): Promise<Run> =>
+			runCaptured(program.run, argv, opts, { tty }),
+		/** Every call was handed the one run the session was handed. */
+		oneRun: () => {
+			const [first] = runs;
+			expect(first).toBeDefined();
+			for (const { run } of calls)
+				expect(run).toBe(first as ProgramRun);
+			for (const run of runs) expect(run).toBe(first as ProgramRun);
+		},
+	};
+}
 
-const opts: RunProgramOptions<Context, FixtureConfig> = {
-	load: hermetic(config),
-};
-
-const ran = (
+/** The builder at `argv`, driven through `steps`, then its globals. */
+const building = (
+	{ program }: ReturnType<typeof rewriting>,
 	argv: readonly string[],
-	screen: Opening = nothingOpens,
-	tty = false,
-): Promise<Run> =>
-	runCaptured(program(screen).run, argv, opts, { tty });
-
-/** Every call was handed the one run the session was handed. */
-const oneRun = () => {
-	const [first] = runs;
-	expect(first).toBeDefined();
-	for (const { run } of calls) expect(run).toBe(first as ProgramRun);
-	for (const run of runs) expect(run).toBe(first as ProgramRun);
-};
+	steps: readonly Step[],
+) =>
+	drive(
+		open((stdin, stderr) =>
+			program.run(argv, { ...opts, stdin, stdout: stderr, stderr }),
+		),
+		[
+			...steps,
+			shown('--dry-run', ENTER),
+			shown('--json', ENTER),
+			shown('--config FILE', ENTER),
+			shown('-q, --quiet', ENTER),
+			shown('-v, --verbose', ENTER),
+			shown('Run it?', 'y'),
+		],
+		{ timeoutMs: 2000 },
+	);
 
 describe('words rewrites what a caller hands in', () => {
 	test("words rewrites what a caller hands in: run(argv)'s route and parse follow the rewrite", async () => {
-		expect(await ran(['@go', '--tag', 'x'])).toMatchObject({
+		const wp = rewriting();
+		expect(await wp.ran(['@go', '--tag', 'x'])).toMatchObject({
 			code: 0,
 			stdout: 'ran go x\n',
 		});
-		expect(calls.map(({ argv, purpose }) => [argv, purpose])).toEqual([
-			[['@go', '--tag', 'x'], 'run'],
-		]);
-		oneRun();
+		expect(wp.called()).toEqual([[['@go', '--tag', 'x'], 'run']]);
+		wp.oneRun();
 	});
 
 	test("words rewrites what a caller hands in: run(argv)'s help follows the rewrite", async () => {
@@ -185,106 +236,158 @@ describe('words rewrites what a caller hands in', () => {
 			['help', '@go'],
 			['@go', '--help'],
 		]) {
-			calls.length = 0;
-			const page = await ran(argv);
+			const wp = rewriting();
+			const page = await wp.ran(argv);
 			expect(page.code).toBe(0);
 			expect(page.stdout).toContain('wp g go');
 			expect(page.stdout).toContain('--tag TAG');
-			expect(
-				calls.map(({ argv: given, purpose }) => [given, purpose]),
-			).toEqual([[argv, 'help']]);
+			expect(wp.called()).toEqual([[argv, 'help']]);
 		}
 	});
 
+	test("words rewrites what a caller hands in: a description's purpose and --version's", async () => {
+		const described = rewriting();
+		const page = await described.ran(['help', '@go', '--json']);
+		expect(page.code).toBe(0);
+		const { leaves } = JSON.parse(page.stdout) as {
+			readonly leaves: readonly { readonly path: readonly string[] }[];
+		};
+		expect(leaves.map(({ path }) => path)).toEqual([['g', 'go']]);
+		expect(described.called()).toEqual([
+			[['help', '@go', '--json'], 'describe'],
+		]);
+		const versioned = rewriting();
+		expect(await versioned.ran(['@v'])).toMatchObject({
+			code: 0,
+			stdout: 'version: 1.0.0\n',
+		});
+		expect(versioned.called()).toEqual([[['@v'], 'run']]);
+	});
+
 	test("words rewrites what a caller hands in: a screen's program.run(argv), the run's globals first", async () => {
-		const screened = await ran(
-			['-q', 'g'],
-			run => run(['@go', '--tag', 'y']),
-			true,
-		);
+		const wp = rewriting({ screen: run => run(['@go', '--tag', 'y']) });
+		const screened = await wp.ran(['-q', 'g'], true);
 		expect(screened).toMatchObject({ code: 0, stdout: 'ran go y\n' });
-		expect(calls.map(({ argv, purpose }) => [argv, purpose])).toEqual([
+		expect(wp.called()).toEqual([
 			[['-q', 'g'], 'run'],
 			[['-q', '@go', '--tag', 'y'], 'run'],
 		]);
-		oneRun();
+		wp.oneRun();
 	});
 
 	test("words rewrites what a caller hands in: the builder's assembled form", async () => {
-		const built = await drive(
-			open((stdin, stderr) =>
-				program(nothingOpens).run(['i', 'g'], {
-					...opts,
-					stdin,
-					stdout: stderr,
-					stderr,
-				}),
-			),
-			[
-				shown('❯ go', DOWN),
-				shown('❯ old', ENTER),
-				shown('--dry-run', ENTER),
-				shown('--config FILE', ENTER),
-				shown('-q, --quiet', ENTER),
-				shown('-v, --verbose', ENTER),
-				shown('Run it?', 'y'),
-			],
-			{ timeoutMs: 2000 },
+		const wp = rewriting();
+		const built = await building(
+			wp,
+			['i', 'g'],
+			[shown('❯ go', DOWN), shown('❯ old', ENTER)],
 		);
 		expect(built.result).toBe(0);
 		// The form assembled `g old`; the rewrite ran `g go`.
 		expect(built.screen).toContain('ran go -');
 		expect(built.screen).not.toContain('ran old');
-		expect(calls.map(({ argv, purpose }) => [argv, purpose])).toEqual([
+		expect(wp.called()).toEqual([
 			[['i', 'g'], 'build'],
 			[['g', 'old'], 'run'],
 		]);
-		oneRun();
+		wp.oneRun();
+	});
+
+	test("words rewrites what a caller hands in: the builder's form, globals first, into a route it did not load", async () => {
+		const wp = rewriting();
+		const built = await building(
+			wp,
+			['-q', 'i', 'g'],
+			[
+				shown('❯ go', DOWN),
+				shown('❯ old', DOWN),
+				shown('❯ moved', ENTER),
+			],
+		);
+		expect(built.result).toBe(0);
+		// The form assembled `g moved` under `-q`; the rewrite ran the
+		// lazy route's `far moved`, which `i g` did not load.
+		expect(built.screen).toContain('ran far moved');
+		expect(built.screen).not.toContain('ran g moved');
+		expect(wp.called()).toEqual([
+			[['-q', 'i', 'g'], 'build'],
+			[['-q', 'g', 'moved'], 'run'],
+		]);
+		wp.oneRun();
 	});
 });
 
 describe('words leaves a derived argv alone', () => {
 	test("words leaves a derived argv alone: a fallback's argv and an alone verb's", async () => {
-		expect(await ran(['T1'])).toMatchObject({
+		const fellBack = rewriting();
+		expect(await fellBack.ran(['T1'])).toMatchObject({
 			code: 0,
 			stdout: 'show T1\n',
 		});
-		expect(calls.map(({ argv }) => argv)).toEqual([['T1']]);
-		calls.length = 0;
-		expect(await ran(['task', 'T2'])).toMatchObject({
+		expect(fellBack.called()).toEqual([[['T1'], 'run']]);
+		const alone = rewriting();
+		expect(await alone.ran(['task', 'T2'])).toMatchObject({
 			code: 0,
 			stdout: 'show T2\n',
 		});
-		expect(calls.map(({ argv }) => argv)).toEqual([['task', 'T2']]);
+		expect(alone.called()).toEqual([[['task', 'T2'], 'run']]);
 	});
 });
 
 describe("words rewrites a completion's words", () => {
 	test("words rewrites a completion's words: the shorthand, never the partial", async () => {
-		const completed = await ran(['completion', 'bash', '@go', '--t']);
+		const wp = rewriting();
+		const completed = await wp.ran([
+			'completion',
+			'bash',
+			'@go',
+			'--t',
+		]);
 		expect(completed.code).toBe(0);
 		expect(completed.stdout).toContain('--tag');
-		expect(calls.map(({ argv, purpose }) => [argv, purpose])).toEqual([
-			[['@go'], 'complete'],
-		]);
+		expect(wp.called()).toEqual([[['@go'], 'complete']]);
+	});
+});
+
+describe('a rewrite on a screen re-run', () => {
+	test('a rewrite that logs on a screen re-run announces only the command that ran', async () => {
+		const wp = rewriting({
+			screen: run => run(['@go']),
+			words: argv => {
+				if (argv.includes('@go')) log.warning('expanding @go');
+				return expand(argv);
+			},
+		});
+		const screened = await wp.ran(['g'], true);
+		expect(screened).toMatchObject({ code: 0, stdout: 'ran go -\n' });
+		expect(screened.stderr).toBe('warning: expanding @go\n→ wp g go\n');
 	});
 });
 
 describe('a rewrite that throws', () => {
-	const throwing = (error: Error) =>
-		runCaptured(
-			program(nothingOpens, () => {
+	const throwing = (error: Error, argv: readonly string[] = ['@go']) =>
+		rewriting({
+			words: () => {
 				throw error;
-			}).run,
-			['@go'],
-			opts,
-		);
+			},
+		}).ran(argv);
 
 	test('a rewrite that throws a Refusal ends the run through the refusal hook', async () => {
 		expect(await throwing(new Refusal('no such shorthand'))).toEqual({
 			code: 2,
 			stdout: '',
 			stderr: 'refused: no such shorthand\n',
+		});
+	});
+
+	test('a rewrite that throws a Refusal under --json prints its document', async () => {
+		const refused = await throwing(new Refusal('no such shorthand'), [
+			'--json',
+			'@go',
+		]);
+		expect(refused.code).toBe(2);
+		expect(JSON.parse(refused.stdout)).toEqual({
+			error: 'no such shorthand',
 		});
 	});
 
