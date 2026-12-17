@@ -27,7 +27,7 @@ export type Purpose =
 	| 'run'
 	| 'help'
 	| 'complete'
-	| 'build'
+	| 'builder'
 	| 'describe';
 
 /**
@@ -47,7 +47,7 @@ const LOADS: Readonly<Record<Purpose, Loads>> = {
 	run: { all: false, ended: true, operand: true },
 	help: { all: false, ended: false, operand: false },
 	complete: { all: false, ended: false, operand: true },
-	build: { all: true, ended: true, operand: true },
+	builder: { all: true, ended: true, operand: true },
 	describe: { all: true, ended: true, operand: true },
 };
 

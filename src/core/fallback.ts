@@ -6,6 +6,7 @@ import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
 import { leavesOf } from './leaves.ts';
+import type { Purpose } from './routes.ts';
 import type { ProgramRun } from './run.ts';
 import { isUnder } from './spelling.ts';
 import { suggesting } from './surroundings.ts';
@@ -15,8 +16,8 @@ import type { Surroundings } from './surroundings.ts';
 export interface OperandSite {
 	/** The word after it, if any. */
 	readonly next: string | undefined;
-	/** What the run asks of its words. */
-	readonly purpose: 'run' | 'help' | 'complete' | 'builder';
+	/** What the run asks of its words: a description reaches no fallback. */
+	readonly purpose: Exclude<Purpose, 'describe'>;
 	readonly onTerminal: boolean;
 }
 
@@ -265,15 +266,15 @@ async function completedPast<C extends Context, S>(
  */
 export async function fallenBack<C extends Context, S>(
 	fallback: Fallback<C, unknown, S>,
-	run: FallbackRun<C, S>,
+	reading: FallbackRun<C, S>,
 	argv: readonly string[],
 ): Promise<FellBack | undefined> {
-	const reached = reachedAt(fallback, run, argv);
+	const reached = reachedAt(fallback, reading, argv);
 	if (reached === undefined) {
 		const word =
 			argv[0] === COMPLETION
 				? undefined
-				: optionFirst(argv, run.valued, run.globals);
+				: optionFirst(argv, reading.valued, reading.globals);
 		return word === undefined
 			? undefined
 			: {
@@ -287,15 +288,15 @@ export async function fallenBack<C extends Context, S>(
 	const { word, index, site } = reached;
 
 	const into = (words: readonly string[]) =>
-		rewritten(fallback, run.commands, argv, index, words);
+		rewritten(fallback, reading.commands, argv, index, words);
 
 	if (site.purpose === 'complete') {
-		const words = await completedPast(fallback, word, run.run);
+		const words = await completedPast(fallback, word, reading.run);
 		return words === undefined ? undefined : { argv: into(words) };
 	}
 	let ctx: C;
 	try {
-		ctx = run.context();
+		ctx = reading.context();
 	} catch (error) {
 		if (!(error instanceof Refusal)) throw error;
 		return {
@@ -308,7 +309,7 @@ export async function fallenBack<C extends Context, S>(
 			},
 		};
 	}
-	const looked = await fallback.lookup(word, ctx, site, run.run);
+	const looked = await fallback.lookup(word, ctx, site, reading.run);
 	if ('words' in looked) return { argv: into(looked.words) };
 	if ('none' in looked) return undefined;
 	return {
