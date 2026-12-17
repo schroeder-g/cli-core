@@ -90,6 +90,9 @@ const routed = (route: Route<never>, above: Above): Leaf[] => {
 const under = (member: Member<never>, above: Above): Leaf[] => {
 	if (isRoute(member)) return routed(member, above);
 	const names = namesOf(member);
+	// A parser that names no command, a root's hidden argument say, is
+	// reached by no words: nothing spells it.
+	if (names.length === 0) return [];
 	const declared = declaredOf(member);
 	if (declared === undefined)
 		return [
@@ -106,7 +109,10 @@ const under = (member: Member<never>, above: Above): Leaf[] => {
 	return declared.members.flatMap(inner => under(inner, inside));
 };
 
-/** Every leaf under `members`, in the tree's order; loads no route. */
+/**
+ * Every leaf under `members`, in the tree's order, a member that names
+ * no command left out; loads no route.
+ */
 export function leavesOf<C extends Context>(
 	members: readonly Member<C>[],
 ): Leaf[] {
