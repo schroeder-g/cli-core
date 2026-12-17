@@ -1,7 +1,9 @@
 import type { Context } from './command.ts';
-import { exitCode, FAILED } from './exit.ts';
+import { messageOf } from './errors.ts';
+import { lineWriter } from './streams.ts';
 import type { Streams } from './streams.ts';
-import { writersOver } from './writers.ts';
+import { visibleText } from './text.ts';
+import { painted } from './writers.ts';
 import type { Environment } from './xdg.ts';
 
 /**
@@ -29,22 +31,23 @@ export interface ProgramRun<S = undefined> extends Streams {
 
 /**
  * Builds a run's state from the run, which holds no state yet; called
- * once per outer run, on the state's first read.
+ * on the state's first read, and again on a later read after a call
+ * that threw. It is synchronous: a factory returning a promise fails to
+ * type-check.
  */
-export type StateFactory<S> = (run: Omit<ProgramRun, 'state'>) => S;
+export type StateFactory<S> = (
+	run: Omit<ProgramRun, 'state'>,
+) => S & { readonly then?: never };
 
-/**
- * A run's state: its factory, whether it is being built, and what it
- * built.
- */
-interface Held {
-	readonly factory: StateFactory<unknown> | undefined;
-	building: boolean;
-	built?: { readonly value: unknown };
-}
+/** Where a run's state stands: not built, being built, or built. */
+type Stage =
+	| { readonly is: 'unbuilt' }
+	| { readonly is: 'building' }
+	| { readonly is: 'built'; readonly value: unknown };
 
-/** The state each run holds, by the run. */
-const HELD = new WeakMap<object, Held>();
+const UNBUILT: Stage = { is: 'unbuilt' };
+
+const BUILDING: Stage = { is: 'building' };
 
 /** A call's run, its state read through the prototype. */
 class OuterRun<S> implements ProgramRun<S> {
@@ -54,6 +57,8 @@ class OuterRun<S> implements ProgramRun<S> {
 	readonly env: Environment;
 	readonly cwd: string;
 	readonly colour: Context['colour'];
+	readonly #factory: StateFactory<S> | undefined;
+	#stage: Stage = UNBUILT;
 
 	constructor(
 		given: Omit<ProgramRun, 'state' | 'colour'>,
@@ -64,23 +69,35 @@ class OuterRun<S> implements ProgramRun<S> {
 		this.stderr = given.stderr;
 		this.env = given.env;
 		this.cwd = given.cwd;
-		this.colour = writersOver(given, given.env).colour;
-		HELD.set(this, { factory, building: false });
+		this.colour = {
+			out: painted(given.stdout, given.env),
+			err: painted(given.stderr, given.env),
+		};
+		this.#factory = factory;
+	}
+
+	/** What `run` built, where it is a run whose state was built. */
+	static builtOf(run: object): { readonly value: unknown } | undefined {
+		return #stage in run && run.#stage.is === 'built'
+			? run.#stage
+			: undefined;
 	}
 
 	get state(): S {
-		const held = HELD.get(this);
-		if (held?.built !== undefined) return held.built.value as S;
-		if (held?.factory === undefined) return undefined as S;
-		if (held.building)
+		const stage = this.#stage;
+		if (stage.is === 'built') return stage.value as S;
+		if (this.#factory === undefined) return undefined as S;
+		if (stage.is === 'building')
 			throw new Error("A run's state was read inside its own factory");
-		held.building = true;
+		this.#stage = BUILDING;
 		try {
-			held.built = { value: held.factory(this) };
-		} finally {
-			held.building = false;
+			const value = this.#factory(this);
+			this.#stage = { is: 'built', value };
+			return value;
+		} catch (error) {
+			this.#stage = UNBUILT;
+			throw error;
 		}
-		return held.built.value as S;
 	}
 }
 
@@ -94,7 +111,11 @@ export const programRun = <S>(
 ): ProgramRun<S> => new OuterRun(given, factory);
 
 const disposerOf = (value: unknown): (() => unknown) | undefined => {
-	if (typeof value !== 'object' || value === null) return undefined;
+	if (
+		(typeof value !== 'object' && typeof value !== 'function')
+		|| value === null
+	)
+		return undefined;
 	const disposable = value as Partial<AsyncDisposable & Disposable>;
 	const dispose =
 		disposable[Symbol.asyncDispose] ?? disposable[Symbol.dispose];
@@ -104,23 +125,22 @@ const disposerOf = (value: unknown): (() => unknown) | undefined => {
 };
 
 /**
- * `code`, once `run`'s state is disposed, where it was built and is
- * disposable: a disposal that throws is written as a failure, and turns
- * a code of 0 into 1.
+ * Disposes `run`'s state, where it was built and is disposable, and
+ * answers whether none threw. A disposal that throws is written to the
+ * run's own stderr as a failure.
  */
-export async function disposed(
+export async function disposeState(
 	run: ProgramRun<unknown>,
-	code: number,
-): Promise<number> {
-	const built = HELD.get(run)?.built;
-	const dispose =
-		built === undefined ? undefined : disposerOf(built.value);
-	if (dispose === undefined) return code;
+): Promise<boolean> {
+	const dispose = disposerOf(OuterRun.builtOf(run)?.value);
+	if (dispose === undefined) return true;
 	try {
 		await dispose();
-		return code;
+		return true;
 	} catch (error) {
-		exitCode(error);
-		return code === 0 ? FAILED : code;
+		lineWriter(run.stderr)(
+			visibleText(`error: ${messageOf(error)}`, ['\n', '\t']),
+		);
+		return false;
 	}
 }
