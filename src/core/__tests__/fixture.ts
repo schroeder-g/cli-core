@@ -7,10 +7,17 @@ import { z } from 'zod';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { CapturedRunOptions, Run } from '../../testing/index.ts';
 import { doc } from '../command.ts';
-import type { Context } from '../command.ts';
+import type { Context, Operand } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
+import { Refusal } from '../errors.ts';
 import { commands } from '../program.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type {
+	DefinedProgram,
+	ProgramSpec,
+	RunProgramOptions,
+} from '../program.ts';
+import { STATE } from '../run.ts';
+import type { StateFactory } from '../run.ts';
 
 /** The routed group's manifest, as help shows it until the group loads. */
 export const LAZY = {
@@ -173,3 +180,87 @@ export const run = (
 		},
 		capturing,
 	);
+
+/**
+ * A program over `spec` whose run holds what `state` builds, attached
+ * through `STATE` as cli-core's own definer attaches it.
+ */
+export function stateful<C extends Context, S>(
+	spec: ProgramSpec<C, FixtureConfig, S>,
+	state?: StateFactory<S>,
+): DefinedProgram<C, FixtureConfig, string, S> {
+	const { program } = commands(config).over<C>();
+	return program({ ...spec, [STATE]: state } as unknown as ProgramSpec<
+		C,
+		FixtureConfig
+	>) as unknown as DefinedProgram<C, FixtureConfig, string, S>;
+}
+
+/** What one run of `trailing` records as it goes: its state. */
+export type Trail = string[];
+
+interface TrailContext extends Context {
+	readonly trail: Trail;
+}
+
+interface TrailSpecContext extends TrailContext {
+	readonly spec: Operand<string>;
+}
+
+const trailRoot = commands(config).over<TrailContext>();
+
+const trailSpecs = commands(config).over<TrailSpecContext>();
+
+/**
+ * `fx spec SPEC note`, the group's screen at `spec SPEC`, and a
+ * fallback that reads any other root word as a spec. Each step writes
+ * its trail through `run.state`, and the refusal the screen ends on
+ * prints it.
+ */
+export const trailing = stateful<TrailContext, Trail>(
+	{
+		name: 'fx',
+		commands: [
+			trailRoot.operandGroup({
+				name: 'spec',
+				description: 'Read one spec.',
+				operand: {
+					metavar: 'SPEC',
+					value: string({ metavar: 'SPEC' }),
+				},
+				commands: [
+					trailSpecs.leaf({
+						name: 'note',
+						description: 'Note it.',
+						plan: () => ({
+							readOnly: true,
+							run: ctx => {
+								ctx.trail.push(`note ${ctx.spec.word}`);
+								return 0;
+							},
+						}),
+					}),
+				],
+				over: (ctx, typed) => ({ ...ctx, spec: typed }),
+				screen: async (ctx, program) => {
+					await program.run(['spec', ctx.spec.word ?? '', 'note']);
+					throw new Refusal('nothing left to open');
+				},
+			}),
+		],
+		fallback: {
+			group: 'spec',
+			lookup: (word, _ctx, _site, run) => {
+				run.state.push(`fallback ${word}`);
+				return { words: [word] };
+			},
+			explain: () => '',
+		},
+		refusal: ({ message }, write, run) =>
+			write(`error: ${message} (${run.state.join(', ')})`),
+		session: ({ run }) => ({
+			context: base => ({ ...base, trail: run.state }),
+		}),
+	},
+	() => [],
+);
