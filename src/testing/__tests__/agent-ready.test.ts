@@ -24,10 +24,15 @@ interface StageContext extends Context {
 const NO_EFFECTS =
 	'declares no effects: `effects: {}` declares that it has none';
 
+const NO_RECORDS =
+	'its leaves declare effects and it was given no records: `commands(config, { records })` names them';
+
 const { leaf, group, operandGroup, program } = commands(config).over<
 	Context,
 	string
 >();
+
+const kept = commands(config, { records: ['ledger'] }).over<Context>();
 
 const staged = commands(config).over<StageContext, string>();
 
@@ -121,20 +126,20 @@ const ledger = (
 	name: string,
 	lint: { readonly effects?: Readonly<Record<never, never>> },
 ) =>
-	program({
+	kept.program({
 		name,
 		commands: [
-			group({
+			kept.group({
 				name: 'ledger',
 				description: 'Keep the ledger.',
 				commands: [
-					leaf({
+					kept.leaf({
 						name: 'read',
 						description: 'Read it.',
 						effects: { reads: ['ledger'] },
 						plan: nothing,
 					}),
-					leaf({
+					kept.leaf({
 						name: 'lint',
 						description: 'Lint it.',
 						...lint,
@@ -146,16 +151,38 @@ const ledger = (
 		session,
 	});
 
-const emptyAlone = program({
+const none = commands(config, { records: [] }).over<Context>();
+
+const emptyAlone = none.program({
 	name: 'ea',
 	commands: [
+		none.leaf({
+			name: 'explain',
+			description: 'Explain it.',
+			effects: {},
+			plan: nothing,
+		}),
+		none.leaf({ name: 'lint', description: 'Lint it.', plan: nothing }),
+	],
+	session,
+});
+
+/** Its records a type alone: no list was given where it was configured. */
+const typedAlone = program({
+	name: 'ta',
+	commands: [
+		leaf({
+			name: 'read',
+			description: 'Read it.',
+			effects: { reads: ['ledger'] },
+			plan: nothing,
+		}),
 		leaf({
 			name: 'explain',
 			description: 'Explain it.',
 			effects: {},
 			plan: nothing,
 		}),
-		leaf({ name: 'lint', description: 'Lint it.', plan: nothing }),
 	],
 	session,
 });
@@ -164,8 +191,8 @@ const emptyAlone = program({
  * The message `assertAgentReady` throws, a line each; none where it
  * passes.
  */
-const thrownBy = <C extends Context, T>(
-	asserted: DefinedProgram<C, T>,
+const thrownBy = <C extends Context, T, R extends string>(
+	asserted: DefinedProgram<C, T, R>,
 ): Promise<string[]> =>
 	assertAgentReady(asserted).then(
 		() => [],
@@ -209,6 +236,13 @@ describe('assertAgentReady', () => {
 		expect(await thrownBy(emptyAlone)).toEqual([
 			'ea is not described for an agent:',
 			`  ea lint: ${NO_EFFECTS}`,
+		]);
+	});
+
+	test('names a program whose leaves declare effects and which was given no records', async () => {
+		expect(await thrownBy(typedAlone)).toEqual([
+			'ta is not described for an agent:',
+			`  ta: ${NO_RECORDS}`,
 		]);
 	});
 

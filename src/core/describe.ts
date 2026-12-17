@@ -12,7 +12,7 @@ import {
 } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
-import { effectsOf } from './effects.ts';
+import { effectsOf, recordsOf } from './effects.ts';
 import type { Effects } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
@@ -60,17 +60,17 @@ export type FieldDescription = FieldFacts
 		| { readonly kind: 'passthrough' }
 	);
 
-export interface WriteDescription {
-	readonly record: string;
+export interface WriteDescription<R extends string = string> {
+	readonly record: R;
 	readonly mode?: 'replaces' | 'appends' | 'removes';
 }
 
-export interface EffectsDescription {
-	readonly reads?: readonly string[];
-	readonly writes?: readonly WriteDescription[];
+export interface EffectsDescription<R extends string = string> {
+	readonly reads?: readonly R[];
+	readonly writes?: readonly WriteDescription<R>[];
 }
 
-export interface LeafDescription {
+export interface LeafDescription<R extends string = string> {
 	readonly path: readonly string[];
 	/** Its commands and operands alone: its own fields are left out. */
 	readonly spelling: string;
@@ -80,7 +80,7 @@ export interface LeafDescription {
 	/** cli-core added it to the program, which did not build it. */
 	readonly core?: true;
 	readonly fields: readonly FieldDescription[];
-	readonly effects?: EffectsDescription;
+	readonly effects?: EffectsDescription<R>;
 }
 
 export interface GroupDescription {
@@ -91,8 +91,11 @@ export interface GroupDescription {
 	readonly screen: boolean;
 }
 
-/** A program's tree as `help --json` prints it. */
-export interface ProgramDescription {
+/**
+ * A program's tree as `help --json` prints it, over `R`, the records
+ * its leaves read and write.
+ */
+export interface ProgramDescription<R extends string = string> {
 	/** Moves when a key is removed, renamed or changes its meaning. */
 	readonly version: number;
 	readonly name: string;
@@ -100,10 +103,15 @@ export interface ProgramDescription {
 	readonly description?: string;
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
+	/**
+	 * The records the program was configured with, in the order given;
+	 * absent where it was given none.
+	 */
+	readonly records?: readonly R[];
 	readonly globals: readonly FieldDescription[];
 	/** Every group above a leaf described, in the tree's order. */
 	readonly groups?: readonly GroupDescription[];
-	readonly leaves: readonly LeafDescription[];
+	readonly leaves: readonly LeafDescription<R>[];
 }
 
 export interface Whole {
@@ -114,6 +122,8 @@ export interface Whole {
 	readonly core: readonly string[];
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
+	/** The records the program was configured with, if any. */
+	readonly records?: readonly string[];
 	readonly program: AnyParser;
 	readonly commands: readonly CommandParser<never>[];
 	/** Whether the program declares a version, which `--version` prints. */
@@ -248,7 +258,7 @@ export async function described(
 	leaves: readonly Leaf[],
 ): Promise<ProgramDescription> {
 	const { name, brief, description, program, commands } = whole;
-	const { exits, variables, versioned, core } = whole;
+	const { exits, variables, versioned, core, records } = whole;
 	const pages = new Map<string, Promise<Field[]>>();
 
 	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
@@ -286,6 +296,7 @@ export async function described(
 				...(key === undefined ? {} : { key }),
 			}),
 		),
+		...(records === undefined ? {} : { records: [...records] }),
 		// In the order the root's page lists them.
 		globals: [
 			...globals.map(fieldOf),
@@ -337,14 +348,9 @@ const recordsAt = (
 	path: readonly string[],
 ): string[] => {
 	const found = commandAt(commands, path);
-	const { reads = [], writes = [] } =
-		(found === undefined ? undefined : effectsOf(found)) ?? {};
-	return [
-		...reads,
-		...writes.map(write =>
-			typeof write === 'string' ? write : write.record,
-		),
-	];
+	return recordsOf(
+		(found === undefined ? undefined : effectsOf(found)) ?? {},
+	);
 };
 
 /** Every record the leaves of `commands` declare, once each, in order. */
@@ -389,14 +395,19 @@ export function leafLines(
 }
 
 /** `program`'s whole tree; a copy or a wrapper of one is a `TypeError`. */
-export async function describeProgram<C extends Context, T>(
-	program: DefinedProgram<C, T>,
-): Promise<ProgramDescription> {
+export async function describeProgram<
+	C extends Context,
+	T,
+	R extends string = string,
+>(program: DefinedProgram<C, T, R>): Promise<ProgramDescription<R>> {
 	const load = WHOLE.get(program);
 	if (load === undefined)
 		throw new TypeError(
 			'describeProgram: not the object program() answered. A copy or a wrapper of a program cannot be described; pass the program itself.',
 		);
 	const whole = await load();
-	return described(whole, leavesOf(whole.commands));
+	// The tree's leaves were held to `R` as each was built.
+	return described(whole, leavesOf(whole.commands)) as Promise<
+		ProgramDescription<R>
+	>;
 }

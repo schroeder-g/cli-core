@@ -30,7 +30,11 @@ import type {
 	Route,
 	Screen,
 } from './command.ts';
-import { declareEffects, effectLines } from './effects.ts';
+import {
+	assertDeclares,
+	declareEffects,
+	effectLines,
+} from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { flushCompleted, settled } from './resolve.ts';
@@ -420,12 +424,12 @@ function unoffering<C extends Context>(
 
 /**
  * The command builders over one program's context, bound once so its
- * commands name the context nowhere else.
+ * commands name the context nowhere else. Given `records`, a leaf that
+ * declares any other is refused as it is built.
  */
-export function builders<
-	C extends Context,
-	R extends string = string,
->(): CommandBuilders<C, R> {
+export function builders<C extends Context, R extends string = string>(
+	records?: readonly R[],
+): CommandBuilders<C, R> {
 	function leaf<M extends Mode, T>(
 		spec: LeafSpec<M, T, C, R>,
 	): Parser<M, Command<C, R>, unknown>;
@@ -440,6 +444,8 @@ export function builders<
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
+		if (spec.effects !== undefined && records !== undefined)
+			assertDeclares(spec.name, spec.effects, records);
 		const effects = footerMessage(effectLines(spec.effects ?? {}));
 		const planned = map(
 			section(FLAGS_SECTION, args),
