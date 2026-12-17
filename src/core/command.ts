@@ -8,7 +8,7 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 import type { ValueParser } from '@optique/core/valueparser';
 
 import { copyOf, overriding } from '../args/copy.ts';
-import type { Effects } from './effects.ts';
+import type { Effects, WriteMode, Writing } from './effects.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
 import { markedComputed, markedSecret, overEntries } from './marks.ts';
@@ -572,4 +572,26 @@ export interface CommandBuilders<
 	) => CommandParser<C, R>;
 	/** The planner of a leaf whose task has not landed. */
 	readonly notBuilt: Planner<unknown, C>;
+	/**
+	 * The group `manifest` names, built from its words alone: each leaf
+	 * by its word and description, declaring that it touches no record
+	 * and planned by `plan`, which refuses, `notBuilt` say; each nested
+	 * group likewise. A leaf the manifest says is not built, by
+	 * `leavesBuilt` or its description's mark, is planned by `notBuilt`
+	 * whatever `plan` is. A manifest that names an operand is refused,
+	 * and one that keys a group by other than its name. Nothing checks
+	 * that `plan` refuses.
+	 */
+	readonly refusingGroup: (
+		manifest: GroupManifest,
+		plan: Planner<unknown, C>,
+	) => CommandParser<C, R>;
+	/** The builder of a leaf's writes of `mode`, one per record named. */
+	readonly writing: (mode: WriteMode) => Writing<R>;
+	/** A leaf's writes that replace each record named. */
+	readonly replaces: Writing<R>;
+	/** A leaf's writes that append to each record named. */
+	readonly appends: Writing<R>;
+	/** A leaf's writes that remove each record named. */
+	readonly removes: Writing<R>;
 }

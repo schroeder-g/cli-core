@@ -138,7 +138,7 @@ export const fixture = program({
 				leaf({
 					name: 'stop',
 					description: 'Stop it.',
-					effects: { writes: ['service'] },
+					effects: { writes: [{ record: 'service', mode: 'removes' }] },
 					plan: nothing,
 				}),
 			],

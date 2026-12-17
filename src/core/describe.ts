@@ -13,7 +13,7 @@ import {
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import { assertDeclares, effectsOf, recordsOf } from './effects.ts';
-import type { Effects } from './effects.ts';
+import type { Effects, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
@@ -62,7 +62,7 @@ export type FieldDescription = FieldFacts
 
 export interface WriteDescription<R extends string = string> {
 	readonly record: R;
-	readonly mode?: 'replaces' | 'appends' | 'removes';
+	readonly mode: WriteMode;
 }
 
 export interface EffectsDescription<R extends string = string> {
@@ -210,11 +210,7 @@ const effectsDescribed = ({
 	...(writes === undefined
 		? {}
 		: {
-				writes: writes.map(write =>
-					typeof write === 'string'
-						? { record: write }
-						: { record: write.record, mode: write.mode },
-				),
+				writes: writes.map(({ record, mode }) => ({ record, mode })),
 			}),
 });
 
@@ -430,3 +426,34 @@ export async function describeProgram<
 		ProgramDescription<R>
 	>;
 }
+
+/**
+ * The leaves of `description` that declare `record` among the records
+ * they read, or among those they write in any mode, in its order.
+ */
+export const leavesTouching = <R extends string>(
+	{ leaves }: ProgramDescription<R>,
+	record: NoInfer<R>,
+	how: 'reads' | 'writes',
+): LeafDescription<R>[] =>
+	leaves.filter(({ effects }) =>
+		how === 'reads'
+			? effects?.reads?.includes(record) === true
+			: effects?.writes?.some(write => write.record === record)
+				=== true,
+	);
+
+/**
+ * Whether `words` are the path of a leaf of `description` or of a group
+ * above one: its command words alone, each by its name, no alias and no
+ * operand among them.
+ */
+export const isCommandPath = (
+	{ leaves, groups = [] }: ProgramDescription,
+	words: readonly string[],
+): boolean =>
+	[...leaves, ...groups].some(
+		({ path }) =>
+			path.length === words.length
+			&& path.every((word, at) => word === words[at]),
+	);
