@@ -20,6 +20,7 @@ import type {
 	CommandBuilders,
 	CommandParser,
 	Context,
+	GroupManifest,
 	GroupSpec,
 	LeafSpec,
 	Member,
@@ -30,7 +31,13 @@ import type {
 	Route,
 	Screen,
 } from './command.ts';
-import { declareEffects, effectLines } from './effects.ts';
+import {
+	assertDeclares,
+	assertModes,
+	declareEffects,
+	effectLines,
+	writing,
+} from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { flushCompleted, settled } from './resolve.ts';
@@ -129,6 +136,12 @@ export const listedAs = (
 	description: string,
 	built: boolean,
 ): string => (built ? description : `${description}${NOT_BUILT_MARK}`);
+
+/** `description` without the mark a listing closed it on, if any. */
+const unmarked = (description: string): string =>
+	description.endsWith(NOT_BUILT_MARK)
+		? description.slice(0, -NOT_BUILT_MARK.length)
+		: description;
 
 const described = (description: string, built: boolean): Message =>
 	doc(listedAs(description, built));
@@ -420,12 +433,12 @@ function unoffering<C extends Context>(
 
 /**
  * The command builders over one program's context, bound once so its
- * commands name the context nowhere else.
+ * commands name the context nowhere else. Given `records`, a leaf that
+ * declares any other is refused as it is built.
  */
-export function builders<
-	C extends Context,
-	R extends string = string,
->(): CommandBuilders<C, R> {
+export function builders<C extends Context, R extends string = string>(
+	records?: readonly R[],
+): CommandBuilders<C, R> {
 	function leaf<M extends Mode, T>(
 		spec: LeafSpec<M, T, C, R>,
 	): Parser<M, Command<C, R>, unknown>;
@@ -440,6 +453,11 @@ export function builders<
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
+		if (spec.effects !== undefined) {
+			assertModes(spec.name, spec.effects);
+			if (records !== undefined)
+				assertDeclares(spec.name, spec.effects, records);
+		}
 		const effects = footerMessage(effectLines(spec.effects ?? {}));
 		const planned = map(
 			section(FLAGS_SECTION, args),
@@ -556,7 +574,55 @@ export function builders<
 		});
 	};
 
-	return { leaf, group, operandGroup, notBuilt };
+	const refusingGroup = (
+		manifest: GroupManifest,
+		plan: Planner<unknown, C>,
+	): CommandParser<C, R> => {
+		const { name, description, aliases, operand } = manifest;
+		if (operand !== undefined)
+			throw new Error(
+				`${name} reads an operand, ${operand.metavar}: refusingGroup builds no operand group`,
+			);
+		const nested = Object.entries(manifest.groups ?? {});
+		const [key, misnamed] =
+			nested.find(([word, inner]) => word !== inner.name) ?? [];
+		if (misnamed !== undefined)
+			throw new Error(
+				`${name} holds the group ${misnamed.name} under the key ${key}: a manifest keys each group by its name`,
+			);
+		return group({
+			name,
+			description: unmarked(description),
+			aliases,
+			commands: [
+				...Object.entries(manifest.leaves).map(([word, about]) =>
+					leaf({
+						name: word,
+						description: unmarked(about),
+						effects: {},
+						plan:
+							(manifest.leavesBuilt?.[word]
+							?? about === unmarked(about))
+								? plan
+								: notBuilt,
+					}),
+				),
+				...nested.map(([, inner]) => refusingGroup(inner, plan)),
+			],
+		});
+	};
+
+	return {
+		leaf,
+		group,
+		operandGroup,
+		notBuilt,
+		refusingGroup,
+		writing,
+		replaces: writing('replaces'),
+		appends: writing('appends'),
+		removes: writing('removes'),
+	};
 }
 
 /** `members`, each route in place as its stand-in. */

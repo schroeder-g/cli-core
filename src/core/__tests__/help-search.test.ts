@@ -78,7 +78,9 @@ const TREE: Member<Context, PrRecord>[] = [
 					leaf({
 						name: 'land',
 						description: 'Land it and write its handoff.',
-						effects: { writes: ['board'] },
+						effects: {
+							writes: [{ record: 'board', mode: 'replaces' }],
+						},
 						plan: nothing,
 					}),
 					leaf({

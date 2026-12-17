@@ -85,7 +85,7 @@ const JSON_GLOBAL: FieldDescription = {
 	required: false,
 };
 
-const BUILDER_LEAF: LeafDescription = {
+const BUILDER_LEAF: LeafDescription<never> = {
 	path: ['i'],
 	spelling: 'pr i',
 	description: 'Build a command interactively, at a group.',
@@ -106,7 +106,7 @@ const BUILDER_LEAF: LeafDescription = {
 const COMPLETION_DESCRIPTION =
 	'Generate shell completion script or provide completions.';
 
-const COMPLETION_LEAF: LeafDescription = {
+const COMPLETION_LEAF: LeafDescription<never> = {
 	path: ['completion'],
 	spelling: 'pr completion',
 	description: COMPLETION_DESCRIPTION,
@@ -133,6 +133,11 @@ const COMPLETION_LEAF: LeafDescription = {
 };
 
 // Typed loosely, as a constant an author builds apart from the leaf is.
+const APPENDS_BRANCH = {
+	record: 'branch',
+	mode: 'appends',
+} as const;
+
 const REMOVES_BRANCH = {
 	record: 'branch' as const,
 	mode: 'removes' as const,
@@ -200,7 +205,7 @@ const members = [
 				),
 			),
 		}),
-		effects: { writes: ['branch', REMOVES_BRANCH] },
+		effects: { writes: [APPENDS_BRANCH, REMOVES_BRANCH] },
 		plan: nothing,
 	}),
 	group({
@@ -348,7 +353,7 @@ describe('describeProgram', () => {
 					],
 					effects: {
 						writes: [
-							{ record: 'branch' },
+							{ record: 'branch', mode: 'appends' },
 							{ record: 'branch', mode: 'removes' },
 						],
 					},
@@ -722,7 +727,10 @@ describe('describeProgram', () => {
 					writes: [{ record: 'service', mode: 'replaces' }],
 				},
 			],
-			['fx dev stop', { writes: [{ record: 'service' }] }],
+			[
+				'fx dev stop',
+				{ writes: [{ record: 'service', mode: 'removes' }] },
+			],
 			['fx doctor', { reads: ['config', 'service'] }],
 			['fx i', {}],
 			['fx completion', {}],

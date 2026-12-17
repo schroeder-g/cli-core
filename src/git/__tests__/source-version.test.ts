@@ -87,18 +87,81 @@ test('source provenance outside a checkout: the version alone', async () => {
 	expect(await sourceVersion(packageIn(dir))).toEqual(PACKAGE);
 });
 
-test('source provenance of a package below a checkout root, as under node_modules or in a workspace: the version alone', async () => {
-	const installed = join(dir, 'node_modules', '@scratch', 'tool');
-	const member = join(dir, 'packages', 'tool');
+/** The checkout's own manifest at `root`, declaring `workspaces`. */
+const hostIn = (root: string, workspaces?: unknown): void =>
 	writeFileSync(
-		join(dir, 'package.json'),
-		JSON.stringify({ name: 'host', version: '9.9.9' }),
+		join(root, 'package.json'),
+		JSON.stringify({ name: 'host', version: '9.9.9', workspaces }),
 	);
-	const urls = [packageIn(installed), packageIn(member)];
+
+test("source provenance of a workspace package below its checkout's root: the checkout's commit, and .dirty with an uncommitted change anywhere in it", async () => {
+	hostIn(dir, ['packages/*']);
+	const url = packageIn(join(dir, 'packages', 'tool'));
+	initRepo(dir);
+	const commit = short(dir);
+	expect(await sourceVersion(url)).toEqual(built(commit));
+	expect(await sourceVersion(join(dir, 'main.ts'))).toEqual({
+		name: 'host',
+		version: `9.9.9+${commit}`,
+	});
+	writeFileSync(join(dir, 'untracked'), '');
+	expect(await sourceVersion(url)).toEqual(built(commit, 'dirty'));
+});
+
+test("source provenance reads the workspaces a checkout's manifest declares as a list or under packages, by path or by pattern, a negated one left out", async () => {
+	for (const [workspaces, member] of [
+		[['tools/cli'], true],
+		[{ packages: ['tools/*'] }, true],
+		[['tools/**'], true],
+		[['tools/*', '!tools/cli'], false],
+		[['packages/*'], false],
+		[undefined, false],
+		['tools/*', false],
+	] as const) {
+		const root = realpathSync(scratch.make());
+		hostIn(root, workspaces);
+		const url = packageIn(join(root, 'tools', 'cli'));
+		initRepo(root);
+		expect([workspaces, await sourceVersion(url)]).toEqual([
+			workspaces,
+			member ? built(short(root)) : PACKAGE,
+		]);
+	}
+});
+
+test('source provenance of a package a checkout tracks below its root and declares no workspace of: the version alone, as for one copied in', async () => {
+	hostIn(dir, ['packages/*']);
+	const url = packageIn(join(dir, 'vendor', 'tool'));
+	initRepo(dir);
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
+});
+
+test('source provenance of a package under node_modules, tracked by the checkout around it or not: the version alone', async () => {
+	hostIn(dir, ['**']);
+	const installed = join(dir, 'node_modules', '@scratch', 'tool');
+	const nested = join(dir, 'packages', 'host', 'node_modules', 'tool');
+	const urls = [packageIn(installed), packageIn(nested)];
 	initRepo(dir);
 	for (const url of urls)
 		expect(await sourceVersion(url)).toEqual(PACKAGE);
-	expect((await sourceVersion(join(dir, 'main.ts'))).name).toBe('host');
+});
+
+test('source provenance of a workspace package that the checkout does not track: the version alone', async () => {
+	hostIn(dir, ['packages/*', 'vendor/*']);
+	writeFileSync(join(dir, '.gitignore'), 'vendor/\n');
+	const url = packageIn(join(dir, 'vendor', 'tool'));
+	initRepo(dir);
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
+	const late = packageIn(join(dir, 'packages', 'late'));
+	expect(await sourceVersion(late)).toEqual(PACKAGE);
+});
+
+test('source provenance takes the path of a package as it is written, never as a pattern that another tracked package answers', async () => {
+	hostIn(dir, ['packages/*']);
+	packageIn(join(dir, 'packages', 'x'));
+	initRepo(dir);
+	const url = packageIn(join(dir, 'packages', '[x]'));
+	expect(await sourceVersion(url)).toEqual(PACKAGE);
 });
 
 test('source provenance of a package above a checkout root, which does not hold it: the version alone', async () => {

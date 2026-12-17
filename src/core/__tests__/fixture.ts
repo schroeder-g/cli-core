@@ -19,6 +19,9 @@ export const LAZY = {
 	leaves: { up: 'Bring it up.', down: 'Take it down.' },
 };
 
+/** The records the fixture's leaves read and write. */
+const FIXTURE_RECORDS = ['config', 'service'] as const;
+
 /** Each time the routed group loaded. */
 export const LOADS: string[] = [];
 
@@ -55,12 +58,11 @@ export const config = defineConfig({
 });
 
 /** The records the fixture's leaves read and write. */
-export type FixtureRecord = 'config' | 'service';
+export type FixtureRecord = (typeof FIXTURE_RECORDS)[number];
 
-const { leaf, group, program } = commands(config).over<
-	Context,
-	FixtureRecord
->();
+const { leaf, group, program } = commands(config, {
+	records: FIXTURE_RECORDS,
+}).over<Context>();
 
 export type FixtureConfig = typeof config.defaults;
 
@@ -136,7 +138,7 @@ export const fixture = program({
 				leaf({
 					name: 'stop',
 					description: 'Stop it.',
-					effects: { writes: ['service'] },
+					effects: { writes: [{ record: 'service', mode: 'removes' }] },
 					plan: nothing,
 				}),
 			],

@@ -17,7 +17,7 @@ export interface NotesContext extends Context {
 }
 
 /** The records the program's leaves read and write. */
-export type NotesRecord = 'notes' | 'remote';
+const RECORDS = ['notes', 'remote'] as const;
 
 export const config = defineConfig({
 	name: 'nt',
@@ -38,7 +38,8 @@ const { leaf, group, program, present } = commands(config, {
 	views: {
 		notes: () => import('./View.tsx').then(module => module.View),
 	},
-}).over<NotesContext, NotesRecord>();
+	records: RECORDS,
+}).over<NotesContext>();
 
 const add = leaf({
 	name: 'add',
