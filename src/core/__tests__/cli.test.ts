@@ -37,12 +37,7 @@ import type {
 	SessionFactory,
 } from '../program.ts';
 import type { ProgramRun } from '../run.ts';
-
-/** Whether `A` and `B` are one type, as the compiler judges it. */
-type Equal<A, B> =
-	(<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2
-		? true
-		: false;
+import type { Equal } from './fixture.ts';
 
 /** Holds only where `A` is `true`: tsc judges it, and no test runs it. */
 type Expect<A extends true> = A;

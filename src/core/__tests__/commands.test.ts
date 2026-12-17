@@ -24,14 +24,9 @@ import {
 import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
 import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
+import type { Equal } from './fixture.ts';
 
 const ESCAPE = '\u001b';
-
-/** Whether `A` and `B` are one type, as the compiler judges it. */
-type Equal<A, B> =
-	(<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2
-		? true
-		: false;
 
 interface GreetContext extends Context {
 	readonly greeting: string;
