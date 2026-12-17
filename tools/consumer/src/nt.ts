@@ -28,10 +28,9 @@ const config = defineConfig({
 	},
 });
 
-const { leaf, group, program, present } = commands(config).over<
-	NotesContext,
-	'notes'
->();
+const { leaf, group, program, present } = commands(config, {
+	records: ['notes'],
+}).over<NotesContext>();
 
 const notes = async ({ file }: NotesContext): Promise<string[]> =>
 	(await Bun.file(file).exists())

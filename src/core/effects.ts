@@ -43,6 +43,43 @@ export const declareEffects = (
 	EFFECTS.set(parser, kept(effects));
 };
 
+/** The record each read and write of `effects` names, in order. */
+export const recordsOf = ({
+	reads = [],
+	writes = [],
+}: Effects): string[] => [
+	...reads,
+	...writes.map(write =>
+		typeof write === 'string' ? write : write.record,
+	),
+];
+
+/** Throws where `records` names one record twice. */
+export const assertDistinct = (records: readonly string[]): void => {
+	const twice = records.find(
+		(record, at) => records.indexOf(record) < at,
+	);
+	if (twice !== undefined)
+		throw new Error(`records names ${twice} twice`);
+};
+
+/** Throws where `leaf` declares a record that is none of `records`. */
+export const assertDeclares = (
+	leaf: string,
+	effects: Effects,
+	records: readonly string[],
+): void => {
+	const stray = recordsOf(effects).find(
+		record => !records.includes(record),
+	);
+	if (stray !== undefined)
+		throw new Error(
+			records.length === 0
+				? `${leaf} declares the record ${stray}, and the program was given no records`
+				: `${leaf} declares the record ${stray}, which is none of the program's: ${records.join(', ')}`,
+		);
+};
+
 /**
  * The effects the leaf `parser` declared: none where it declared none,
  * and an empty object where it declared that it has none. A route's

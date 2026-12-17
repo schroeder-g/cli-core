@@ -108,6 +108,7 @@ import type {
 	VariableDescription,
 } from './config.ts';
 import {
+	assertKept,
 	declaredRecords,
 	declareWhole,
 	described,
@@ -115,7 +116,7 @@ import {
 	matching,
 	VERSION_FLAG,
 } from './describe.ts';
-import { declareEffects } from './effects.ts';
+import { assertDistinct, declareEffects } from './effects.ts';
 import { overEntries } from './marks.ts';
 import type { Whole } from './describe.ts';
 import { Failure, Refusal, UsageError } from './errors.ts';
@@ -489,7 +490,16 @@ const unquoted = (argv: readonly string[], count: number): string[] => {
 };
 
 /** A program: its tree, its run and what routing reads of an argv. */
-export interface DefinedProgram<C extends Context, T> {
+export interface DefinedProgram<
+	C extends Context,
+	T,
+	R extends string = string,
+> {
+	/**
+	 * The records its commands were configured with, in the order given;
+	 * absent where they were given none.
+	 */
+	readonly records?: readonly R[];
 	/**
 	 * The tree and the builder's leaf under the globals, each route a
 	 * stand-in.
@@ -2341,10 +2351,11 @@ function groupWord(
  * placeholder or the group itself, and the run that parses an argv and
  * prints, runs or describes what the leaf planned.
  */
-function defineProgram<C extends Context, T>(
+function defineProgram<C extends Context, T, R extends string>(
 	config: Config<T>,
 	spec: ProgramSpec<C, T>,
-): DefinedProgram<C, T> {
+	records: readonly R[] | undefined,
+): DefinedProgram<C, T, R> {
 	const builderLeaf = spec.builder ?? BUILDER;
 	assertRoutes(spec.commands);
 
@@ -2353,6 +2364,8 @@ function defineProgram<C extends Context, T>(
 	const commands = spec.commands.map(member =>
 		isRoute(member) ? standIn(member) : member,
 	);
+
+	assertKept(commands as unknown as Whole['commands'], records);
 
 	const groupNames = commands.filter(isGroup).map(nameOf);
 	assertFallback(spec.name, spec.fallback, commands);
@@ -2481,6 +2494,7 @@ function defineProgram<C extends Context, T>(
 		// Optique adds its completion command to a run, never to the tree.
 		const held = [...loaded, ...builder, completionStandIn<C>()];
 		const commands = held as unknown as Whole['commands'];
+		assertKept(commands, records);
 		return {
 			name: spec.name,
 			...(spec.brief === undefined ? {} : { brief: spec.brief }),
@@ -2490,6 +2504,7 @@ function defineProgram<C extends Context, T>(
 			core: commands.slice(loaded.length).map(nameOf),
 			exits: exitsOf(spec),
 			variables: config.variables ?? [],
+			...(records === undefined ? {} : { records }),
 			versioned: spec.version !== undefined,
 			program: rooted(held),
 			commands,
@@ -2540,7 +2555,14 @@ function defineProgram<C extends Context, T>(
 		opts: RunProgramOptions<C, T> = {},
 	): Promise<number> => runWith(compiled, argv, opts);
 
-	const defined = { build, tree, run, reader, groupNames };
+	const defined = {
+		...(records === undefined ? {} : { records }),
+		build,
+		tree,
+		run,
+		reader,
+		groupNames,
+	};
 	declareWhole(defined, whole);
 	return defined;
 }
@@ -2553,8 +2575,17 @@ type NoViews = Readonly<Record<never, never>>;
  * names it presents them by. A name cli-core's own views hold is not
  * the program's to take.
  */
-export interface CommandsOptions<V extends Views> {
+export interface CommandsOptions<
+	V extends Views,
+	R extends string = string,
+> {
 	readonly views?: V & { readonly [K in keyof CoreViews]?: never };
+	/**
+	 * Every record the program's leaves read and write, each once: a
+	 * leaf that declares any other is refused as it is built, and the
+	 * program's description lists them.
+	 */
+	readonly records?: readonly R[];
 }
 
 /**
@@ -2572,22 +2603,31 @@ export interface Commands<
 		spec: Omit<ProgramSpec<C, T>, 'commands'> & {
 			readonly commands: readonly Member<C, R>[];
 		},
-	) => DefinedProgram<C, T>;
+	) => DefinedProgram<C, T, R>;
 	readonly present: Present<CoreViews & V>;
 }
 
 /** A program's config, waiting for the context its commands plan over. */
-export interface ConfiguredCommands<T, V extends Views = NoViews> {
+export interface ConfiguredCommands<
+	T,
+	V extends Views = NoViews,
+	R extends string = string,
+> {
 	/**
-	 * The builders, the program and `present` over the context `C`. `R`
-	 * names the program's records: a leaf of these builders declares no
-	 * other, and their groups and program take no command built over
-	 * others, so each `over` of one program names the same `R`.
+	 * The builders, the program and `present` over the context `C`. `O`
+	 * names the program's records, those `commands` was given unless it
+	 * names fewer: a leaf of these builders declares no other, and their
+	 * groups and program take no command built over others, so each
+	 * `over` of one program names the same records. Named here alone,
+	 * with no list given to `commands`, the records are a type and no
+	 * value: nothing lists them and no leaf is refused as it is built.
 	 */
-	over<
-		C extends Context = Context,
-		R extends string = string,
-	>(): Commands<C, T, V, R>;
+	over<C extends Context = Context, O extends R = R>(): Commands<
+		C,
+		T,
+		V,
+		O
+	>;
 }
 
 /**
@@ -2596,18 +2636,28 @@ export interface ConfiguredCommands<T, V extends Views = NoViews> {
  * from them, and `over` names the context once, so none is named
  * again.
  */
-export function commands<T, V extends Views = NoViews>(
+export function commands<
+	T,
+	V extends Views = NoViews,
+	const R extends string = string,
+>(
 	config: Config<T>,
-	{ views }: CommandsOptions<V> = {},
-): ConfiguredCommands<T, V> {
+	{ views, records }: CommandsOptions<V, R> = {},
+): ConfiguredCommands<T, V, R> {
 	const present = presenter(views);
+	const held = records === undefined ? undefined : [...records];
+	if (held !== undefined) assertDistinct(held);
 	return {
-		over: <
-			C extends Context = Context,
-			R extends string = string,
-		>(): Commands<C, T, V, R> => ({
-			...builders<C, R>(),
-			program: spec => defineProgram(config, spec),
+		over: <C extends Context = Context, O extends R = R>(): Commands<
+			C,
+			T,
+			V,
+			O
+		> => ({
+			// A leaf over fewer records is still held to the list given.
+			...builders<C, O>(held as readonly O[] | undefined),
+			program: spec =>
+				defineProgram(config, spec, held as readonly O[] | undefined),
 			present,
 		}),
 	};

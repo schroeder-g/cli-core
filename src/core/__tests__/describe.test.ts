@@ -85,7 +85,7 @@ const JSON_GLOBAL: FieldDescription = {
 	required: false,
 };
 
-const BUILDER_LEAF: LeafDescription = {
+const BUILDER_LEAF: LeafDescription<never> = {
 	path: ['i'],
 	spelling: 'pr i',
 	description: 'Build a command interactively, at a group.',
@@ -106,7 +106,7 @@ const BUILDER_LEAF: LeafDescription = {
 const COMPLETION_DESCRIPTION =
 	'Generate shell completion script or provide completions.';
 
-const COMPLETION_LEAF: LeafDescription = {
+const COMPLETION_LEAF: LeafDescription<never> = {
 	path: ['completion'],
 	spelling: 'pr completion',
 	description: COMPLETION_DESCRIPTION,
