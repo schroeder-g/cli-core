@@ -95,6 +95,24 @@ describe('a mistyped flag after a leaf’s argument word', () => {
 		);
 	});
 
+	test('is spelled only where the line it gives would be read: none past a word more than the leaf takes, nor for a flag left without its value', async () => {
+		expect(await run(['log', 'entry', 'stray', '--tsk', 'T1'])).toEqual(
+			await refused(['log'], 'stray', []),
+		);
+		expect(await run(['log', 'entry', '--amnd', 'stray'])).toEqual(
+			await refused(['log'], '--amnd', []),
+		);
+		expect(await run(['log', 'entry', '--tsk'])).toEqual(
+			await refused(['log'], '--tsk', []),
+		);
+		expect(
+			await run(['log', 'entry', '--tsk=T1', '--', 'stray']),
+		).toEqual(await refused(['log'], '--tsk=T1', []));
+		expect(await run(['log', 'entry', '--tsk=T1'])).toEqual(
+			await refused(['log'], '--tsk=T1', ['tk log entry --task=T1']),
+		);
+	});
+
 	test('is not looked for past a word a leaf that takes none was refused at', async () => {
 		expect(await run(['land', 'now', '--forc'])).toEqual(
 			await refused(['land'], 'now', []),

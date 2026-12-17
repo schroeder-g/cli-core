@@ -13,7 +13,7 @@ import {
 	near,
 	optionsOf,
 	spellingsFor,
-	takesWords,
+	wordsTaken,
 	withoutHint,
 } from '../spelling.ts';
 import type { RefusedRun } from '../spelling.ts';
@@ -260,7 +260,7 @@ describe('spellingsFor', () => {
 			valued,
 			stands: landedAt(argv, valued),
 			landing: { operands: [], ...landing },
-			leaf: { wordy: false },
+			leaf: { words: 0 },
 			verbs: [],
 			options: () => optionsOf([], ['--dry-run', '--config']),
 			...over,
@@ -316,22 +316,47 @@ describe('spellingsFor', () => {
 	});
 });
 
-describe('takesWords', () => {
-	test('answers whether a usage reads a word of its own, however deep', () => {
+describe('wordsTaken', () => {
+	test('answers the most words a usage reads, however deep: one per argument, the most of its alternatives, and no end for one that repeats or passes through', () => {
 		expect(
-			takesWords([
+			wordsTaken([
 				{ type: 'option', names: ['--fresh'] },
+				{ type: 'argument', metavar: 'KIND' },
 				{
 					type: 'optional',
 					terms: [{ type: 'argument', metavar: 'KEY' }],
 				},
 			]),
-		).toBe(true);
+		).toBe(2);
 		expect(
-			takesWords([
+			wordsTaken([
 				{ type: 'command', name: 'start' },
 				{ type: 'option', names: ['--owner'], metavar: 'OWNER' },
 			]),
-		).toBe(false);
+		).toBe(0);
+		expect(
+			wordsTaken([
+				{
+					type: 'exclusive',
+					terms: [
+						[{ type: 'argument', metavar: 'ONE' }],
+						[
+							{ type: 'argument', metavar: 'ONE' },
+							{ type: 'argument', metavar: 'TWO' },
+						],
+					],
+				},
+			]),
+		).toBe(2);
+		expect(
+			wordsTaken([
+				{
+					type: 'multiple',
+					terms: [{ type: 'argument', metavar: 'FILE' }],
+					min: 0,
+				},
+			]),
+		).toBe(Infinity);
+		expect(wordsTaken([{ type: 'passthrough' }])).toBe(Infinity);
 	});
 });
