@@ -2,14 +2,18 @@ import { describe, expect, test } from 'bun:test';
 
 import { object } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
-import { flag } from '@optique/core/primitives';
+import { optional, withDefault } from '@optique/core/modifiers';
+import type { Mode, Parser } from '@optique/core/parser';
+import { argument, flag, option } from '@optique/core/primitives';
+import { string } from '@optique/core/valueparser';
 
 import { copyOf } from '../../args/copy.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { nameOf } from '../command.ts';
 import type { Context } from '../command.ts';
+import { describeProgram } from '../describe.ts';
 import { effectsOf } from '../effects.ts';
-import type { Effects, Write } from '../effects.ts';
+import type { Effects, FlagOf, Write } from '../effects.ts';
 import { commands } from '../program.ts';
 import { config, run } from './fixture.ts';
 
@@ -36,6 +40,15 @@ const LINES = ['First, kept.', '  indented', '', 'after a blank'];
 const CLOSING = '\n\nThe program closes every page.\n\nExit codes: ';
 
 const FORCE = object({ force: flag('--force') });
+
+/** A flag, a valued option that may be absent, and two that are none. */
+const FIXING = object({
+	fix: option('--fix'),
+	dryOut: option('--dry-out'),
+	apply: optional(option('--apply', string({ metavar: 'PLAN' }))),
+	label: withDefault(option('--label', string()), 'none'),
+	target: argument(string({ metavar: 'TARGET' })),
+});
 
 const RECORDS = ['spec', 'task', 'handoff', 'board'] as const;
 
@@ -77,6 +90,20 @@ const drop = leaf({
 	plan: nothing,
 });
 
+const fix = leaf({
+	name: 'fix',
+	description: 'Check it, and fix it under --fix.',
+	args: FIXING,
+	effects: {
+		reads: ['spec'],
+		flags: {
+			'--fix': [...replaces('handoff', 'board'), ...appends('task')],
+			'--apply': removes('board'),
+		},
+	},
+	plan: nothing,
+});
+
 const show = leaf({
 	name: 'show',
 	description: 'Show it.',
@@ -104,6 +131,24 @@ const kept = program({
 	commands: [
 		land,
 		drop,
+		fix,
+		leaf({
+			name: 'mend',
+			description: 'Writes, and writes more under --fix.',
+			args: FIXING,
+			effects: {
+				writes: appends('task'),
+				flags: { '--fix': replaces('board'), '--dry-out': [] },
+			},
+			plan: nothing,
+		}),
+		leaf({
+			name: 'unflagged',
+			description: 'Declares an empty set of flags.',
+			args: FIXING,
+			effects: { reads: ['spec'], flags: {} },
+			plan: nothing,
+		}),
 		show,
 		plain,
 		empty,
@@ -381,6 +426,208 @@ describe("a program's records, named once as over's second type", () => {
 			}),
 		).toThrow(
 			"unnamed declares the record ledger, which is none of the program's: spec, task, handoff, board",
+		);
+	});
+});
+
+describe("a leaf's writes under a flag", () => {
+	test('print on the help page as a Writes with <flag>: line per flag, in the order declared, after the Reads: line', async () => {
+		expect(await help('fix')).toContain(
+			[
+				'',
+				'',
+				'Reads: spec',
+				'Writes with --fix: handoff (replaces), board (replaces), task (appends)',
+				'Writes with --apply: board (removes)',
+				'',
+				'The program closes every page.',
+			].join('\n'),
+		);
+	});
+
+	test("print after the leaf's own Writes: line, and a flag with no write prints none", async () => {
+		const page = await help('mend');
+		expect(page).toContain(
+			'\n\nWrites: task (appends)\nWrites with --fix: board (replaces)\n\nThe program closes every page.',
+		);
+		expect(page).not.toContain('Writes with --dry-out');
+		expect(await help('unflagged')).toContain(
+			'\n\nReads: spec\n\nThe program closes every page.',
+		);
+	});
+
+	test('are kept as declared, apart from the writes a run makes whatever its flags', () => {
+		const under = [...replaces('board')];
+		const late = leaf({
+			name: 'late',
+			description: 'Declares a flag whose writes change later.',
+			args: FIXING,
+			effects: { flags: { '--fix': under } },
+			plan: nothing,
+		});
+		under.push(...appends('task'));
+		expect(effectsOf(late)).toEqual({
+			flags: { '--fix': [{ record: 'board', mode: 'replaces' }] },
+		});
+		expect(effectsOf(fix)?.writes).toBeUndefined();
+	});
+
+	test('are described by describeProgram and help --json under flags, beside reads and writes', async () => {
+		const leaves = (await describeProgram(kept)).leaves;
+
+		const effectsAt = (name: string) =>
+			leaves.find(({ path }) => path[0] === name)?.effects;
+
+		expect(effectsAt('fix')).toEqual({
+			reads: ['spec'],
+			flags: {
+				'--fix': [
+					{ record: 'handoff', mode: 'replaces' },
+					{ record: 'board', mode: 'replaces' },
+					{ record: 'task', mode: 'appends' },
+				],
+				'--apply': [{ record: 'board', mode: 'removes' }],
+			},
+		});
+		expect(Object.keys(effectsAt('fix')?.flags ?? {})).toEqual([
+			'--fix',
+			'--apply',
+		]);
+		expect(effectsAt('mend')).toEqual({
+			writes: [{ record: 'task', mode: 'appends' }],
+			flags: {
+				'--fix': [{ record: 'board', mode: 'replaces' }],
+				'--dry-out': [],
+			},
+		});
+		expect(effectsAt('unflagged')).toEqual({
+			reads: ['spec'],
+			flags: {},
+		});
+		expect(effectsAt('land')).toEqual(DECLARED);
+		const { stdout } = await runCaptured(
+			kept.run,
+			['help', 'fix', '--json'],
+			{ load: hermetic(config) },
+		);
+		expect(JSON.parse(stdout).leaves[0].effects).toEqual(
+			effectsAt('fix'),
+		);
+	});
+
+	test('leave effects that key no flag passing as before, through a helper generic over its args too', () => {
+		const wrapped = <M extends Mode, A extends Record<string, unknown>>(
+			args: Parser<M, A, unknown>,
+			effects: Effects<Kept>,
+		) =>
+			leaf({
+				name: 'wrapped',
+				description: 'Built by a helper.',
+				args,
+				effects,
+				plan: nothing,
+			});
+
+		expect(effectsOf(wrapped(FIXING, DECLARED_FILE))).toEqual(
+			DECLARED_FILE,
+		);
+	});
+
+	test('are found by help <word> as the records the leaf always writes are', async () => {
+		const { stdout } = await runCaptured(
+			kept.run,
+			['help', 'handoff'],
+			{
+				load: hermetic(config),
+			},
+		);
+		expect(stdout).toContain('kp fix');
+		expect(stdout).toContain('kp land');
+		expect(stdout).not.toContain('kp mend');
+	});
+
+	test("are keyed by the leaf's own flags: a key that is a boolean or may be absent, as typed, a camel-cased key in kebab case", () => {
+		type Flags = FlagOf<{
+			fix: boolean;
+			dryOut: boolean;
+			apply: string | undefined;
+			label: string;
+			counted: number;
+			forced: true;
+		}>;
+
+		const flags: Flags[] = ['--fix', '--dry-out', '--apply'];
+		// @ts-expect-error a value with a default is no flag
+		const labelled: Flags = '--label';
+		// @ts-expect-error a key is spelled in kebab case
+		const camel: Flags = '--dryOut';
+		// @ts-expect-error a value that is never absent is no flag
+		const forced: Flags = '--forced';
+		// @ts-expect-error args that parse no object have no flag
+		const none: FlagOf<string> = '--length';
+		expect(flags).toEqual(['--fix', '--dry-out', '--apply']);
+		expect([labelled, camel, forced, none]).toHaveLength(4);
+	});
+
+	test('name no flag the leaf lacks: it fails to type-check and is refused as the leaf is built', () => {
+		expect(() =>
+			// @ts-expect-error --fixed is no flag of the leaf
+			leaf({
+				name: 'stray',
+				description: 'Writes under a flag it has not.',
+				args: FIXING,
+				effects: { flags: { '--fixed': replaces('board') } },
+				plan: nothing,
+			}),
+		).toThrow(
+			'stray declares writes under --fixed, which is none of its flags: --fix, --dry-out, --apply, --label',
+		);
+		expect(() =>
+			leaf({
+				name: 'bare',
+				description: 'Takes no flag and writes under one.',
+				// @ts-expect-error a leaf with no args has no flag
+				effects: { flags: { '--fix': replaces('board') } },
+				plan: nothing,
+			}),
+		).toThrow('bare declares writes under --fix, and it has no flag');
+		// @ts-expect-error --label has a default, so giving it turns nothing on
+		const labelled = leaf({
+			name: 'labelled',
+			description: 'Writes under an option that is no flag.',
+			args: FIXING,
+			effects: { flags: { '--label': replaces('board') } },
+			plan: nothing,
+		});
+		expect(nameOf(labelled)).toBe('labelled');
+	});
+
+	test("name only the program's records, each write with its mode, refused as the leaf is built where the type is cast away", () => {
+		expect(() =>
+			// @ts-expect-error 'ledger' is no record of Kept
+			leaf({
+				name: 'ledger',
+				description: 'Writes a record the program does not keep.',
+				args: FIXING,
+				effects: {
+					flags: { '--fix': [{ record: 'ledger', mode: 'replaces' }] },
+				},
+				plan: nothing,
+			}),
+		).toThrow(
+			"ledger declares the record ledger, which is none of the program's: spec, task, handoff, board",
+		);
+		expect(() =>
+			// @ts-expect-error a write names its mode
+			leaf({
+				name: 'vague',
+				description: 'Writes under a flag and says not how.',
+				args: FIXING,
+				effects: { flags: { '--fix': ['board'] } },
+				plan: nothing,
+			}),
+		).toThrow(
+			'vague declares a write of board under --fix with no mode: replaces, appends or removes',
 		);
 	});
 });

@@ -41,11 +41,14 @@ export type {
 	GroupDescription,
 	LeafDescription,
 	ProgramDescription,
+	WriteCondition,
 	WriteDescription,
 } from './core/describe.ts';
 export { effectsOf, writing } from './core/effects.ts';
 export type {
 	Effects,
+	FlagOf,
+	FlagWrites,
 	Write,
 	WriteMode,
 	Writing,
