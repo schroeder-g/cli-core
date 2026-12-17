@@ -322,6 +322,21 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 */
 	readonly fallback?: Fallback<C, unknown, S>;
 	/**
+	 * Rewrites each argv a caller hands in, globals included, before it
+	 * is routed: `run`'s, a screen's `program.run` and the builder's
+	 * assembled form, once each, never an argv cli-core derives. A
+	 * completion request hands it the words between the shell and the
+	 * word being completed, which stays as typed. `purpose` is what
+	 * routing reads of the argv as handed in. Its answer is rewritten
+	 * no further, so it must leave that answer as it is. A `Refusal` it
+	 * throws ends the run as a refusal; any other throw exits 1.
+	 */
+	readonly words?: (
+		argv: readonly string[],
+		run: ProgramRun<S>,
+		purpose: Purpose,
+	) => readonly string[];
+	/**
 	 * `false` prints `Find a command: <name> help <word>` on no help page
 	 * and after no refusal, and `Every command: …` on no root page;
 	 * `help <word>` and `help --all` still answer.
@@ -565,6 +580,14 @@ interface Compiled<C extends Context, T, S = undefined> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
+	/**
+	 * What `argv`'s words ask of the commands they name, as `load` reads
+	 * them.
+	 */
+	readonly routing: (
+		argv: readonly string[],
+		onTerminal: boolean,
+	) => { readonly purpose: Purpose };
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
 	/**
@@ -1952,17 +1975,52 @@ interface Reentered<C extends Context> {
 }
 
 /**
- * One run of `argv`, its suggesters in the run's surroundings; the
- * builder's argv runs again under the program and the session it was
- * assembled in.
+ * `argv` as the program's `words` rewrites it, or the code what it
+ * threw ends the run on. A completion request's shell and the word it
+ * completes are kept as typed.
  */
-const runWith = <C extends Context, T, S>(
+async function rewritten<C extends Context, T, S>(
 	running: Running<C, T, S>,
 	argv: readonly string[],
 	opts: RunProgramOptions<C, T, S>,
+	reentered: Reentered<C> | undefined,
+): Promise<readonly string[] | number> {
+	const { spec, run } = running;
+	if (spec.words === undefined) return argv;
+	// What the rewrite logs, or what it throws, goes where the run's does.
+	const { writers } = await starting(spec, argv, opts, reentered);
+	try {
+		if (!asksCompletion(argv))
+			return spec.words(
+				argv,
+				run,
+				running.routing(argv, interactive(run, 'screen')).purpose,
+			);
+		const completing = argv.slice(0, -1);
+		return [
+			...completing.slice(0, 2),
+			...spec.words(completing.slice(2), run, 'complete'),
+			...argv.slice(-1),
+		];
+	} catch (error) {
+		return ended(error, running, asksJson(spec, argv), writers);
+	}
+}
+
+/**
+ * One run of the argv a caller handed in, as `words` rewrites it, its
+ * suggesters in the run's surroundings; the builder's argv runs again
+ * under the program and the session it was assembled in.
+ */
+async function runWith<C extends Context, T, S>(
+	running: Running<C, T, S>,
+	given: readonly string[],
+	opts: RunProgramOptions<C, T, S>,
 	reentered?: Reentered<C>,
-): Promise<number> =>
-	surroundedBy(
+): Promise<number> {
+	const argv = await rewritten(running, given, opts, reentered);
+	if (typeof argv === 'number') return argv;
+	return surroundedBy(
 		{
 			env: running.run.env,
 			cwd: running.run.cwd,
@@ -1977,6 +2035,7 @@ const runWith = <C extends Context, T, S>(
 		},
 		() => noting(running, argv, opts, reentered),
 	);
+}
 
 /**
  * Where the run's fallback takes `argv`: the argv it runs instead, or
@@ -2604,6 +2663,7 @@ function defineProgram<C extends Context, T, R extends string, S>(
 		config,
 		commands,
 		load,
+		routing,
 		builderLeaf,
 		whole,
 		searched,
