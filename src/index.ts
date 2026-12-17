@@ -19,7 +19,7 @@ export {
 } from './core/argv.ts';
 export type { ArgvReader, DeclaredGlobals } from './core/argv.ts';
 export { cli } from './core/cli.ts';
-export type { Kit, Types } from './core/cli.ts';
+export type { Kit, KitSpec, KitTypes, Types } from './core/cli.ts';
 export * from './core/command.ts';
 export {
 	commandAt,

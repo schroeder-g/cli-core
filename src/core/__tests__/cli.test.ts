@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 
 import type { SourceContext } from '@optique/core/context';
+import { Text, useInput } from 'ink';
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
 import { z } from 'zod';
 
 import { string } from '../../args/index.ts';
 import {
 	assertAgentReady,
+	drive,
 	hermetic,
+	open,
 	runCaptured,
+	shown,
 } from '../../testing/index.ts';
+import type { Exit } from '../../ui/screen.ts';
 import { cli } from '../cli.ts';
 import type { Types } from '../cli.ts';
 import type {
@@ -17,12 +24,18 @@ import type {
 	Context,
 	Member,
 	Operand,
+	Screen,
 } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../describe.ts';
 import type { Effects } from '../effects.ts';
+import type { Fallback } from '../fallback.ts';
 import type { Plan } from '../plan.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type {
+	RunProgramOptions,
+	Session,
+	SessionFactory,
+} from '../program.ts';
 import type { ProgramRun } from '../run.ts';
 
 /** Whether `A` and `B` are one type, as the compiler judges it. */
@@ -30,6 +43,12 @@ type Equal<A, B> =
 	(<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2
 		? true
 		: false;
+
+/** Holds only where `A` is `true`: tsc judges it, and no test runs it. */
+type Expect<A extends true> = A;
+
+/** `A` with no member readonly, as a spread of it is typed. */
+type Spread<A> = { -readonly [P in keyof A]: A[P] };
 
 const config = defineConfig({
 	name: 'kit',
@@ -79,8 +98,8 @@ const contexts: readonly SourceContext[] = [
 	},
 ];
 
-// The kit as REQUIREMENTS.md writes it, with no type argument: `state`
-// before the `session` whose run reads it.
+// A kit with no type argument: `state` before the `session` whose run
+// reads it.
 const kit = cli({
 	config,
 	records: ['board', 'log'],
@@ -175,6 +194,113 @@ const program = kit.program({
 	},
 });
 
+/** The context the kit's session builds: cli-core's and its own fields. */
+type KitContext = Spread<
+	Context & { file: string; store: Store; session: number }
+>;
+
+type KitRecord = 'board' | 'log';
+
+// The kit's types, judged by `bun run type-check` alone (AC4.1, AC4.2).
+export type Inferred = [
+	Expect<Equal<T['Context'], KitContext>>,
+	Expect<Equal<T['Config'], typeof config.defaults>>,
+	Expect<Equal<T['Record'], KitRecord>>,
+	Expect<Equal<T['State'], Store>>,
+	Expect<Equal<T['ProgramRun'], ProgramRun<Store>>>,
+	Expect<Equal<T['Action'], Action<KitContext>>>,
+	Expect<Equal<T['Plan'], Plan<KitContext>>>,
+	Expect<
+		Equal<T['CommandParser'], CommandParser<KitContext, KitRecord>>
+	>,
+	Expect<Equal<T['Member'], Member<KitContext, KitRecord>>>,
+	Expect<Equal<T['Effects'], Effects<KitRecord>>>,
+	Expect<Equal<T['Session'], Session<KitContext>>>,
+	Expect<
+		Equal<
+			T['SessionFactory'],
+			SessionFactory<KitContext, typeof config.defaults, Store>
+		>
+	>,
+	Expect<
+		Equal<
+			T['RunProgramOptions'],
+			RunProgramOptions<KitContext, typeof config.defaults, Store>
+		>
+	>,
+	Expect<Equal<T['Screen'], Screen<KitContext>>>,
+	Expect<Equal<T['Fallback'], Fallback<KitContext, unknown, Store>>>,
+	Expect<Equal<(typeof kit)['config'], typeof config>>,
+];
+
+/**
+ * A kit whose `state` reads no run, written after `session`: read
+ * first whatever the order, so it infers.
+ */
+const sessionFirst = cli({
+	config,
+	session: ({ run }) => ({
+		context: base => ({ ...base, store: run.state }),
+	}),
+	state: () => new Store('/'),
+});
+
+/** A kit with no records and no state. */
+const bare = cli({
+	config,
+	session: () => ({ context: base => base }),
+});
+
+export type Defaulted = [
+	Expect<Equal<Types<typeof sessionFirst>['State'], Store>>,
+	Expect<Equal<Types<typeof sessionFirst>['Context']['store'], Store>>,
+	Expect<Equal<Types<typeof bare>['Record'], string>>,
+	Expect<Equal<Types<typeof bare>['State'], undefined>>,
+	Expect<Equal<Types<typeof bare>['Context'], Context>>,
+];
+
+/**
+ * `state` is written before `session`, always: a session that takes
+ * its argument fixes the state as `undefined` as it is read, whether it
+ * reads its run or not. NoInfer on its run changes nothing (tsc 5.9.3).
+ */
+export const outOfOrder = () => [
+	cli({
+		config,
+		session: ({ run }) => ({
+			context: base => ({ ...base, store: run.state }),
+		}),
+		// @ts-expect-error a session read first fixes the state as undefined
+		state: run => new Store(run.cwd),
+	}),
+	cli({
+		config,
+		session: ({ config: read }) => ({
+			context: base => ({ ...base, file: read().file }),
+		}),
+		// @ts-expect-error so does one that never reads its run
+		state: run => new Store(run.cwd),
+	}),
+];
+
+interface ProbeProps {
+	readonly label: string;
+	readonly onKey: (key: string) => void;
+}
+
+/** A kit's own view: its label, and each key it reads handed on. */
+function Probe({ label, onKey }: ProbeProps): ReactNode {
+	useInput(input => onKey(input));
+	return createElement(Text, null, label);
+}
+
+/** A kit that registers a view of its own. */
+const viewed = cli({
+	config,
+	views: { probe: () => Promise.resolve(Probe) },
+	session: () => ({ context: base => base }),
+});
+
 describe('cli infers the kit', () => {
 	test('a planner reads the config through the context, with no type argument', async () => {
 		const ran = await runCaptured(program.run, ['board', 'show'], {
@@ -183,89 +309,34 @@ describe('cli infers the kit', () => {
 		expect(ran).toEqual({ code: 0, stdout: 'kit.toml\n', stderr: '' });
 	});
 
-	test('a state written before the session infers; one that reads its run, written after, does not', () => {
-		// The session's run fixes `S` as it is read: a state that reads
-		// its own run is read after it, and its `S` is already undefined.
-		// NoInfer on the session's run changes nothing (tsc 5.9.3).
-		cli({
-			config,
-			session: ({ run }) => ({
-				context: base => ({ ...base, store: run.state }),
-			}),
-			// @ts-expect-error a session written first fixes `S` as undefined
-			state: run => new Store(run.cwd),
-		});
-		// A state that reads no run is read first, in either order.
-		const sessionFirst = cli({
-			config,
-			session: ({ run }) => ({
-				context: base => ({ ...base, store: run.state }),
-			}),
-			state: () => new Store('/'),
-		});
-		const inferred: [
-			Equal<Types<typeof sessionFirst>['State'], Store>,
-			Equal<Types<typeof sessionFirst>['Context']['store'], Store>,
-			Equal<T['State'], Store>,
-		] = [true, true, true];
-		expect(inferred).toEqual([true, true, true]);
+	test("a kit's config is the definition it was given", () => {
+		expect(kit.config).toBe(config);
 	});
 
-	test('a kit with no records or state types them as commands() does', () => {
-		const bare = cli({
-			config,
-			session: () => ({ context: base => base }),
-		});
-		const inferred: [
-			Equal<Types<typeof bare>['Record'], string>,
-			Equal<Types<typeof bare>['State'], undefined>,
-			Equal<Types<typeof bare>['Context'], Context>,
-		] = [true, true, true];
-		expect(inferred).toEqual([true, true, true]);
+	test('a kit presents a view it registered by its name', async () => {
+		const { result, screen } = await drive(
+			open((stdin, stdout) =>
+				viewed.present({
+					io: { stdin, stdout, stderr: stdout },
+					refusal: 'needs a terminal',
+					view: 'probe',
+					props: (exit: Exit<string>) => ({
+						label: 'probing the kit',
+						onKey: key => exit.done(key),
+					}),
+				}),
+			),
+			[shown('probing the kit', 'y')],
+		);
+		expect(screen).toContain('probing the kit');
+		expect(result).toBe('y');
 	});
 });
 
 describe('Types names what the kit is built over', () => {
-	type C = Parameters<typeof kit.notBuilt>[1];
-
-	test('each member is the kit type or the cli-core generic over it', () => {
-		const same: [
-			Equal<T['Context'], C>,
-			Equal<T['Context']['file'], string>,
-			Equal<T['Context']['store'], Store>,
-			Equal<T['Config'], typeof config.defaults>,
-			Equal<T['Record'], 'board' | 'log'>,
-			Equal<T['State'], Store>,
-			Equal<T['ProgramRun'], ProgramRun<Store>>,
-			Equal<T['Action'], Action<C>>,
-			Equal<T['Plan'], Plan<C>>,
-			Equal<T['CommandParser'], CommandParser<C, 'board' | 'log'>>,
-			Equal<T['Member'], Member<C, 'board' | 'log'>>,
-			Equal<T['Effects'], Effects<'board' | 'log'>>,
-		] = [
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-			true,
-		];
-		expect(same.every(Boolean)).toBe(true);
-	});
-
 	test("a kit program's run is typed by its state", async () => {
 		const states: Store[] = [];
-		const opts: RunProgramOptions<
-			T['Context'],
-			T['Config'],
-			T['State']
-		> = {
+		const opts: T['RunProgramOptions'] = {
 			load,
 			session: ({ run }) => ({
 				context: base => {
