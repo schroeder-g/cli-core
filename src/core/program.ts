@@ -159,7 +159,7 @@ import {
 import type { CompletionSpec } from './surroundings.ts';
 import { flushCompleted, invocationOf, reading } from './resolve.ts';
 import type { WordsRead } from './resolve.ts';
-import { disposed, programRun, STATE } from './run.ts';
+import { disposeState, programRun, STATE } from './run.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
@@ -269,7 +269,8 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 * Writes a refusal to stderr one line per `write`; by default `error:
 	 * <message>`, then its detail indented, control characters shown as
 	 * text. cli-core writes the report's `Try: ` lines after it: a writer
-	 * that prints them prints them twice.
+	 * that prints them prints them twice. `run` is the outer run the
+	 * refusal ends.
 	 */
 	readonly refusal?: (
 		report: RefusalReport,
@@ -279,7 +280,8 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	/**
 	 * The JSON document a refused `--json` run prints, in place of the
 	 * default. `undefined` prints none; a throw or an answer JSON cannot
-	 * hold prints the default. `thrown` is absent for a parse refusal.
+	 * hold prints the default. `thrown` is `undefined` for a parse
+	 * refusal; `run` is the outer run the refusal ends.
 	 */
 	readonly refusalJson?: (
 		report: RefusalReport,
@@ -356,14 +358,15 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 }
 
 /**
- * What sets up one run: the spec's, or a caller's over it. It is called
- * once per inner run, each handed the outer run.
+ * What sets up one run: the spec's, or a caller's over it. Each inner
+ * run that sets up its own calls it, handed the outer run; a screen's
+ * `program.run` and the builder's run reuse the session they opened in.
  */
 export type SessionFactory<
 	C extends Context,
 	T,
 	S = undefined,
-> = (run: {
+> = (given: {
 	readonly config: () => T;
 	readonly run: ProgramRun<S>;
 }) => Session<C>;
@@ -627,6 +630,31 @@ type Hooked<C extends Context, T, S> = Pick<
 	'spec' | 'run'
 >;
 
+/** A spec less the hooks a run is handed to: what its helpers read. */
+type Said<C extends Context> = Omit<
+	ProgramSpec<C, unknown>,
+	| 'refusal'
+	| 'refusalJson'
+	| 'session'
+	| 'fallback'
+	| 'words'
+	| typeof STATE
+>;
+
+/**
+ * A spec whose state's type is built: a state other than `undefined`
+ * comes with its factory, so no hook reads a state nothing built.
+ */
+type StatedSpec<C extends Context, T, S> = ProgramSpec<C, T, S>
+	& (undefined extends S
+		? unknown
+		: { readonly [STATE]: StateFactory<S> });
+
+/** What a program's runs share, its spec less the hooks. */
+type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
+	readonly spec: Said<C>;
+};
+
 /**
  * `argv` less each `--` that quotes an operand, and the word it quotes,
  * as the globals and the options are read.
@@ -644,9 +672,9 @@ const unquotedOf = <C extends Context>(
 	);
 
 /** The reader of an argv that knows the globals' options alone. */
-const globalsReader = <C extends Context, T, S>({
+const globalsReader = <C extends Context>({
 	globals,
-}: ProgramSpec<C, T, S>): ArgvReader =>
+}: Said<C>): ArgvReader =>
 	argvReader(valuedOptions(globalsOf(globals).usage), globals);
 
 /**
@@ -709,8 +737,8 @@ const opensBuilder = (
 	onTerminal: boolean,
 ) => onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
 
-const exitsOf = <C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+const exitsOf = <C extends Context>(
+	spec: Said<C>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
 
 /**
@@ -727,20 +755,17 @@ type Page = 'root' | 'group' | 'leaf';
 export const findCommandLine = (name: string): string =>
 	`Find a command: ${name} help <word>`;
 
-const searchLine = <C extends Context, T, S>({
+const searchLine = <C extends Context>({
 	name,
 	search,
-}: ProgramSpec<C, T, S>): string | undefined =>
+}: Said<C>): string | undefined =>
 	search === false ? undefined : findCommandLine(name);
 
 /**
  * What closes a help page of `spec`: its footer, then its exit codes,
  * a page that lists commands pointing to the search between them.
  */
-const closingOf = <C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
-	page: Page,
-) => {
+const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 	const { name } = spec;
 	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
@@ -814,8 +839,8 @@ const switchesJson = <C extends Context>(
 	&& !valuedOptions(leaf.usage).has(JSON_OPTION);
 
 /** The one reader of whether a run asks for JSON. */
-const asksJson = <C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+const asksJson = <C extends Context>(
+	spec: Said<C>,
 	argv: readonly string[],
 	{ valued, landed, parsed }: JsonPhase<C> = {},
 ): boolean => {
@@ -918,8 +943,8 @@ const verbsAt = <C extends Context>(
 
 // `--version` is read ahead of the first command word alone, so it is
 // spelled only for an option typed there that the root does not take.
-const mistypesRoot = <C extends Context, T, S>(
-	{ globals }: ProgramSpec<C, T, S>,
+const mistypesRoot = <C extends Context>(
+	{ globals }: Said<C>,
 	argv: readonly string[],
 	[first]: readonly number[],
 ): boolean =>
@@ -927,11 +952,8 @@ const mistypesRoot = <C extends Context, T, S>(
 		.slice(0, first)
 		.some(token => token.startsWith('-') && !isGlobal(token, globals));
 
-function refusedRun<C extends Context, T, S>(
-	{
-		spec,
-		builderLeaf,
-	}: Pick<Compiled<C, T, S>, 'spec' | 'builderLeaf'>,
+function refusedRun<C extends Context, T>(
+	{ spec, builderLeaf }: Pick<Shared<C, T>, 'spec' | 'builderLeaf'>,
 	{ program: { usage }, commands }: Pick<Whole, 'program' | 'commands'>,
 	argv: readonly string[],
 	landed: Landing<never>,
@@ -1332,8 +1354,8 @@ const describedPath = (
 		: undefined;
 
 /** `program` closed for `argv`: the variables on the root's page alone. */
-const closedFor = <C extends Context, T, S>(
-	{ spec, config }: Pick<Compiled<C, T, S>, 'spec' | 'config'>,
+const closedFor = <C extends Context, T>(
+	{ spec, config }: Pick<Shared<C, T>, 'spec' | 'config'>,
 	program: Program<C>,
 	argv: readonly string[],
 	read = argvReader(valuedOptions(program.usage), spec.globals),
@@ -1359,8 +1381,8 @@ const leavesUnder = (
  * words after it where they reach a leaf. No word typed is printed: an
  * operand is its metavar.
  */
-const nearSpellings = <C extends Context, T, S>(
-	compiled: Pick<Compiled<C, T, S>, 'spec' | 'builderLeaf'>,
+const nearSpellings = <C extends Context, T>(
+	compiled: Pick<Shared<C, T>, 'spec' | 'builderLeaf'>,
 	tree: Whole,
 	words: readonly string[],
 ): string[] => {
@@ -1516,8 +1538,8 @@ const streamsOf = (opts: Partial<Streams>): Streams => ({
  * What every parse of `spec`'s argv shares: its prose, help and
  * completion.
  */
-const sharedOptions = <C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+const sharedOptions = <C extends Context>(
+	spec: Said<C>,
 ): RunOptions => ({
 	programName: spec.name,
 	brief: prose(spec.brief),
@@ -1885,8 +1907,8 @@ async function parsedBy<C extends Context>(
 }
 
 /** The line `spec` writes before a run its resolvers completed. */
-const completedLine = <C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+const completedLine = <C extends Context>(
+	spec: Said<C>,
 	words: readonly string[],
 ): string =>
 	spec.completed?.(words) ?? `→ ${spec.name} ${shellLine(words)}`;
@@ -1895,13 +1917,16 @@ const completedLine = <C extends Context, T, S>(
  * A run's invocation of `argv`, and the line writers over its streams,
  * which write its completed line first when one is due.
  */
-function announcing<C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+function announcing<C extends Context>(
+	spec: Said<C>,
 	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
+	{
+		stdout,
+		stderr,
+		env,
+	}: Pick<ProgramRun, 'stdout' | 'stderr' | 'env'>,
 	reentered: Reentered<C> | undefined,
 ) {
-	const { stdout, stderr } = streamsOf(opts);
 	const invocation = invocationOf(
 		spec.name,
 		argv,
@@ -1910,10 +1935,8 @@ function announcing<C extends Context, T, S>(
 	);
 	return {
 		invocation,
-		writers: writersOver(
-			{ stdout, stderr },
-			opts.env ?? process.env,
-			() => flushCompleted(invocation),
+		writers: writersOver({ stdout, stderr }, env, () =>
+			flushCompleted(invocation),
 		),
 	};
 }
@@ -1922,14 +1945,14 @@ function announcing<C extends Context, T, S>(
  * A run's start: its invocation and writers, and its logging at the
  * level `argv`'s globals name, which is answered.
  */
-async function starting<C extends Context, T, S>(
-	spec: ProgramSpec<C, T, S>,
+async function starting<C extends Context>(
+	spec: Said<C>,
 	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
+	run: Pick<ProgramRun, 'stdout' | 'stderr' | 'env'>,
 	reentered?: Reentered<C>,
 	typed = argv,
 ) {
-	const announced = announcing(spec, argv, opts, reentered);
+	const announced = announcing(spec, argv, run, reentered);
 	const level = levelFromArgv(typed);
 	await configureLogging(level, announced.writers.err);
 	return { ...announced, level };
@@ -1993,16 +2016,10 @@ const completionOf = (argv: readonly string[]) =>
 async function attempted<C extends Context, T, S, V>(
 	hooked: Hooked<C, T, S>,
 	argv: readonly string[],
-	{
-		opts,
-		json,
-	}: {
-		readonly opts: RunProgramOptions<C, T, S>;
-		readonly json: boolean;
-	},
+	json: boolean,
 	attempt: (write: RefusalWriters) => Awaitable<V>,
 ): Promise<V | { readonly code: number }> {
-	const { writers } = await starting(hooked.spec, argv, opts);
+	const { writers } = await starting(hooked.spec, argv, hooked.run);
 	try {
 		return await attempt(writers);
 	} catch (error) {
@@ -2018,7 +2035,6 @@ async function attempted<C extends Context, T, S, V>(
 async function rewritten<C extends Context, T, S>(
 	running: Running<C, T, S>,
 	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
 ): Promise<
 	{ readonly argv: readonly string[] } | { readonly code: number }
 > {
@@ -2027,7 +2043,7 @@ async function rewritten<C extends Context, T, S>(
 	if (words === undefined) return { argv };
 	const json = asksJson(spec, argv);
 	// What the rewrite logs, or what it throws, goes where the run's does.
-	return attempted(running, argv, { opts, json }, () => {
+	return attempted(running, argv, json, () => {
 		const { purpose } = running.routing(
 			argv,
 			interactive(run, 'screen'),
@@ -2057,7 +2073,7 @@ async function runWith<C extends Context, T, S>(
 	opts: RunProgramOptions<C, T, S>,
 	reentered?: Reentered<C>,
 ): Promise<number> {
-	const rewrite = await rewritten(running, given, opts);
+	const rewrite = await rewritten(running, given);
 	if ('code' in rewrite) return rewrite.code;
 	const { argv } = rewrite;
 	const carried =
@@ -2113,7 +2129,6 @@ async function versioned<C extends Context, T, S>(
 		run,
 	}: Pick<Running<C, T, S>, 'spec' | 'commands' | 'run'>,
 	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
 ): Promise<number | undefined> {
 	const valued = valuedOptions(globalsOf(spec.globals).usage);
 	const [word = argv.length] = landedAt(argv, valued);
@@ -2123,7 +2138,7 @@ async function versioned<C extends Context, T, S>(
 	const { code } = await attempted(
 		{ spec, run },
 		root,
-		{ opts, json },
+		json,
 		async write => {
 			if (spec.version === undefined)
 				throw new Refusal(`${spec.name} declares no version`, {
@@ -2166,7 +2181,7 @@ async function noting<C extends Context, T, S>(
 ): Promise<number> {
 	const notes: FallbackNote<unknown>[] = [];
 	const code =
-		(await versioned(running, argv, opts))
+		(await versioned(running, argv))
 		?? (await runIn(running, argv, opts, reentered, notes));
 	const [note] = notes;
 	const {
@@ -2201,7 +2216,7 @@ function contexts<C extends Context, T, S>(
 		readonly prompts: { prompt(question: string): Promise<string> };
 	},
 ) {
-	const { stdin, stdout, stderr } = streamsOf(opts);
+	const { stdin, stdout, stderr } = run;
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
@@ -2271,15 +2286,15 @@ async function runIn<C extends Context, T, S>(
 	reentered: Reentered<C> | undefined,
 	notes: FallbackNote<unknown>[],
 ): Promise<number> {
-	const { spec, config, commands, load, builderLeaf } = running;
-	const { stdin, stdout, stderr, env, cwd } = running.run;
+	const { spec, config, commands, load, builderLeaf, run } = running;
+	const { stdin, stdout, stderr, env, cwd } = run;
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const prompts = lineReader(stdin, stderr);
 	// The lexical level serves what is logged before the parse. Ahead of
 	// the load each route is a stand-in, which knows its operand and none
 	// of its options; `typed` is read again over the tree loaded.
 	let typed = unquotedOf(commands, globalsReader(spec), argv);
-	const started = await starting(spec, argv, opts, reentered, typed);
+	const started = await starting(spec, argv, run, reentered, typed);
 	const { invocation, writers } = started;
 	const { out: writeOut, err: writeErr } = writers;
 
@@ -2548,7 +2563,7 @@ const builderOf = (
  */
 function defineProgram<C extends Context, T, R extends string, S>(
 	config: Config<T>,
-	spec: ProgramSpec<C, T, S>,
+	spec: StatedSpec<C, T, S>,
 	records: readonly R[] | undefined,
 ): DefinedProgram<C, T, R, S> {
 	const builderLeaf = spec.builder ?? BUILDER;
@@ -2617,13 +2632,13 @@ function defineProgram<C extends Context, T, R extends string, S>(
 		const [head] = words;
 		if (read.wantsHelp(argv)) return { purpose: 'help', words };
 		if (head === builderLeaf)
-			return { purpose: 'build', words: words.slice(1) };
+			return { purpose: 'builder', words: words.slice(1) };
 		if (
 			head === undefined
 			&& spec.screen === undefined
 			&& opensBuilder(read, argv, onTerminal)
 		)
-			return { purpose: 'build', words };
+			return { purpose: 'builder', words };
 		return { purpose: 'run', words };
 	};
 
@@ -2745,11 +2760,12 @@ function defineProgram<C extends Context, T, R extends string, S>(
 		};
 		const code = await runWith(running, argv, opts).catch(
 			async (error: unknown) => {
-				await disposed(running.run, FAILED);
+				await disposeState(running.run);
 				throw error;
 			},
 		);
-		return disposed(running.run, code);
+		const clean = await disposeState(running.run);
+		return clean || code !== 0 ? code : FAILED;
 	};
 
 	const defined = {

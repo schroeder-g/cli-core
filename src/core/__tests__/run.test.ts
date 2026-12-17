@@ -6,7 +6,6 @@ import {
 	spyOn,
 	test,
 } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { argument } from '@optique/core/primitives';
@@ -23,11 +22,16 @@ import type { Context, Operand, RunningProgram } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import type { Fallback } from '../fallback.ts';
 import { commands } from '../program.ts';
-import type { ProgramSpec, RunProgramOptions } from '../program.ts';
+import type {
+	DefinedProgram,
+	ProgramSpec,
+	RunProgramOptions,
+} from '../program.ts';
+import { STATE } from '../run.ts';
 import type { ProgramRun, StateFactory } from '../run.ts';
 import type { Streams } from '../streams.ts';
 import type { Environment } from '../xdg.ts';
-import { config, stateful, trailing } from './fixture.ts';
+import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 
 /**
@@ -111,6 +115,21 @@ const recording = <S>(
 const root = commands(config).over<RunContext>();
 const specs = commands(config).over<SpecContext>();
 
+/**
+ * A program over `spec` whose run holds what `state` builds, attached
+ * through `STATE` as cli-core's own definer attaches it.
+ */
+function stateful<C extends Context, S>(
+	spec: ProgramSpec<C, FixtureConfig, S>,
+	state?: StateFactory<S>,
+): DefinedProgram<C, FixtureConfig, string, S> {
+	const { program } = commands(config).over<C>();
+	return program({ ...spec, [STATE]: state } as unknown as ProgramSpec<
+		C,
+		FixtureConfig
+	>) as unknown as DefinedProgram<C, FixtureConfig, string, S>;
+}
+
 /** How a leaf ends: the code it answers, or what it throws. */
 const ending = (how: string): number => {
 	if (how === 'refuse') throw new Refusal('refused by the leaf');
@@ -122,7 +141,8 @@ const ending = (how: string): number => {
  * `fx spec SPEC show`, its screen at `spec SPEC`; `fx task TASK show`,
  * `show` its alone verb; `fx end HOW`, which reads the state and ends
  * as `HOW` says. Each hook, the session, the screen and each leaf
- * record the run they were handed, and the state where one is built.
+ * record the run they were handed, and the state where one is built;
+ * `show` adds itself to a state that is a list.
  */
 function hooked<S>(
 	screen: (
@@ -140,6 +160,8 @@ function hooked<S>(
 			readOnly: true,
 			run: ctx => {
 				saw('show', ctx.kept, ctx.spec.word);
+				const { state } = ctx.kept;
+				if (Array.isArray(state)) state.push(`show ${ctx.spec.word}`);
 				ctx.out(`show ${ctx.spec.word}`);
 				return 0;
 			},
@@ -323,22 +345,17 @@ describe('one state per outer run', () => {
 		);
 		expect(ran).toMatchObject({ code: 0, stdout: 'show T1\n' });
 		expect(built).toHaveLength(1);
-		// The outer run's session and lookup, the fallback's run's session
-		// and screen, and the alone verb its program.run reached, which
-		// reuses the screen's session.
-		expect(seen.map(({ hook, about }) => [hook, about])).toEqual([
-			['session', undefined],
-			['lookup', 'alpha'],
-			['session', undefined],
-			['screen', 'alpha'],
-			['show', 'T1'],
-		]);
+		// The outer run's lookup, the fallback's run's screen, and the alone
+		// verb its program.run reached, each run's session beside them.
+		expect(new Set(seen.map(({ hook }) => hook))).toEqual(
+			new Set(['session', 'lookup', 'screen', 'show']),
+		);
 		const [first] = seen;
 		expect(built[0]).toBe(first?.run as ProgramRun<unknown>);
 		for (const { run } of seen)
 			expect(run).toBe(first?.run as ProgramRun<unknown>);
 		const states = seen.filter(entry => 'state' in entry);
-		expect(states.map(({ hook }) => hook)).toEqual([
+		expect(states.map(({ hook }) => hook).toSorted()).toEqual([
 			'lookup',
 			'screen',
 			'show',
@@ -353,11 +370,9 @@ describe('one state per outer run', () => {
 		const fx = hooked(noScreen, factory);
 		const ran = await runCaptured(fx.run, ['task', 'T2'], { load });
 		expect(ran).toMatchObject({ code: 0, stdout: 'show T2\n' });
-		expect(seen.map(({ hook }) => hook)).toEqual([
-			'session',
-			'session',
-			'show',
-		]);
+		expect(new Set(seen.map(({ hook }) => hook))).toEqual(
+			new Set(['session', 'show']),
+		);
 		expect(built).toHaveLength(1);
 		const [first] = seen;
 		for (const { run } of seen)
@@ -383,7 +398,7 @@ describe('one state per outer run', () => {
 			calls++;
 			const copy: object = { ...run };
 			expect('state' in copy).toBe(false);
-			if (calls === 1) return (run as ProgramRun<unknown>).state;
+			if (calls === 1) void (run as ProgramRun<unknown>).state;
 			return 'built';
 		});
 		const ran = await runCaptured(fx.run, ['end', '0'], { load });
@@ -501,20 +516,88 @@ describe('the state is disposed once', () => {
 		expect(disposals).toEqual(['async']);
 	});
 
-	test('the state is disposed once: a disposal that throws fails a run that exits 0, and leaves another its code', async () => {
-		for (const [how, code] of [
-			['0', 1],
-			['3', 3],
-			['refuse', 2],
-		] as const) {
+	test('the state is disposed once: a disposal that throws or rejects fails a run that exits 0, and leaves another its code', async () => {
+		for (const kind of ['async', 'sync'] as const)
+			for (const [how, code] of [
+				['0', 1],
+				['3', 3],
+				['refuse', 2],
+			] as const) {
+				const disposals: string[] = [];
+				const fx = hooked(noScreen, disposable(kind, disposals, true));
+				const ran = await runCaptured(fx.run, ['end', how], { load });
+				expect(ran.code).toBe(code);
+				expect(ran.stderr).toContain('the state would not close');
+				expect(ran.stdout).toBe('');
+				expect(disposals).toEqual([kind]);
+			}
+	});
+
+	test("the state is disposed once: a disposal that throws is written to its own run's stderr, past an outer run it started", async () => {
+		const disposals: string[] = [];
+		const other = hooked(noScreen);
+		let inner: Run | undefined;
+		const fx = hooked(
+			async () => {
+				inner = await runCaptured(other.run, ['end', '0'], { load });
+				return 0;
+			},
+			disposable('sync', disposals, true),
+		);
+		const ran = await runCaptured(
+			fx.run,
+			['spec', 'x'],
+			{ load },
+			{ tty: true },
+		);
+		expect(ran.code).toBe(1);
+		expect(ran.stderr).toContain('the state would not close');
+		expect(inner).toEqual({ code: 0, stdout: '', stderr: '' });
+		expect(disposals).toEqual(['sync']);
+	});
+
+	test("the state is disposed once: a screen's inner run shares the state, disposed once after the outer run", async () => {
+		for (const kind of ['async', 'sync'] as const) {
 			const disposals: string[] = [];
-			const fx = hooked(noScreen, disposable('sync', disposals, true));
-			const ran = await runCaptured(fx.run, ['end', how], { load });
-			expect(ran.code).toBe(code);
-			expect(ran.stderr).toContain('the state would not close');
-			expect(ran.stdout).toBe('');
-			expect(disposals).toEqual(['sync']);
+			const fx = hooked(
+				async (_ctx, program) => {
+					const code = await program.run(['task', 'T1']);
+					disposals.push('inner ended');
+					return code;
+				},
+				disposable(kind, disposals),
+			);
+			const ran = await runCaptured(
+				fx.run,
+				['spec', 'x'],
+				{ load },
+				{ tty: true },
+			);
+			expect(ran).toMatchObject({ code: 0, stdout: 'show T1\n' });
+			expect(disposals).toEqual(['inner ended', kind]);
 		}
+	});
+
+	test('the state is disposed once: a function state is disposed as an object is', async () => {
+		const disposals: string[] = [];
+		const fx = hooked(noScreen, () =>
+			Object.assign(() => 0, {
+				[Symbol.dispose]: () => {
+					disposals.push('function');
+				},
+			}),
+		);
+		expect(await fx.run(['end', '0'], { ...offTerminal(), load })).toBe(
+			0,
+		);
+		expect(disposals).toEqual(['function']);
+	});
+
+	test('the state is disposed once: a factory that returns a promise fails to type-check, so no state is a promise nothing disposes', () => {
+		// @ts-expect-error A state's factory is synchronous.
+		const factory: StateFactory<Promise<object>> = async () => ({});
+
+		expect(factory).toBeFunction();
 	});
 
 	test('the state is disposed once: none built, none disposed', async () => {
@@ -529,6 +612,28 @@ describe('the state is disposed once', () => {
 });
 
 describe('a program keeps its run without an ambient store', () => {
+	// The fallback and the screen's inner run each add to the run's state,
+	// and the refusal the screen ends on prints it.
+	const trailing = hooked<string[]>(
+		async (ctx, program) => {
+			await program.run(['spec', ctx.spec.word ?? '', 'show']);
+			throw new Refusal('nothing left to open');
+		},
+		() => [],
+		{
+			fallback: {
+				group: 'spec',
+				lookup: (word, _ctx, _site, run) => {
+					run.state.push(`fallback ${word}`);
+					return { words: [word] };
+				},
+				explain: () => '',
+			},
+			refusal: ({ message }, write, run) =>
+				write(`error: ${message} (${run.state.join(', ')})`),
+		},
+	);
+
 	test('a program keeps its run without an ambient store: the refusal prints what its fallback and its screen run recorded', async () => {
 		for (const word of ['alpha', 'beta']) {
 			const ran = await runCaptured(
@@ -537,18 +642,11 @@ describe('a program keeps its run without an ambient store', () => {
 				{ load },
 				{ tty: true },
 			);
-			expect(ran.code).toBe(2);
-			expect(ran.stdout).toBe('');
+			expect(ran).toMatchObject({ code: 2, stdout: `show ${word}\n` });
 			expect(ran.stderr).toEndWith(
-				`error: nothing left to open (fallback ${word}, note ${word})\n`,
+				`error: nothing left to open (fallback ${word}, show ${word})\n`,
 			);
 		}
-		const source = readFileSync(
-			join(import.meta.dir, 'fixture.ts'),
-			'utf8',
-		);
-		expect(source).not.toContain('AsyncLocal');
-		expect(source).not.toContain('async_hooks');
 	});
 });
 

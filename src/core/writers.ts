@@ -7,7 +7,7 @@ import type { Environment } from './xdg.ts';
  * Whether `stream` takes colour: a terminal, and `NO_COLOR` unset or
  * empty.
  */
-const painted = (stream: OutputStream, env: Environment) =>
+export const painted = (stream: OutputStream, env: Environment) =>
 	stream.isTTY === true && !env.NO_COLOR;
 
 /**

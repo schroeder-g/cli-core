@@ -287,7 +287,7 @@ describe('words rewrites what a caller hands in', () => {
 		expect(built.screen).toContain('ran go -');
 		expect(built.screen).not.toContain('ran old');
 		expect(wp.called()).toEqual([
-			[['i', 'g'], 'build'],
+			[['i', 'g'], 'builder'],
 			[['g', 'old'], 'run'],
 		]);
 		wp.oneRun();
@@ -310,7 +310,7 @@ describe('words rewrites what a caller hands in', () => {
 		expect(built.screen).toContain('ran far moved');
 		expect(built.screen).not.toContain('ran g moved');
 		expect(wp.called()).toEqual([
-			[['-q', 'i', 'g'], 'build'],
+			[['-q', 'i', 'g'], 'builder'],
 			[['-q', 'g', 'moved'], 'run'],
 		]);
 		wp.oneRun();
