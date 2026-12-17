@@ -1,0 +1,13 @@
+---
+'@four7/cli-core': minor
+---
+
+Every hook a program declares is handed the run it serves, a `ProgramRun`, as its new last argument: `refusal(report, write, run)`, `refusalJson(report, thrown, run)`, a `Fallback`'s `lookup(word, ctx, site, run)`, `explain(note, run)` and `complete(word, around, run)`, and the session factory's `{ config, run }`. A `ProgramRun` is one call of a program's `run`: its streams, `env`, `cwd` and `colour`, as the caller passed them or else the process's, and the program's `state`, shared by every inner run the call starts. It is passed, never spread: a spread copy holds no state. `explain`'s second argument, which held the run's streams and environment, is now the run, which holds every field it held. No printed text and no JSON changes.
+
+`cli({ config, records, state, session })` declares a program's context once and answers its kit: the builders, `present`, the `config` and `program`, which takes the rest of the spec and no session of its own. The config's type, the records, the state and the context are inferred from what it is given, so none is named. `state` builds the state from the run the first time the run's `state` is read, once per call however many inner runs read it; a state that declares `Symbol.asyncDispose` or `Symbol.dispose` is disposed once as the call ends, and a disposal that throws is logged and turns an exit 0 into 1. `state` is written before `session`: a `state` that reads its run, written after the `session` that reads `run.state`, is a type error. `Types<typeof kit>` names what a kit was built over, `Context`, `Config`, `Record` and `State`, and `ProgramRun`, `Action`, `Plan`, `CommandParser`, `Member` and `Effects` over them. `Kit`, `StateFactory` and `Purpose` are exported as types.
+
+`ProgramSpec.words(argv, run, purpose)` rewrites each argv a caller hands in, globals included, before it is routed: `run`'s, a screen's `run(argv)` and the line the builder assembled, once each, never an argv cli-core derives. `purpose` is what routing reads of the argv as handed in, a `Purpose`. A completion request hands it the words before the one being completed, which stays as typed. A `Refusal` it throws ends the run as a refusal; any other throw exits 1.
+
+`describeProgram` and `assertAgentReady` take a program whatever state its runs hold.
+
+`commands(config).over()` and `ProgramSpec.session` still build and run a program, its hooks and its session handed a run whose `state` is `undefined`, and are deprecated in favour of `cli`. A caller's `RunProgramOptions.session` still replaces the program's session, a kit's included, and is not deprecated.
