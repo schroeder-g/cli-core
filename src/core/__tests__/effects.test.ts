@@ -192,6 +192,26 @@ describe("a leaf's declared effects", () => {
 		);
 	});
 
+	test('refuse a write that is no object in the same words, naming what was given', () => {
+		for (const [given, named] of [
+			[null, 'null'],
+			[undefined, 'undefined'],
+			[7, '7'],
+			[{}, 'undefined'],
+		] as const)
+			expect(() =>
+				leaf({
+					name: 'hollow',
+					description: 'Writes what is no record.',
+					// @ts-expect-error a write names its record and its mode
+					effects: { writes: [given] },
+					plan: nothing,
+				}),
+			).toThrow(
+				`hollow declares a write of ${named} with no mode: replaces, appends or removes`,
+			);
+	});
+
 	test('print one line alone on the help page where the leaf only reads', async () => {
 		const page = await help('show');
 		expect(page).toContain(

@@ -137,6 +137,12 @@ export const listedAs = (
 	built: boolean,
 ): string => (built ? description : `${description}${NOT_BUILT_MARK}`);
 
+/** `description` without the mark a listing closed it on, if any. */
+const unmarked = (description: string): string =>
+	description.endsWith(NOT_BUILT_MARK)
+		? description.slice(0, -NOT_BUILT_MARK.length)
+		: description;
+
 const described = (description: string, built: boolean): Message =>
 	doc(listedAs(description, built));
 
@@ -577,17 +583,31 @@ export function builders<C extends Context, R extends string = string>(
 			throw new Error(
 				`${name} reads an operand, ${operand.metavar}: refusingGroup builds no operand group`,
 			);
+		const nested = Object.entries(manifest.groups ?? {});
+		const [key, misnamed] =
+			nested.find(([word, inner]) => word !== inner.name) ?? [];
+		if (misnamed !== undefined)
+			throw new Error(
+				`${name} holds the group ${misnamed.name} under the key ${key}: a manifest keys each group by its name`,
+			);
 		return group({
 			name,
-			description,
+			description: unmarked(description),
 			aliases,
 			commands: [
 				...Object.entries(manifest.leaves).map(([word, about]) =>
-					leaf({ name: word, description: about, effects: {}, plan }),
+					leaf({
+						name: word,
+						description: unmarked(about),
+						effects: {},
+						plan:
+							(manifest.leavesBuilt?.[word]
+							?? about === unmarked(about))
+								? plan
+								: notBuilt,
+					}),
 				),
-				...Object.values(manifest.groups ?? {}).map(nested =>
-					refusingGroup(nested, plan),
-				),
+				...nested.map(([, inner]) => refusingGroup(inner, plan)),
 			],
 		});
 	};

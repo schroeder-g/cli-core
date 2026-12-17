@@ -576,7 +576,11 @@ export interface CommandBuilders<
 	 * The group `manifest` names, built from its words alone: each leaf
 	 * by its word and description, declaring that it touches no record
 	 * and planned by `plan`, which refuses, `notBuilt` say; each nested
-	 * group likewise. A manifest that names an operand is refused.
+	 * group likewise. A leaf the manifest says is not built, by
+	 * `leavesBuilt` or its description's mark, is planned by `notBuilt`
+	 * whatever `plan` is. A manifest that names an operand is refused,
+	 * and one that keys a group by other than its name. Nothing checks
+	 * that `plan` refuses.
 	 */
 	readonly refusingGroup: (
 		manifest: GroupManifest,

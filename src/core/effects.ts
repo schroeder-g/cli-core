@@ -74,10 +74,10 @@ export const assertModes = (
 	{ writes = [] }: Effects,
 ): void => {
 	for (const write of writes as readonly unknown[]) {
-		const { record, mode } =
-			typeof write === 'string'
-				? { record: write, mode: undefined }
-				: (write as Partial<Write>);
+		const { record, mode }: Partial<Write> =
+			typeof write === 'object' && write !== null
+				? write
+				: { record: String(write) };
 		if (!(WRITE_MODES as readonly unknown[]).includes(mode))
 			throw new Error(
 				`${leaf} declares a write of ${record} with no mode: ${WRITE_MODES.slice(0, -1).join(', ')} or ${WRITE_MODES.at(-1)}`,

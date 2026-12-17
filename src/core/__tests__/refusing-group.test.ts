@@ -118,6 +118,76 @@ describe('refusingGroup', () => {
 		});
 	});
 
+	test('keeps what a manifest says is not built: a leaf marked or named false in leavesBuilt is planned by notBuilt and marked once, whatever planner the rest take', async () => {
+		const mixed = program({
+			name: 'mx',
+			commands: [
+				refusingGroup(
+					{
+						name: 'shed',
+						description: 'Keep the tools. (not built)',
+						built: false,
+						leaves: {
+							open: 'Open it.',
+							lock: 'Lock it.',
+							sweep: 'Sweep it. (not built)',
+						},
+						leavesBuilt: { open: true, lock: false, sweep: false },
+					},
+					closed,
+				),
+			],
+			session,
+		});
+		const { leaves } = await describeProgram(mixed);
+		expect(
+			leaves
+				.filter(({ core }) => core !== true)
+				.map(({ spelling, description, built }) => [
+					spelling,
+					description,
+					built,
+				]),
+		).toEqual([
+			['mx shed open', 'Open it.', true],
+			['mx shed lock', 'Lock it.', false],
+			['mx shed sweep', 'Sweep it.', false],
+		]);
+		const { stdout } = await run(mixed, ['shed', '--help']);
+		expect(stdout).toContain('Sweep it. (not built)');
+		expect(stdout).not.toContain('(not built) (not built)');
+		expect(await run(mixed, ['shed', 'lock'])).toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining('not built yet') as string,
+		});
+		expect(await run(mixed, ['shed', 'open'])).toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining(
+				'the shed is closed for the winter',
+			) as string,
+		});
+	});
+
+	test('refuses a manifest whose groups hold one under a key that is not its name', () => {
+		expect(() =>
+			refusingGroup(
+				{
+					...SHED,
+					groups: {
+						rail: {
+							name: 'rack',
+							description: 'Hang the tools.',
+							leaves: { hang: 'Hang one.' },
+						},
+					},
+				},
+				notBuilt,
+			),
+		).toThrow(
+			'shed holds the group rack under the key rail: a manifest keys each group by its name',
+		);
+	});
+
 	test('refuses a manifest that names no leaf, as group does, and one that names an operand', () => {
 		expect(() =>
 			refusingGroup(
