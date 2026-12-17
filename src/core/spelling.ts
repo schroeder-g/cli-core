@@ -273,13 +273,18 @@ const isBundle = (names: ReadonlySet<string>, token: string): boolean =>
 		names.has(`-${letter}`),
 	);
 
-/** The first option not taken or word not read, whichever came first. */
+/**
+ * The first option not taken or word not read, whichever came first.
+ * A word past the name of a leaf that reads words is its argument, so
+ * an option not taken after it comes first too.
+ */
 function refusedAt(run: RefusedRun): number | undefined {
 	const { argv, stands, landing } = run;
 	const { names, valued } = run.options(landing.path);
 	const unread = stands[landing.read];
+	const pastWords = run.leaf?.wordy === true;
 	for (const [at, token] of argv.entries()) {
-		if (token === OPTIONS_END || at === unread) break;
+		if (token === OPTIONS_END || (at === unread && !pastWords)) break;
 		if (valued.has(argv[at - 1] ?? '')) continue;
 		if (
 			isFlag(token)
