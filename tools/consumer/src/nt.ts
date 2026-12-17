@@ -1,6 +1,8 @@
 #!/usr/bin/env -S bun --env-file=/dev/null
-import { commands, runMain } from '@four7/cli-core';
-import type { Context } from '@four7/cli-core';
+import { resolve } from 'node:path';
+
+import { cli, runMain } from '@four7/cli-core';
+import type { Types } from '@four7/cli-core';
 import {
 	argument,
 	message,
@@ -8,10 +10,6 @@ import {
 	string,
 } from '@four7/cli-core/args';
 import { defineConfig, verbatim, z } from '@four7/cli-core/config';
-
-interface NotesContext extends Context {
-	readonly file: string;
-}
 
 const config = defineConfig({
 	name: 'nt',
@@ -28,14 +26,41 @@ const config = defineConfig({
 	},
 });
 
-const { leaf, group, program, present } = commands(config, {
-	records: ['notes'],
-}).over<NotesContext>();
+/** The notes a run keeps, in files under the directory it started in. */
+class Notes {
+	constructor(private readonly cwd: string) {}
 
-const notes = async ({ file }: NotesContext): Promise<string[]> =>
-	(await Bun.file(file).exists())
-		? (await Bun.file(file).text()).split('\n').filter(Boolean)
-		: [];
+	async read(file: string): Promise<string[]> {
+		const kept = Bun.file(resolve(this.cwd, file));
+		return (await kept.exists())
+			? (await kept.text()).split('\n').filter(Boolean)
+			: [];
+	}
+
+	async write(file: string, notes: readonly string[]): Promise<void> {
+		await Bun.write(
+			resolve(this.cwd, file),
+			notes.map(note => `${note}\n`).join(''),
+		);
+	}
+}
+
+const kit = cli({
+	config,
+	records: ['notes'],
+	state: run => new Notes(run.cwd),
+	session: ({ config, run }) => ({
+		context: base => ({
+			...base,
+			file: config().file,
+			notes: run.state,
+		}),
+	}),
+});
+
+type T = Types<typeof kit>;
+
+const { leaf, group, program, present } = kit;
 
 const add = leaf({
 	name: 'add',
@@ -65,15 +90,15 @@ const list = leaf({
 		readOnly: true,
 		describe: () => ['print the notes'],
 		run: async ctx => {
-			for (const note of await notes(ctx))
+			for (const note of await ctx.notes.read(ctx.file))
 				ctx.stdout.write(`${note}\n`);
 			return 0;
 		},
 	}),
 });
 
-const tick = async (ctx: NotesContext): Promise<number> => {
-	const all = await notes(ctx);
+const tick = async (ctx: T['Context']): Promise<number> => {
+	const all = await ctx.notes.read(ctx.file);
 	let done: ReadonlySet<string> = new Set();
 	await present({
 		io: ctx,
@@ -95,12 +120,9 @@ const tick = async (ctx: NotesContext): Promise<number> => {
 		}),
 	});
 	if (done.size > 0)
-		await Bun.write(
+		await ctx.notes.write(
 			ctx.file,
-			all
-				.filter(note => !done.has(note))
-				.map(note => `${note}\n`)
-				.join(''),
+			all.filter(note => !done.has(note)),
 		);
 	return 0;
 };
@@ -116,9 +138,8 @@ const nt = program({
 			screen: tick,
 		}),
 	],
-	session: run => ({
-		context: base => ({ ...base, file: run.config().file }),
-	}),
+	words: argv =>
+		argv[0] === '+' ? ['notes', 'add', ...argv.slice(1)] : argv,
 });
 
 await runMain(nt.run);

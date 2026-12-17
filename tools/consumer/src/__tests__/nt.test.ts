@@ -54,6 +54,14 @@ describe("the README's program", () => {
 		});
 	});
 
+	test('`+` adds a note, as its words rewrite it', () => {
+		expect(nt(['+', 'buy milk']).code).toBe(0);
+		expect(nt(['notes', 'list'])).toEqual({
+			code: 0,
+			stdout: 'buy milk\n',
+		});
+	});
+
 	test('a dry run prints the step and adds nothing', () => {
 		const planned = nt(['--dry-run', 'notes', 'add', 'buy milk']);
 		expect(planned.code).toBe(0);

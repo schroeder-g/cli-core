@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { commands } from '@four7/cli-core';
-import type { Context } from '@four7/cli-core';
+import { cli } from '@four7/cli-core';
+import type { Types } from '@four7/cli-core';
 import {
 	argument,
 	message,
@@ -11,10 +11,6 @@ import {
 } from '@four7/cli-core/args';
 import { defineConfig, verbatim, z } from '@four7/cli-core/config';
 import type { Exit } from '@four7/cli-core/screen';
-
-export interface NotesContext extends Context {
-	readonly file: string;
-}
 
 /** The records the program's leaves read and write. */
 const RECORDS = ['notes', 'remote'] as const;
@@ -34,12 +30,25 @@ export const config = defineConfig({
 	},
 });
 
-const { leaf, group, program, present } = commands(config, {
+const kit = cli({
+	config,
 	views: {
 		notes: () => import('./View.tsx').then(module => module.View),
 	},
 	records: RECORDS,
-}).over<NotesContext>();
+	session: ({ config, run }) => ({
+		context: base => ({
+			...base,
+			root: run.cwd,
+			file: config().file,
+		}),
+	}),
+});
+
+/** The context the program's leaves plan over. */
+export type NotesContext = Types<typeof kit>['Context'];
+
+const { leaf, group, program, present } = kit;
 
 const add = leaf({
 	name: 'add',
@@ -140,11 +149,4 @@ export const nt = program({
 			},
 		},
 	],
-	session: run => ({
-		context: base => ({
-			...base,
-			root: process.cwd(),
-			file: run.config().file,
-		}),
-	}),
 });
