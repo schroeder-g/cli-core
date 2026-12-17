@@ -8,7 +8,7 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 import type { ValueParser } from '@optique/core/valueparser';
 
 import { copyOf, overriding } from '../args/copy.ts';
-import type { Effects, WriteMode, Writing } from './effects.ts';
+import type { Effects, FlagOf, WriteMode, Writing } from './effects.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
 import { markedComputed, markedSecret, overEntries } from './marks.ts';
@@ -375,9 +375,10 @@ export interface LeafSpec<
 	readonly tolerant?: true;
 	/**
 	 * The records it reads and writes, printed above `footer`; `{}` says
-	 * it touches none, which leaving it out does not.
+	 * it touches none, which leaving it out does not. Its `flags` key
+	 * writes by a flag of `args`.
 	 */
-	readonly effects?: Effects<R>;
+	readonly effects?: Effects<R, NoInfer<FlagOf<T>>>;
 }
 
 /** A leaf that takes no arguments and no options of its own. */

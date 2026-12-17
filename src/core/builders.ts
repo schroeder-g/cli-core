@@ -33,6 +33,7 @@ import type {
 } from './command.ts';
 import {
 	assertDeclares,
+	assertFlags,
 	assertModes,
 	declareEffects,
 	effectLines,
@@ -41,6 +42,7 @@ import {
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { flushCompleted, settled } from './resolve.ts';
+import { optionsOf } from './spelling.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -455,6 +457,7 @@ export function builders<C extends Context, R extends string = string>(
 		const plan = spec.plan as Planner<unknown, C>;
 		if (spec.effects !== undefined) {
 			assertModes(spec.name, spec.effects);
+			assertFlags(spec.name, spec.effects, optionsOf(args.usage).names);
 			if (records !== undefined)
 				assertDeclares(spec.name, spec.effects, records);
 		}

@@ -12,8 +12,13 @@ import {
 } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
-import { assertDeclares, effectsOf, recordsOf } from './effects.ts';
-import type { Effects, WriteMode } from './effects.ts';
+import {
+	assertDeclares,
+	effectsOf,
+	flagWrites,
+	recordsOf,
+} from './effects.ts';
+import type { Effects, Write, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
@@ -67,7 +72,15 @@ export interface WriteDescription<R extends string = string> {
 
 export interface EffectsDescription<R extends string = string> {
 	readonly reads?: readonly R[];
+	/** What a run writes whatever flags it is given. */
 	readonly writes?: readonly WriteDescription<R>[];
+	/**
+	 * What a run given each flag writes beside `writes`, keyed by the
+	 * flag as typed, in the order declared; absent where none was.
+	 */
+	readonly flags?: Readonly<
+		Record<string, readonly WriteDescription<R>[]>
+	>;
 }
 
 export interface LeafDescription<R extends string = string> {
@@ -202,15 +215,27 @@ const fieldOf = (field: Field): FieldDescription => {
 	};
 };
 
+const writesDescribed = (
+	writes: readonly Write[],
+): WriteDescription[] =>
+	writes.map(({ record, mode }) => ({ record, mode }));
+
 const effectsDescribed = ({
 	reads,
 	writes,
-}: Effects): EffectsDescription => ({
+	flags,
+}: Effects<string, string>): EffectsDescription => ({
 	...(reads === undefined ? {} : { reads: [...reads] }),
-	...(writes === undefined
+	...(writes === undefined ? {} : { writes: writesDescribed(writes) }),
+	...(flags === undefined
 		? {}
 		: {
-				writes: writes.map(({ record, mode }) => ({ record, mode })),
+				flags: Object.fromEntries(
+					flagWrites(flags).map(([flag, under]) => [
+						flag,
+						writesDescribed(under),
+					]),
+				),
 			}),
 });
 
@@ -428,20 +453,59 @@ export async function describeProgram<
 }
 
 /**
- * The leaves of `description` that declare `record` among the records
- * they read, or among those they write in any mode, in its order.
+ * Which writes of a leaf `leavesTouching` counts: `always`, those a run
+ * makes whatever flags it is given; `flagged`, those a run makes only
+ * given a flag, the record among no write of the first kind; `any`,
+ * either.
  */
-export const leavesTouching = <R extends string>(
+export type WriteCondition = 'always' | 'flagged' | 'any';
+
+const writesRecord = (
+	writes: readonly WriteDescription[] | undefined,
+	record: string,
+): boolean => writes?.some(write => write.record === record) === true;
+
+/**
+ * The leaves of `description` that declare `record` among the records
+ * they read, or among those they write in any mode, in its order. A
+ * write is counted under a flag too unless `when` says otherwise.
+ */
+export function leavesTouching<R extends string>(
+	description: ProgramDescription<R>,
+	record: NoInfer<R>,
+	how: 'reads',
+): LeafDescription<R>[];
+
+export function leavesTouching<R extends string>(
+	description: ProgramDescription<R>,
+	record: NoInfer<R>,
+	how: 'writes',
+	when?: WriteCondition,
+): LeafDescription<R>[];
+
+export function leavesTouching<R extends string>(
 	{ leaves }: ProgramDescription<R>,
 	record: NoInfer<R>,
 	how: 'reads' | 'writes',
-): LeafDescription<R>[] =>
-	leaves.filter(({ effects }) =>
-		how === 'reads'
-			? effects?.reads?.includes(record) === true
-			: effects?.writes?.some(write => write.record === record)
-				=== true,
-	);
+	when: WriteCondition = 'any',
+): LeafDescription<R>[] {
+	return leaves.filter(({ effects }) => {
+		if (how === 'reads')
+			return effects?.reads?.includes(record) === true;
+		const always = writesRecord(effects?.writes, record);
+		const flagged = Object.values(effects?.flags ?? {}).some(writes =>
+			writesRecord(writes, record),
+		);
+		switch (when) {
+			case 'always':
+				return always;
+			case 'flagged':
+				return flagged && !always;
+			default:
+				return always || flagged;
+		}
+	});
+}
 
 /**
  * Whether `words` are the path of a leaf of `description` or of a group

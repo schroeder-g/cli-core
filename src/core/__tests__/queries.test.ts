@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { object } from '@optique/core/constructs';
+import { option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 
 import type { Context } from '../command.ts';
@@ -68,6 +70,46 @@ const garden = program({
 	session,
 });
 
+const orchardBuilders = commands(config, {
+	records: ['tree', 'fruit'],
+}).over<Context>();
+
+const orchard = orchardBuilders.program({
+	name: 'oc',
+	commands: [
+		orchardBuilders.leaf({
+			name: 'pick',
+			description: 'Pick the fruit.',
+			effects: {
+				reads: ['tree'],
+				writes: orchardBuilders.appends('fruit'),
+			},
+			plan: nothing,
+		}),
+		orchardBuilders.leaf({
+			name: 'prune',
+			description: 'Look a tree over; cut it back under --hard.',
+			args: object({ hard: option('--hard') }),
+			effects: {
+				reads: ['tree'],
+				flags: { '--hard': orchardBuilders.removes('tree') },
+			},
+			plan: nothing,
+		}),
+		orchardBuilders.leaf({
+			name: 'graft',
+			description: 'Graft a tree, and again under --again.',
+			args: object({ again: option('--again') }),
+			effects: {
+				writes: orchardBuilders.replaces('tree'),
+				flags: { '--again': orchardBuilders.appends('tree') },
+			},
+			plan: nothing,
+		}),
+	],
+	session,
+});
+
 const spellings = (leaves: readonly { readonly spelling: string }[]) =>
 	leaves.map(({ spelling }) => spelling);
 
@@ -104,6 +146,51 @@ describe('leavesTouching', () => {
 		expect(
 			spellings(leavesTouching(printed, 'plot', 'writes')),
 		).toEqual(['gd plot sow', 'gd plot log']);
+	});
+});
+
+describe('leavesTouching, of writes a flag adds', () => {
+	test('counts a write under a flag as a write by default, apart from a read alone', async () => {
+		const described = await describeProgram(orchard);
+		expect(
+			spellings(leavesTouching(described, 'tree', 'writes')),
+		).toEqual(['oc prune', 'oc graft']);
+		expect(
+			spellings(leavesTouching(described, 'tree', 'reads')),
+		).toEqual(['oc pick', 'oc prune']);
+	});
+
+	test('answers, with always, the leaves whose every run writes the record, and with flagged those that write it only under a flag', async () => {
+		const described = await describeProgram(orchard);
+		expect(
+			spellings(leavesTouching(described, 'tree', 'writes', 'always')),
+		).toEqual(['oc graft']);
+		expect(
+			spellings(leavesTouching(described, 'tree', 'writes', 'flagged')),
+		).toEqual(['oc prune']);
+		expect(
+			spellings(leavesTouching(described, 'tree', 'writes', 'any')),
+		).toEqual(['oc prune', 'oc graft']);
+		expect(
+			spellings(
+				leavesTouching(described, 'fruit', 'writes', 'flagged'),
+			),
+		).toEqual([]);
+	});
+
+	test('reads a printed description as it reads the one answered, and takes no condition for a read, ignoring one where the type is cast away', async () => {
+		const printed = JSON.parse(
+			JSON.stringify(await describeProgram(orchard)),
+		) as ProgramDescription<'tree' | 'fruit'>;
+		expect(
+			spellings(leavesTouching(printed, 'tree', 'writes', 'flagged')),
+		).toEqual(['oc prune']);
+		expect(
+			spellings(
+				// @ts-expect-error a flag adds writes alone, so a read takes no condition
+				leavesTouching(printed, 'tree', 'reads', 'always'),
+			),
+		).toEqual(['oc pick', 'oc prune']);
 	});
 });
 
