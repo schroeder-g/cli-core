@@ -307,6 +307,8 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	/**
 	 * Sets up a run over `config`, which answers the config loaded so
 	 * far, and the outer run it serves.
+	 *
+	 * @deprecated Use `cli`, whose kit carries the program's session.
 	 */
 	readonly session: SessionFactory<C, T, S>;
 	/** How its completion requests run: their budget and warm work. */
@@ -2762,6 +2764,8 @@ export interface ConfiguredCommands<
 	 * `over` of one program names the same records. Named here alone,
 	 * with no list given to `commands`, the records are a type and no
 	 * value: nothing lists them and no leaf is refused as it is built.
+	 *
+	 * @deprecated Use `cli`, which declares the context once.
 	 */
 	over<C extends Context = Context, O extends R = R>(): Commands<
 		C,
