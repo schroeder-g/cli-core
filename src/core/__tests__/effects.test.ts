@@ -11,7 +11,7 @@ import { copyOf } from '../../args/copy.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { nameOf } from '../command.ts';
 import type { Context } from '../command.ts';
-import { describeProgram } from '../describe.ts';
+import { describeProgram } from '../help/describe.ts';
 import { effectsOf } from '../effects.ts';
 import type { Effects, FlagOf, Write } from '../effects.ts';
 import { programs } from './programs.ts';

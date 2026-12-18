@@ -1,26 +1,26 @@
-import { describe } from '../builder/fields.ts';
-import type { AnyParser, Field } from '../builder/fields.ts';
-import { operandsAsked } from '../builder/operands.ts';
-import { HELP_FLAGS, VERSION_OPTION } from './argv.ts';
+import { describe } from '../../builder/fields.ts';
+import type { AnyParser, Field } from '../../builder/fields.ts';
+import { operandsAsked } from '../../builder/operands.ts';
+import { HELP_FLAGS, VERSION_OPTION } from '../argv.ts';
 import {
 	declaredDescription,
 	listedAs,
 	screenAt,
-} from './tree/builders.ts';
-import { commandAt, membersOf, namesOf } from './tree/landing.ts';
-import type { CommandParser, Context } from './command.ts';
-import type { VariableDescription } from './config.ts';
+} from '../tree/builders.ts';
+import { commandAt, membersOf, namesOf } from '../tree/landing.ts';
+import type { CommandParser, Context } from '../command.ts';
+import type { VariableDescription } from '../config.ts';
 import {
 	assertDeclares,
 	effectsOf,
 	flagWrites,
 	recordsOf,
-} from './effects.ts';
-import type { Effects, Write, WriteMode } from './effects.ts';
-import type { ExitMeaning } from './exit.ts';
-import { leavesOf, spelled, isUnder } from './tree/leaves.ts';
-import type { Leaf } from './tree/leaves.ts';
-import type { DefinedProgram } from './spec.ts';
+} from '../effects.ts';
+import type { Effects, Write, WriteMode } from '../effects.ts';
+import type { ExitMeaning } from '../exit.ts';
+import { leavesOf, spelled, isUnder } from '../tree/leaves.ts';
+import type { Leaf } from '../tree/leaves.ts';
+import type { DefinedProgram } from '../spec.ts';
 
 interface FieldFacts {
 	readonly description?: string;

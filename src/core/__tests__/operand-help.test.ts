@@ -6,7 +6,7 @@ import type { RunOptions } from '@optique/run';
 import { HELP_FLAGS } from '../argv.ts';
 import { landing } from '../tree/landing.ts';
 import { Exit } from '../exit.ts';
-import { pageAcross } from '../operand-help.ts';
+import { pageAcross } from '../help/operand-help.ts';
 import { COMMANDS_SECTION, FLAGS_SECTION } from '../tree/synopsis.ts';
 import { operandProgram } from './operands.ts';
 

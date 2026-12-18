@@ -1,9 +1,9 @@
 import type { Context } from '../core/command.ts';
-import { describeProgram, fieldName } from '../core/describe.ts';
+import { describeProgram, fieldName } from '../core/help/describe.ts';
 import type {
 	FieldDescription,
 	LeafDescription,
-} from '../core/describe.ts';
+} from '../core/help/describe.ts';
 import type { DefinedProgram } from '../core/spec.ts';
 
 const NO_RECORDS =

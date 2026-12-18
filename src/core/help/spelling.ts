@@ -1,10 +1,10 @@
-import type { LandedOperand, Landing } from './tree/landing.ts';
-import { groupNameAt, OPTIONS_END, wordAt } from './landed.ts';
-import type { Leaf } from './tree/leaves.ts';
-import { isUnder } from './tree/leaves.ts';
-import { shellWord } from './plan.ts';
-import { namesSecret } from './tree/options.ts';
-import type { Options } from './tree/options.ts';
+import type { LandedOperand, Landing } from '../tree/landing.ts';
+import { groupNameAt, OPTIONS_END, wordAt } from '../landed.ts';
+import type { Leaf } from '../tree/leaves.ts';
+import { isUnder } from '../tree/leaves.ts';
+import { shellWord } from '../plan.ts';
+import { namesSecret } from '../tree/options.ts';
+import type { Options } from '../tree/options.ts';
 
 const MAX_EDITS = 2;
 

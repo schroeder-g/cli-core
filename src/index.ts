@@ -36,7 +36,7 @@ export {
 	describeProgram,
 	isCommandPath,
 	leavesTouching,
-} from './core/describe.ts';
+} from './core/help/describe.ts';
 export type {
 	EffectsDescription,
 	FieldDescription,
@@ -45,7 +45,7 @@ export type {
 	ProgramDescription,
 	WriteCondition,
 	WriteDescription,
-} from './core/describe.ts';
+} from './core/help/describe.ts';
 export { effectsOf, writing } from './core/effects.ts';
 export type {
 	Effects,

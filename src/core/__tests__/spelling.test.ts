@@ -6,7 +6,7 @@ import { runAsync } from '@optique/run';
 import { landedAt } from '../landed.ts';
 import { leavesOf } from '../tree/leaves.ts';
 import { markedSecret } from '../marks.ts';
-import { near, spellingsFor, withoutHint } from '../spelling.ts';
+import { near, spellingsFor, withoutHint } from '../help/spelling.ts';
 import {
 	isSecretEntry,
 	isSecretTerm,
@@ -14,7 +14,7 @@ import {
 	optionsOf,
 	wordsTaken,
 } from '../tree/options.ts';
-import type { RefusedRun } from '../spelling.ts';
+import type { RefusedRun } from '../help/spelling.ts';
 import { fixture } from './fixture.ts';
 
 const TREE = [

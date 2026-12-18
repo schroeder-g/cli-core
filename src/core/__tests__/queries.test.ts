@@ -9,8 +9,8 @@ import {
 	describeProgram,
 	isCommandPath,
 	leavesTouching,
-} from '../describe.ts';
-import type { ProgramDescription } from '../describe.ts';
+} from '../help/describe.ts';
+import type { ProgramDescription } from '../help/describe.ts';
 import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 

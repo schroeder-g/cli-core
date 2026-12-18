@@ -8,8 +8,8 @@ import {
 	usageError,
 } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
-import { declareWhole, describeProgram } from '../describe.ts';
-import type { FieldDescription } from '../describe.ts';
+import { declareWhole, describeProgram } from '../help/describe.ts';
+import type { FieldDescription } from '../help/describe.ts';
 import { Refusal } from '../errors.ts';
 import { programs } from './programs.ts';
 import type { ProgramSpec, VersionReport } from '../program.ts';

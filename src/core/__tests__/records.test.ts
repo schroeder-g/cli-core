@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { nameOf } from '../command.ts';
 import type { Context } from '../command.ts';
-import { describeProgram } from '../describe.ts';
+import { describeProgram } from '../help/describe.ts';
 import type {
 	LeafDescription,
 	ProgramDescription,
-} from '../describe.ts';
+} from '../help/describe.ts';
 import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 

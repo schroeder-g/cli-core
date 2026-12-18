@@ -36,7 +36,11 @@ import { operandsAsked } from '../builder/operands.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './tree/completion.ts';
-import { pageAcross, unexpected, unplaced } from './operand-help.ts';
+import {
+	pageAcross,
+	unexpected,
+	unplaced,
+} from './help/operand-help.ts';
 import type {
 	BuilderRequest,
 	DefinedProgram,
@@ -125,10 +129,10 @@ import {
 	leafLines,
 	matching,
 	VERSION_FLAG,
-} from './describe.ts';
+} from './help/describe.ts';
 import { assertDistinct, declareEffects } from './effects.ts';
 import { overEntries } from './marks.ts';
-import type { Whole } from './describe.ts';
+import type { Whole } from './help/describe.ts';
 import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, FAILED, REFUSED } from './exit.ts';
@@ -145,13 +149,13 @@ import {
 	refusalOf,
 	siteKey,
 	withoutHint,
-} from './spelling.ts';
+} from './help/spelling.ts';
 import {
 	isSecretEntry,
 	optionsOf,
 	wordsTaken,
 } from './tree/options.ts';
-import type { Known, RefusedRun } from './spelling.ts';
+import type { Known, RefusedRun } from './help/spelling.ts';
 import type { Options } from './tree/options.ts';
 import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
 import type { FallbackNote, FallbackRun } from './fallback.ts';

@@ -27,7 +27,7 @@ import type {
 	Screen,
 } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
-import { describeProgram } from '../describe.ts';
+import { describeProgram } from '../help/describe.ts';
 import type { Effects } from '../effects.ts';
 import type { Fallback } from '../fallback.ts';
 import type { Plan } from '../plan.ts';

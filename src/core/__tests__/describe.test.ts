@@ -15,12 +15,12 @@ import type {
 	Operand,
 } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
-import { describeProgram } from '../describe.ts';
+import { describeProgram } from '../help/describe.ts';
 import type {
 	FieldDescription,
 	LeafDescription,
 	ProgramDescription,
-} from '../describe.ts';
+} from '../help/describe.ts';
 import { Failure, Refusal, UsageError } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
 import { programs } from './programs.ts';
