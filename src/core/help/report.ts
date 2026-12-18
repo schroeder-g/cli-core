@@ -44,7 +44,7 @@ const errorJson = ({
 export type LineWriters = Pick<Context, 'out' | 'err'>;
 
 /** What a refusal's report reads: the spec's hooks, and the run. */
-interface RefusalHooks<S> {
+export interface RefusalHooks<S> {
 	readonly spec: Pick<
 		ProgramSpec<Context, unknown, S>,
 		'refusal' | 'refusalJson'

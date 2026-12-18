@@ -22,7 +22,7 @@ import {
 	reported,
 	writeUsageError,
 } from './help/report.ts';
-import type { LineWriters } from './help/report.ts';
+import type { LineWriters, RefusalHooks } from './help/report.ts';
 import {
 	pageAcross,
 	unexpected,
@@ -279,11 +279,6 @@ type Hooked<C extends Context, T, S> = Pick<
 	'spec' | 'run'
 >;
 
-/** What a program's runs share, its spec less the hooks. */
-type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
-	readonly spec: Said<C>;
-};
-
 const exitsOf = <C extends Context>(
 	spec: Said<C>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
@@ -355,8 +350,20 @@ const mistypesRoot = <C extends Context>(
 		.slice(0, first)
 		.some(token => token.startsWith('-') && !isGlobal(token, globals));
 
-function refusedRun<C extends Context, T>(
-	{ spec, builderLeaf }: Pick<Shared<C, T>, 'spec' | 'builderLeaf'>,
+/** What a refused run is spelled from: the spec, and the builder's leaf. */
+interface Refusing<C extends Context> {
+	readonly spec: Said<C>;
+	readonly builderLeaf: string;
+}
+
+/** What a refusal is spelled from, and what reports it. */
+interface Reporting<C extends Context, S>
+	extends Refusing<C>, RefusalHooks<S> {
+	readonly spec: Said<C> & RefusalHooks<S>['spec'];
+}
+
+function refusedRun<C extends Context>(
+	{ spec, builderLeaf }: Refusing<C>,
 	{ program: { usage }, commands }: Pick<Whole, 'program' | 'commands'>,
 	argv: readonly string[],
 	landed: Landing<never>,
@@ -409,7 +416,10 @@ function refusedRun<C extends Context, T>(
 
 /** What a run's refusal spells its operands from. */
 interface Spelt<C extends Context> {
-	readonly load: Compiled<C, unknown>['load'];
+	readonly load: (
+		argv: readonly string[],
+		onTerminal: boolean,
+	) => Promise<Loaded<C>>;
 	/** The tree the run loaded, and where its words landed in it. */
 	readonly tree: Loaded<C>;
 	readonly landed: Landing<C>;
@@ -520,11 +530,16 @@ interface UsageRefusals<C extends Context> {
 	) => (error: unknown) => Promise<number>;
 }
 
-function usageRefusals<C extends Context, T, S>(
-	compiled: Pick<
-		Running<C, T, S>,
-		'spec' | 'builderLeaf' | 'load' | 'run'
-	>,
+/**
+ * What a run's usage refusals read: a refusal's sources, and the
+ * loader.
+ */
+interface Misusing<C extends Context, S> extends Reporting<C, S> {
+	readonly load: Spelt<C>['load'];
+}
+
+function usageRefusals<C extends Context, S>(
+	compiled: Misusing<C, S>,
 	argv: readonly string[],
 	options: RunOptions,
 	write: LineWriters,
@@ -722,9 +737,15 @@ function closedBy<C extends Context>(
 	});
 }
 
+/** What closes a help page: the spec, and the config's variables. */
+interface Closing<C extends Context, T> {
+	readonly spec: Said<C>;
+	readonly config: Config<T>;
+}
+
 /** `program` closed for `argv`: the variables on the root's page alone. */
 const closedFor = <C extends Context, T>(
-	{ spec, config }: Pick<Shared<C, T>, 'spec' | 'config'>,
+	{ spec, config }: Closing<C, T>,
 	program: Program<C>,
 	argv: readonly string[],
 	read = argvReader(valuedOptions(program.usage), spec.globals),
@@ -750,8 +771,8 @@ const leavesUnder = (
  * words after it where they reach a leaf. No word typed is printed: an
  * operand is its metavar.
  */
-const nearSpellings = <C extends Context, T>(
-	compiled: Pick<Shared<C, T>, 'spec' | 'builderLeaf'>,
+const nearSpellings = <C extends Context>(
+	compiled: Refusing<C>,
 	tree: Whole,
 	words: readonly string[],
 ): string[] => {
@@ -775,15 +796,28 @@ const nearSpellings = <C extends Context, T>(
 	return [...new Set(lines)];
 };
 
+/** What a search reads: a refusal's sources, and the whole tree. */
+interface Searching<C extends Context, S> extends Reporting<C, S> {
+	readonly searched: () => Promise<
+		Whole & { readonly unloaded: string[] }
+	>;
+}
+
+/** What help reads past a search: the top-level commands, and the tree. */
+interface Helping<C extends Context, S> extends Searching<C, S> {
+	readonly commands: readonly CommandParser<C>[];
+	readonly whole: (
+		words?: readonly string[],
+		argv?: readonly string[],
+	) => Promise<Whole>;
+}
+
 /**
  * What `help <word>…` finds and `help --all` lists, as JSON or one line
  * a leaf. The text reads no leaf's page, so it runs no default.
  */
-async function found<C extends Context, T, S>(
-	compiled: Pick<
-		Running<C, T, S>,
-		'spec' | 'searched' | 'builderLeaf' | 'run'
-	>,
+async function found<C extends Context, S>(
+	compiled: Searching<C, S>,
 	words: readonly string[],
 	json: boolean,
 	write: LineWriters,
@@ -830,11 +864,8 @@ async function found<C extends Context, T, S>(
  * path, as JSON or one line each, or those its words find. None, and
  * nothing loaded, for any other argv.
  */
-async function helped<C extends Context, T, S>(
-	compiled: Pick<
-		Running<C, T, S>,
-		'spec' | 'commands' | 'builderLeaf' | 'whole' | 'searched' | 'run'
-	>,
+async function helped<C extends Context, S>(
+	compiled: Helping<C, S>,
 	argv: readonly string[],
 	{ commands }: Loaded<C>,
 	{ read, valued }: Reading,
