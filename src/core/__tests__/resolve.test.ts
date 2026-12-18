@@ -20,6 +20,7 @@ import {
 } from '../../testing/index.ts';
 import type {
 	Context,
+	Invocation,
 	Resolution,
 	Resolver,
 	Screen,
@@ -360,5 +361,188 @@ describe("a test context's invocation", () => {
 		expect(invocation.words).toEqual([]);
 		invocation.splice(0, ['a'], true);
 		expect(invocation.words).toEqual(['a']);
+	});
+
+	test('places no leaf and no operand', () => {
+		const { invocation } = testContext('/');
+		expect(invocation.leafAt).toBe(0);
+		expect(invocation.operands).toEqual([]);
+	});
+});
+
+/** Where the invocation places the leaf and its operands, as read now. */
+const placesOf = ({ leafAt, operands }: Invocation) => ({
+	leafAt,
+	operands: operands.map(({ group, word, at }) => ({
+		group,
+		word,
+		at,
+	})),
+});
+
+/**
+ * `nt book [BOOK] page [PAGE] show [--x]`, `show`'s planner handing the
+ * invocation to `planned` and `book`'s operand resolved by `resolve`.
+ */
+const paging = (
+	planned: (invocation: Invocation) => void,
+	resolve?: Resolver,
+) => {
+	const root = programs(config).over();
+	const inner = programs(config).over();
+	return root.program({
+		name: 'nt',
+		commands: [
+			root.operandGroup({
+				name: 'book',
+				description: 'Read one book.',
+				operand: { metavar: 'BOOK', value: string(), resolve },
+				commands: [
+					inner.operandGroup({
+						name: 'page',
+						description: 'Read one page.',
+						operand: { metavar: 'PAGE', value: string() },
+						commands: [
+							inner.leaf({
+								name: 'show',
+								description: 'Show it.',
+								args: object({ x: optional(option('--x')) }),
+								plan: (_, ctx) => {
+									planned(ctx.invocation);
+									return { readOnly: true, run: () => 0 };
+								},
+							}),
+						],
+						over: ctx => ctx,
+					}),
+				],
+				over: ctx => ctx,
+			}),
+		],
+		session: () => ({ context: base => base }),
+	});
+};
+
+describe('the invocation places the leaf and its operands', () => {
+	const placed = async (argv: readonly string[]) => {
+		const seen: unknown[] = [];
+		const ran = await runCaptured(
+			paging(invocation => seen.push(placesOf(invocation))).run,
+			[...argv],
+			opts,
+		);
+		expect(ran).toEqual({ code: 0, stdout: '', stderr: '' });
+		return seen;
+	};
+
+	test('past the options and a quoting --, in the words as typed', async () => {
+		expect(
+			await placed([
+				'book',
+				'alpha',
+				'page',
+				'--',
+				'-p2',
+				'show',
+				'--x',
+			]),
+		).toEqual([
+			{
+				leafAt: 6,
+				operands: [
+					{ group: ['book'], word: 'alpha', at: 1 },
+					{ group: ['book', 'page'], word: '-p2', at: 4 },
+				],
+			},
+		]);
+	});
+
+	test('each index one further behind an option ahead of them', async () => {
+		expect(
+			await placed(['-q', 'book', 'alpha', 'page', 'p2', 'show']),
+		).toEqual([
+			{
+				leafAt: 6,
+				operands: [
+					{ group: ['book'], word: 'alpha', at: 2 },
+					{ group: ['book', 'page'], word: 'p2', at: 4 },
+				],
+			},
+		]);
+	});
+
+	test("an operand left out with no word, where it goes after its group's name", async () => {
+		expect(await placed(['book', 'page', 'p2', 'show'])).toEqual([
+			{
+				leafAt: 4,
+				operands: [
+					{ group: ['book'], word: undefined, at: 1 },
+					{ group: ['book', 'page'], word: 'p2', at: 2 },
+				],
+			},
+		]);
+	});
+});
+
+describe("a splice keeps the invocation's positions current", () => {
+	test('at the outer operand, which reads the word, the leaf and the inner operand one further', async () => {
+		const seen: unknown[] = [];
+
+		const kept = (invocation: Invocation) =>
+			seen.push({
+				words: invocation.words.join(' '),
+				...placesOf(invocation),
+			});
+
+		const ran = await runCaptured(
+			paging(invocation => {
+				kept(invocation);
+				const [book] = invocation.operands;
+				invocation.splice(book?.at ?? -1, ['alpha'], true);
+				kept(invocation);
+				invocation.splice(invocation.words.length, ['--x'], false);
+				kept(invocation);
+			}).run,
+			['book', 'page', 'p2', 'show'],
+			opts,
+		);
+		expect(ran.code).toBe(0);
+		const operands = [
+			{ group: ['book'], word: 'alpha', at: 1 },
+			{ group: ['book', 'page'], word: 'p2', at: 3 },
+		];
+		expect(seen).toEqual([
+			{
+				words: 'book page p2 show',
+				leafAt: 4,
+				operands: [
+					{ group: ['book'], word: undefined, at: 1 },
+					{ group: ['book', 'page'], word: 'p2', at: 2 },
+				],
+			},
+			{ words: 'book alpha page p2 show', leafAt: 5, operands },
+			{ words: 'book alpha page p2 show --x', leafAt: 5, operands },
+		]);
+	});
+
+	test('a word starting with - spliced behind a --, each later position two further', async () => {
+		const seen: unknown[] = [];
+		const { resolver } = answering(picked('-b'));
+		const ran = await runCaptured(
+			paging(invocation => seen.push(placesOf(invocation)), resolver)
+				.run,
+			['book', 'page', 'p2', 'show'],
+			opts,
+		);
+		expect(seen).toEqual([
+			{
+				leafAt: 6,
+				operands: [
+					{ group: ['book'], word: '-b', at: 2 },
+					{ group: ['book', 'page'], word: 'p2', at: 4 },
+				],
+			},
+		]);
+		expect(ran.stderr).toBe('→ nt book -- -b page p2 show\n');
 	});
 });

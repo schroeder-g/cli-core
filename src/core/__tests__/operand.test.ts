@@ -824,6 +824,57 @@ describe('a screen past an operand', () => {
 	});
 });
 
+describe('over and the invocation name one operand', () => {
+	/** `nt note [NOTE] show`, its `over` keeping what it is handed. */
+	const noting = (seen: unknown[], resolve?: Resolver) => {
+		const { leaf, operandGroup, program } = programs(config).over();
+		return program({
+			name: 'nt',
+			commands: [
+				operandGroup({
+					name: 'note',
+					description: 'Read one note.',
+					operand: { metavar: 'NOTE', value: integer(), resolve },
+					commands: [
+						leaf({
+							name: 'show',
+							description: 'Show it.',
+							plan: () => ({ readOnly: true, run: () => 0 }),
+						}),
+					],
+					over: (ctx, operand) => {
+						seen.push({ operand, entry: ctx.invocation.operands[0] });
+						return ctx;
+					},
+				}),
+			],
+			session: () => ({ context: base => base }),
+		});
+	};
+
+	test.each([
+		['typed', ['note', '2', 'show'], undefined, 2],
+		['picked by its resolver', ['note', 'show'], picked('2'), 2],
+	] as const)('%s', async (_, argv, answer, value) => {
+		const seen: unknown[] = [];
+		const { resolver } = answering(answer);
+		const ran = await runCaptured(
+			noting(seen, resolver).run,
+			[...argv],
+			{
+				load: hermetic(config),
+			},
+		);
+		expect(ran.code).toBe(0);
+		expect(seen).toEqual([
+			{
+				operand: { word: '2', value },
+				entry: { group: ['note'], word: '2', at: 1 },
+			},
+		]);
+	});
+});
+
 test('an operand group throws as it is built when a verb it spares is none of its commands', () => {
 	const { leaf, operandGroup } = programs(config).over();
 	expect(() =>

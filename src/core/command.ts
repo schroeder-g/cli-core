@@ -73,6 +73,18 @@ export interface Invocation {
 	readonly program: string;
 	readonly words: readonly string[];
 	/**
+	 * Where in `words` the first word after the leaf's name stands,
+	 * re-read on each access; the words' length before the run reads its
+	 * tree. A spread copies the value it reads then.
+	 */
+	readonly leafAt: number;
+	/**
+	 * Each operand group's operand on the leaf's path, outermost first,
+	 * re-read on each access; none before the run reads its tree. A
+	 * spread copies the list it reads then.
+	 */
+	readonly operands: readonly InvokedOperand[];
+	/**
 	 * Inserts `words` at `at`; `completes` marks the run for its
 	 * completed line.
 	 */
@@ -81,6 +93,22 @@ export interface Invocation {
 		words: readonly string[],
 		completes: boolean,
 	): void;
+}
+
+/** An operand group's operand, as the invocation's words hold it. */
+export interface InvokedOperand {
+	/** The path to its group. */
+	readonly group: readonly string[];
+	/**
+	 * The word typed or spliced, a quoting `--` left out; none when left
+	 * out.
+	 */
+	readonly word: string | undefined;
+	/**
+	 * Where in `words` its word stands, past a quoting `--`, or where a
+	 * word for it goes: after its group's name.
+	 */
+	readonly at: number;
 }
 
 /** What a resolver is asked for: the metavar it fills and the words. */

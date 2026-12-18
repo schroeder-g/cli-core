@@ -1946,7 +1946,8 @@ async function starting<C extends Context>(
 
 /**
  * How a run over `commands` reads its words: whether a `--` ends the
- * options, quoting no operand, and where an operand left out goes.
+ * options, quoting no operand, and where the leaf's own words start
+ * and each operand on its path stands or goes.
  */
 function wordsRead<C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -1964,14 +1965,26 @@ function wordsRead<C extends Context>(
 			const quotes = landed.operands.filter(({ quoted }) => quoted);
 			return words.filter(word => word === '--').length > quotes.length;
 		},
-		operandAt: (argv, name) => {
+		placed: argv => {
 			const { at, landed } = landedIn(argv);
-			const left = landed.operands.find(
-				({ group, word }) =>
-					group.at(-1) === name && word === undefined,
+			// Each landed index mapped into the argv: a typed word past its
+			// quoting `--`, one left out after its group's name.
+			const operands = landed.operands.map(
+				({ group, word, quoted, at: landedOf }) => ({
+					group,
+					word,
+					at:
+						word === undefined
+							? (at[landedOf - 1] ?? -1) + 1
+							: (at[landedOf + (quoted ? 1 : 0)] ?? argv.length),
+				}),
 			);
-			const named = left === undefined ? undefined : at[left.at - 1];
-			return named === undefined ? undefined : named + 1;
+			const last = landed.operands.at(-1);
+			const endsOnOperand =
+				last?.word !== undefined
+				&& last.at + (last.quoted ? 1 : 0) === landed.read - 1;
+			const named = endsOnOperand ? last.at - 1 : landed.read - 1;
+			return { leafAt: (at[named] ?? -1) + 1, operands };
 		},
 	};
 }
