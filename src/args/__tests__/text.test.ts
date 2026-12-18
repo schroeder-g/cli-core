@@ -25,6 +25,7 @@ import {
 	stdin,
 	terminal,
 } from '../../testing/streams.ts';
+import type { StreamName } from '../../testing/streams.ts';
 import {
 	formatMessage,
 	message,
@@ -41,9 +42,12 @@ const NOTE = { description: message`The note.` };
 const OFF_TERMINAL =
 	'--note is needed off a terminal: --note <text>, or --note - to read it from stdin';
 
+// The reader alone: an absent text is judged when it is read.
+const LATER = { ...NOTE, absent: 'when-read' } as const;
+
 const dir = mkdtempSync(join(tmpdir(), 'cli-text-'));
 
-const note = object({ note: textOption('--note', NOTE) });
+const note = object({ note: textOption('--note', LATER) });
 
 afterAll(() => {
 	rmSync(dir, { recursive: true, force: true });
@@ -70,6 +74,37 @@ const typing = (env: Environment): TextSource => ({
 	stdout: screen(),
 	env: { PATH: process.env.PATH, ...env },
 });
+
+/**
+ * `act`'s result with the process's stdin, stdout and stderr on a
+ * terminal but for `off`; each stream's own `isTTY` is restored after.
+ */
+async function onProcessTerminal<T>(
+	off: StreamName | undefined,
+	act: () => Promise<T>,
+): Promise<T> {
+	const names = ['stdin', 'stdout', 'stderr'] as const;
+	const held = names.map(
+		name =>
+			[
+				name,
+				Object.getOwnPropertyDescriptor(process[name], 'isTTY'),
+			] as const,
+	);
+	for (const name of names)
+		Object.defineProperty(process[name], 'isTTY', {
+			value: name !== off,
+			configurable: true,
+		});
+	try {
+		return await act();
+	} finally {
+		for (const [name, descriptor] of held)
+			if (descriptor)
+				Object.defineProperty(process[name], 'isTTY', descriptor);
+			else delete (process[name] as { isTTY?: boolean }).isTTY;
+	}
+}
 
 const refusedBy = async (read: Promise<unknown>) => {
 	try {
@@ -132,7 +167,7 @@ describe('textOption', () => {
 
 	test('absent on a terminal, opens $EDITOR on a file with the suffix and reads what it saved', async () => {
 		const parser = object({
-			note: textOption('--note', { ...NOTE, suffix: '.md' }),
+			note: textOption('--note', { ...LATER, suffix: '.md' }),
 		});
 		const { note: read } = await parsed(parser, []);
 		const path = await read(
@@ -277,7 +312,7 @@ describe('a text option, absent, in a run', () => {
 		expect(await runCaptured(nt.run, ['note'], opts)).toEqual(
 			await usageError(nt.run, ['note'], neededOffTerminal, opts),
 		);
-		for (const piped of [['stdin'], ['stdout']] as const) {
+		for (const piped of [['stdin'], ['stdout'], ['stderr']] as const) {
 			const { code, stderr } = await runCaptured(
 				nt.run,
 				['note'],
@@ -349,13 +384,22 @@ describe('a text option, absent, in a run', () => {
 		).toEqual({ code: 0, stdout: 'written\n', stderr: '' });
 	});
 
-	test("'editor', parsed outside a run, leaves the terminal to be judged when the text is read", async () => {
+	test("'editor', parsed outside a run, judges the process's stdin, stdout and stderr", async () => {
 		const editor = object({
 			note: textOption('--note', { ...NOTE, absent: 'editor' }),
 		});
-		const { note: read } = await parsed(editor, []);
-		expect(read.given).toBe(false);
-		expect(await refusedBy(read(piped()))).toBe(OFF_TERMINAL);
+
+		const judged = (off?: StreamName) =>
+			onProcessTerminal(off, async () => {
+				const result = await parse(editor, []);
+				return result.success
+					? result.value.note.given
+					: formatMessage(result.error, { colors: false });
+			});
+
+		expect(await judged()).toBe(false);
+		for (const off of ['stdin', 'stdout', 'stderr'] as const)
+			expect(await judged(off)).toBe(OFF_TERMINAL);
 	});
 });
 
@@ -365,10 +409,16 @@ describe('textArgument', () => {
 		description: message`The note.`,
 	} as const;
 
-	const one = object({ note: textArgument(NOTE_ARGUMENT) });
+	const one = object({
+		note: textArgument({ ...NOTE_ARGUMENT, absent: 'when-read' }),
+	});
 
 	const rest = object({
-		note: textArgument({ ...NOTE_ARGUMENT, words: 'rest' }),
+		note: textArgument({
+			...NOTE_ARGUMENT,
+			absent: 'when-read',
+			words: 'rest',
+		}),
 	});
 
 	test('takes one word, trimmed, or - for stdin', async () => {
@@ -399,7 +449,11 @@ describe('textArgument', () => {
 			);
 		}
 		const suffixed = object({
-			note: textArgument({ ...NOTE_ARGUMENT, suffix: '.md' }),
+			note: textArgument({
+				...NOTE_ARGUMENT,
+				absent: 'when-read',
+				suffix: '.md',
+			}),
 		});
 		const { note: read } = await parsed(suffixed, []);
 		const path = await read(
