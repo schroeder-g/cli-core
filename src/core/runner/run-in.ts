@@ -151,7 +151,7 @@ export async function runIn<C extends Context, T, S>(
 			unparsed(tree, opened, landed),
 		);
 
-	const tree = (next: readonly string[], terminal = false) =>
+	const loadTree = (next: readonly string[], terminal = false) =>
 		opts.program
 			? Promise.resolve({ program: opts.program, commands })
 			: load(next, terminal);
@@ -164,14 +164,15 @@ export async function runIn<C extends Context, T, S>(
 		argv,
 		started,
 		options,
-		tree,
+		loadTree,
 		made,
 		typed: () => typed,
 	});
 
 	let json = asksJson(spec, argv, { at: 'typed' });
 	try {
-		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
+		const loaded =
+			reentered?.loaded ?? (await loadTree(argv, onTerminal));
 		// The tree this run parses, its loaded groups' options included.
 		const valued = valuedOptions(loaded.program.usage);
 		const read = argvReader(valued, spec.globals);

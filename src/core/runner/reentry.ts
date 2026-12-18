@@ -27,7 +27,7 @@ function runningOf<C extends Context>({
 	closed,
 	builderLeaf,
 	writeErr,
-	tree,
+	loadTree,
 	at,
 	globals,
 	again,
@@ -40,7 +40,7 @@ function runningOf<C extends Context>({
 	) => Program<C>;
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
-	readonly tree: TreeLoader<C>;
+	readonly loadTree: TreeLoader<C>;
 	readonly at: readonly string[];
 	/** The run's globals, which every argv it runs again carries. */
 	readonly globals: readonly string[];
@@ -56,7 +56,7 @@ function runningOf<C extends Context>({
 	) => Promise<number>;
 }): RunningProgram {
 	const atPath = async (path: readonly string[]) => {
-		const { program, commands } = await tree(path);
+		const { program, commands } = await loadTree(path);
 		const landed = landing(commands, path);
 		return {
 			program,
@@ -68,7 +68,7 @@ function runningOf<C extends Context>({
 
 	const page = async (path: readonly string[]) => {
 		const asked = [HELP, ...path];
-		const loaded = await tree(asked);
+		const loaded = await loadTree(asked);
 		return { ...loaded, program: closed(loaded.program, asked) };
 	};
 
@@ -79,10 +79,10 @@ function runningOf<C extends Context>({
 		argv,
 		run: words => again(argv(words)),
 		builder: async (path = []) =>
-			build(await tree([builderLeaf, ...path]), path),
+			build(await loadTree([builderLeaf, ...path]), path),
 		builds: async path => {
 			// Under the builder's leaf every route under the path loads.
-			const { commands } = await tree([builderLeaf, ...path]);
+			const { commands } = await loadTree([builderLeaf, ...path]);
 			const found = commandAt(commands, path);
 			return !!found && isBuilt(found);
 		},
@@ -113,7 +113,7 @@ export function reentries<C extends Context, T, S>({
 	argv,
 	started: { invocation, writers },
 	options,
-	tree,
+	loadTree,
 	made: { session, root, contextOf, lexical },
 	typed,
 }: {
@@ -127,7 +127,7 @@ export function reentries<C extends Context, T, S>({
 		readonly writers: Pick<Context, 'err'>;
 	};
 	readonly options: RunOptions;
-	readonly tree: TreeLoader<C>;
+	readonly loadTree: TreeLoader<C>;
 	/** The run's session, root, context and lexical context. */
 	readonly made: {
 		readonly session: Session<C>;
@@ -183,7 +183,7 @@ export function reentries<C extends Context, T, S>({
 				closed: (next, at) => closedFor(running, next, at),
 				builderLeaf,
 				writeErr: writers.err,
-				tree,
+				loadTree,
 				at: read.landed(invocation.words),
 				globals: read.optionTokens(typed()),
 				again: next => rerun(next, { session, root, completes: true }),

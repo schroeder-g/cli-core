@@ -34,12 +34,12 @@ const leavesUnder = (
  */
 const nearSpellings = <C extends Context>(
 	compiled: Refusing<C>,
-	tree: Whole,
+	whole: Whole,
 	words: readonly string[],
 ): string[] => {
-	const { commands } = tree;
+	const { commands } = whole;
 	const landed = landing(commands, words);
-	const attempt = refusedRun(compiled, tree, words, landed);
+	const attempt = refusedRun(compiled, whole, words, landed);
 	if (!attempt) return [];
 	const leaves = leavesOf(commands);
 	const after = words.slice(landed.read + 1);
@@ -83,15 +83,15 @@ async function found<C extends Context, S>(
 	write: LineWriters,
 ): Promise<number> {
 	const { spec, searched } = compiled;
-	const tree = await searched();
-	for (const command of tree.unloaded)
+	const whole = await searched();
+	for (const command of whole.unloaded)
 		write.err(`${spec.name}: ${command} does not load`);
 	const leaves =
 		words.length === 0
-			? leavesOf(tree.commands)
-			: matching(tree.commands, words);
+			? leavesOf(whole.commands)
+			: matching(whole.commands, words);
 	if (leaves.length === 0) {
-		const records = declaredRecords(tree.commands);
+		const records = declaredRecords(whole.commands);
 		const none = new Refusal(`no command matches ${words.join(' ')}`, {
 			detail:
 				records.length === 0
@@ -100,7 +100,7 @@ async function found<C extends Context, S>(
 							`Records a command reads or writes: ${records.join(', ')}`,
 						],
 			try: [
-				...nearSpellings(compiled, tree, words),
+				...nearSpellings(compiled, whole, words),
 				`${spec.name} ${HELP} ${ALL_OPTION}`,
 			],
 		});
@@ -114,7 +114,7 @@ async function found<C extends Context, S>(
 			});
 		throw none;
 	}
-	if (json) write.out(JSON.stringify(await described(tree, leaves)));
+	if (json) write.out(JSON.stringify(await described(whole, leaves)));
 	else for (const line of leafLines(spec.name, leaves)) write.out(line);
 	return 0;
 }
@@ -134,19 +134,19 @@ export async function helped<C extends Context, S>(
 	}: ReadArgv<C>,
 	write: LineWriters,
 ): Promise<number | undefined> {
-	const { spec, whole } = compiled;
+	const { spec, whole: wholeAt } = compiled;
 	// A `--` that quotes an operand ends no options: one past it counts.
 	const json = flagsJson(options, valued);
 	const words = helpWords(read, argv, HELP_ASIDES);
 	if (!words) {
 		if (!json || !flagsHelp(options, valued)) return undefined;
-		const tree = await whole(stood);
-		const landed = landing(tree.commands, stood);
+		const whole = await wholeAt(stood);
+		const landed = landing(whole.commands, stood);
 		if (landed.read < stood.length && !isLeaf(landed.command))
 			return undefined;
 		write.out(
 			JSON.stringify(
-				await described(tree, leavesUnder(tree, landed.path)),
+				await described(whole, leavesUnder(whole, landed.path)),
 			),
 		);
 		return 0;
@@ -158,11 +158,11 @@ export async function helped<C extends Context, S>(
 	if (!json && !all) return undefined;
 	if (first === undefined && !json)
 		return found(compiled, [], json, write);
-	const tree = await whole(words, argv);
-	const landed = landing(tree.commands, words);
+	const whole = await wholeAt(words, argv);
+	const landed = landing(whole.commands, words);
 	if (landed.read < words.length) return undefined;
-	const under = leavesUnder(tree, landed.path);
-	if (json) write.out(JSON.stringify(await described(tree, under)));
+	const under = leavesUnder(whole, landed.path);
+	if (json) write.out(JSON.stringify(await described(whole, under)));
 	else for (const line of leafLines(spec.name, under)) write.out(line);
 	return 0;
 }

@@ -87,11 +87,11 @@ export interface ProgramTree<C extends Context> {
 
 /** The tree for `argv`, each route it needs loaded. */
 export async function load<C extends Context>(
-	tree: ProgramTree<C>,
+	programTree: ProgramTree<C>,
 	argv: readonly string[],
 	onTerminal: boolean,
 ): Promise<Loaded<C>> {
-	const { spec, over, routing, loadedFor } = tree;
+	const { spec, over, routing, loadedFor } = programTree;
 	const { purpose, words } = routing(argv, onTerminal);
 	const loads = new Map<() => unknown, Promise<unknown>>();
 
@@ -157,14 +157,14 @@ function wholeOf<C extends Context>(
  * once, so what `load` answered for the same `argv` is read again.
  */
 export async function whole<C extends Context>(
-	tree: ProgramTree<C>,
+	programTree: ProgramTree<C>,
 	words: readonly string[] = [],
 	argv?: readonly string[],
 ): Promise<Whole> {
 	return wholeOf(
-		tree,
-		(argv ? tree.loadedFor.get(argv) : undefined)
-			?? (await routed(tree.spec.commands, words, {
+		programTree,
+		(argv ? programTree.loadedFor.get(argv) : undefined)
+			?? (await routed(programTree.spec.commands, words, {
 				purpose: 'describe',
 				above: [],
 			})),
@@ -176,11 +176,11 @@ export async function whole<C extends Context>(
  * not load, each left as its manifest tells it.
  */
 export async function searched<C extends Context>(
-	tree: ProgramTree<C>,
+	programTree: ProgramTree<C>,
 ): Promise<Whole & { readonly unloaded: string[] }> {
 	const unloaded: string[] = [];
 	const loaded = await Promise.all(
-		tree.spec.commands.map(async member => {
+		programTree.spec.commands.map(async member => {
 			const walk = (purpose: Purpose) =>
 				routed([member], [], { purpose, above: [] });
 
@@ -191,5 +191,5 @@ export async function searched<C extends Context>(
 			});
 		}),
 	);
-	return { ...wholeOf(tree, loaded.flat()), unloaded };
+	return { ...wholeOf(programTree, loaded.flat()), unloaded };
 }
