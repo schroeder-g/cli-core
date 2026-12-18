@@ -32,7 +32,7 @@ async function rewritten<C extends Context, T, S>(
 ): Promise<Rewritten> {
 	const { spec, run } = running;
 	const { words } = spec;
-	if (words === undefined) return { argv };
+	if (!words) return { argv };
 	const json = asksJson(spec, argv, { at: 'typed' });
 	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
@@ -56,7 +56,7 @@ async function rewritten<C extends Context, T, S>(
 			);
 
 		const completion = completionOf(argv);
-		if (completion === undefined) return { argv: handed(argv) };
+		if (!completion) return { argv: handed(argv) };
 		return {
 			argv: [
 				...completion.shell,
@@ -83,7 +83,7 @@ export async function runWith<C extends Context, T, S>(
 	if ('ended' in rewrite) return rewrite.ended;
 	const { argv } = rewrite;
 	const carried =
-		reentered === undefined || isEqual(argv, given)
+		!reentered || isEqual(argv, given)
 			? reentered
 			: { ...reentered, loaded: undefined };
 	return surroundedBy(
@@ -92,7 +92,7 @@ export async function runWith<C extends Context, T, S>(
 			cwd: running.run.cwd,
 			budget: running.spec.completion?.budget ?? COMPLETION_BUDGET,
 			request:
-				carried === undefined && asksCompletion(argv)
+				!carried && asksCompletion(argv)
 					? {
 							startedAt: opts.startedAt ?? Date.now(),
 							warm: running.spec.completion?.warm,
@@ -126,8 +126,7 @@ async function noting<C extends Context, T, S>(
 		spec: { fallback },
 		run,
 	} = running;
-	if (code !== REFUSED || note === undefined || fallback === undefined)
-		return code;
+	if (code !== REFUSED || !note || !fallback) return code;
 	run.stderr.write(`${fallback.explain(note, run)}\n`);
 	return code;
 }

@@ -32,7 +32,7 @@ export async function versioned<C extends Context, T, S>(
 		root,
 		json,
 		async write => {
-			if (spec.version === undefined)
+			if (!spec.version)
 				throw new Refusal(`${spec.name} declares no version`, {
 					try: commands.some(command =>
 						namesOf(command).includes(VERSION_COMMAND),

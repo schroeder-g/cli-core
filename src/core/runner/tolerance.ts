@@ -43,7 +43,7 @@ export function tolerance<T>(
 			...tolerated,
 			config: {
 				message,
-				readInstead: variables === undefined ? 'defaults' : 'variables',
+				readInstead: variables ? 'variables' : 'defaults',
 			},
 		};
 		return (

@@ -105,7 +105,7 @@ export async function runIn<C extends Context, T, S>(
 		...sharedOptions(spec, running.globals),
 		args: argv,
 		// Optique reads NO_COLOR only for the process's own stdout.
-		colors: opts.stdout === undefined ? undefined : writers.colour.out,
+		colors: opts.stdout ? writers.colour.out : undefined,
 		stdout: writeOut,
 		stderr: writeErr,
 		contextOptions: { load: loadConfig },
@@ -153,9 +153,9 @@ export async function runIn<C extends Context, T, S>(
 		);
 
 	const tree = (next: readonly string[], terminal = false) =>
-		opts.program === undefined
-			? load(next, terminal)
-			: Promise.resolve({ program: opts.program, commands });
+		opts.program
+			? Promise.resolve({ program: opts.program, commands })
+			: load(next, terminal);
 
 	// `typed` is read at each call, since `runIn` reassigns it once the
 	// tree loads.
@@ -192,7 +192,7 @@ export async function runIn<C extends Context, T, S>(
 			onTerminal,
 			context: () => lexical(typed),
 		});
-		if (fallen !== undefined) return await runIn(scope, fallen);
+		if (fallen) return await runIn(scope, fallen);
 
 		// Past help, a bare argv and help past an operand, the run reads
 		// where its words land, then answers the first step that takes them.
@@ -216,7 +216,7 @@ export async function runIn<C extends Context, T, S>(
 					() => displaced(closed, opened, landed),
 					async here => {
 						const shown = onTerminal ? screenOf(here) : undefined;
-						if (shown === undefined) return;
+						if (!shown) return;
 						return opening(
 							shown.screen,
 							read,
@@ -226,9 +226,7 @@ export async function runIn<C extends Context, T, S>(
 					},
 					async here => {
 						const alone = aloneOf(here);
-						return alone === undefined
-							? undefined
-							: runIn(scope, alone);
+						return alone ? runIn(scope, alone) : undefined;
 					},
 					// The operand a screen would refuse is refused off a terminal
 					// too.
@@ -269,19 +267,19 @@ export async function runIn<C extends Context, T, S>(
 					if (!read.bare(argv)) return;
 					if (!opensBuilder(read, argv, onTerminal))
 						return usage(closed, []);
-					return spec.screen === undefined
-						? reenter(loaded, read, [])
-						: opening(spec.screen, read);
+					return spec.screen
+						? opening(spec.screen, read)
+						: reenter(loaded, read, []);
 				},
 				async here => {
 					const helping = helpPastOperands(here);
-					return helping === undefined
-						? undefined
-						: helpAcross(options, closed, helping, {
+					return helping
+						? helpAcross(options, closed, helping, {
 								...writers,
 								misused,
 								globals: spec.globals,
-							});
+							})
+						: undefined;
 				},
 			],
 			landedIn,
@@ -303,12 +301,12 @@ async function fellBack<C extends Context, T, S>(
 	notes: FallbackNote<unknown>[],
 	reading: Omit<FallbackRun<C, S>, 'globals' | 'builderLeaf' | 'run'>,
 ): Promise<string[] | undefined> {
-	if (spec.fallback === undefined) return undefined;
+	if (!spec.fallback) return undefined;
 	const fell = await fallenBack(
 		spec.fallback,
 		{ ...reading, globals: spec.globals, builderLeaf, run },
 		argv,
 	);
-	if (fell !== undefined && 'note' in fell) notes.push(fell.note);
-	return fell !== undefined && 'argv' in fell ? fell.argv : undefined;
+	if (fell && 'note' in fell) notes.push(fell.note);
+	return fell && 'argv' in fell ? fell.argv : undefined;
 }

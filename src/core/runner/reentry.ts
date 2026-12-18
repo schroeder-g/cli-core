@@ -84,12 +84,11 @@ function runningOf<C extends Context>({
 			// Under the builder's leaf every route under the path loads.
 			const { commands } = await tree([builderLeaf, ...path]);
 			const found = commandAt(commands, path);
-			return found !== undefined && isBuilt(found);
+			return !!found && isBuilt(found);
 		},
 		asks: async path => {
 			const { program, commands, names, found } = await atPath(path);
-			if (found === undefined || membersOf(found) !== undefined)
-				return false;
+			if (!found || membersOf(found)) return false;
 			return (
 				operandsAsked(commands, path).length > 0
 				|| (await form(program, names)).some(field => field.required)
@@ -159,7 +158,7 @@ export function reentries<C extends Context, T, S>({
 			{ stdin, stdout, stderr },
 			loaded.commands,
 		);
-		if (assembled === undefined) return 0;
+		if (!assembled) return 0;
 		return rerun([...read.optionTokens(argv), ...assembled], {
 			loaded,
 			session,
