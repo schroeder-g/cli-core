@@ -36,7 +36,6 @@ import { withoutHint } from './spelling.ts';
 import { isSecretEntry } from '../tree/options.ts';
 import type { Loaded } from '../tree/whole.ts';
 
-/** What separates a help page's usage from the paragraphs under it. */
 const USAGE_LABEL = 'Usage:';
 
 const ERROR_LABEL = /^Error: /;
@@ -45,16 +44,13 @@ export const exitsOf = <C extends Context>(
 	spec: Said<C>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
 
-/**
- * What a help page is of: the root, a group, or a leaf, which lists no
- * command.
- */
+/** `leaf` is any page that lists no command. */
 type Page = 'root' | 'group' | 'leaf';
 
 /**
- * The line that points to the help search of the program `name`, as a
- * page that lists commands closes on it and a usage error ends on it:
- * `Find a command: <name> help <word>`, `<word>` written so.
+ * The line pointing to the help search of the program `name`. A page
+ * that lists commands closes on it and a usage error ends on it:
+ * `Find a command: <name> help <word>`, `<word>` printed literally.
  */
 export const findCommandLine = (name: string): string =>
 	`Find a command: ${name} help <word>`;
@@ -65,10 +61,6 @@ export const searchLine = <C extends Context>({
 }: Said<C>): string | undefined =>
 	search === false ? undefined : findCommandLine(name);
 
-/**
- * What closes a help page of `spec`: its footer, then its exit codes,
- * a page that lists commands pointing to the search between them.
- */
 const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 	const { name } = spec;
 	const exits = exitsOf(spec)
@@ -87,18 +79,16 @@ const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 	);
 };
 
-// Optique writes its own usage above an invalid help command whatever
-// aboveError says; the run writes the usage it reached instead.
+// Optique writes its own usage above an invalid help command despite
+// aboveError; the run writes the usage it reached instead.
 const isUsage = (line: string) =>
 	stripVTControlCharacters(line).startsWith(USAGE_LABEL);
 
-/** Optique's parse error, as it wrote it, plain and unlabelled. */
 export const parseError = (lines: readonly string[]) =>
 	stripVTControlCharacters(lines.join('\n'))
 		.trim()
 		.replace(ERROR_LABEL, '');
 
-/** `fragment`, a secret option's or argument's default and choices cut. */
 const unrevealing = (fragment: DocFragment): DocFragment =>
 	overEntries(fragment, entry =>
 		isSecretEntry(entry)
@@ -117,7 +107,6 @@ const variablesSection = (
 	})),
 });
 
-/** `fragment`, `--version` closing the flags where it lists them. */
 const listingVersion = (fragment: DocFragment): DocFragment =>
 	fragment.type === 'section' && fragment.title === FLAGS_SECTION
 		? {
@@ -133,8 +122,8 @@ const listingVersion = (fragment: DocFragment): DocFragment =>
 		: fragment;
 
 /**
- * `program`, each help page closed by `closing` after the command's own
- * footer, which Optique's footer option would replace.
+ * Appends `closing` after each page's own footer, which Optique's
+ * footer option would replace.
  */
 function closedBy<C extends Context>(
 	program: Program<C>,
@@ -166,13 +155,11 @@ function closedBy<C extends Context>(
 	});
 }
 
-/** What closes a help page: the spec, and the config's variables. */
 interface Closing<C extends Context, T> {
 	readonly spec: Said<C>;
 	readonly config: Config<T>;
 }
 
-/** `program` closed for `argv`: the variables on the root's page alone. */
 export const closedFor = <C extends Context, T>(
 	{ spec, config }: Closing<C, T>,
 	program: Program<C>,
@@ -190,10 +177,6 @@ export const closedFor = <C extends Context, T>(
 	);
 };
 
-/**
- * What every parse of `spec`'s argv shares: its prose, help and
- * completion.
- */
 export const sharedOptions = <C extends Context>(
 	spec: Said<C>,
 	globals: Pick<GlobalsReading, 'usage'>,
@@ -217,9 +200,8 @@ export const sharedOptions = <C extends Context>(
 });
 
 /**
- * The help page at `path` in `tree` as `help` prints it, with no
- * context; one past an operand group keeps each operand after its
- * group's name.
+ * The help page at `path` as `help` prints it, run with no context. A
+ * page past an operand group keeps each operand after its group's name.
  */
 export async function helpPage<C extends Context>(
 	options: RunOptions,
@@ -245,8 +227,8 @@ export async function helpPage<C extends Context>(
 }
 
 /**
- * The usage at `path`, to `write`: its help page's first paragraph,
- * less the brief the root opens on.
+ * The first paragraph of the help page at `path`, from its usage label
+ * on: the root's page opens on its brief.
  */
 export async function usageLine<C extends Context>(
 	options: RunOptions,
@@ -264,8 +246,9 @@ export async function usageLine<C extends Context>(
 }
 
 /**
- * `tree`'s parse of the run, Optique's error held for `misused`, which
- * writes the usage above it and the error less its hint.
+ * Runs `program`, dropping Optique's usage and holding its error: a
+ * refusal hands the error, less its hint, to `misused`; any other
+ * outcome writes it to stderr.
  */
 export async function parsedBy<C extends Context>(
 	program: Program<C>,

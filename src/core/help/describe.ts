@@ -28,10 +28,10 @@ interface FieldFacts {
 	readonly choices?: readonly string[];
 	/**
 	 * The text help prints for a literal default; never given for a
-	 * secret or for a computed one.
+	 * secret or a computed one.
 	 */
 	readonly default?: string;
-	/** Its default is computed by each run: no value of it is given. */
+	/** Each run computes its default, so no `default` is given. */
 	readonly computed?: true;
 	/** Of this field alone: one of several alternatives is not required. */
 	readonly required: boolean;
@@ -40,7 +40,7 @@ interface FieldFacts {
 	readonly secret?: true;
 }
 
-/** One operand, argument or flag; a key with nothing to say is left out. */
+/** A flag, operand, argument or passthrough; unset keys are omitted. */
 export type FieldDescription = FieldFacts
 	& (
 		| {
@@ -127,7 +127,7 @@ export interface ProgramDescription<R extends string = string> {
 
 const DESCRIPTION_VERSION = 1;
 
-/** `-h/--help` as every page and the globals list it. */
+/** Matches the `-h/--help` line every page prints. */
 const HELP_FLAG = {
 	kind: 'flag',
 	names: [...HELP_FLAGS],
@@ -135,7 +135,7 @@ const HELP_FLAG = {
 	required: false,
 } as const satisfies FieldDescription;
 
-/** `--version` as the root's page and the globals list it. */
+/** The one source of the root page's `--version` line. */
 export const VERSION_FLAG = {
 	kind: 'flag',
 	names: [VERSION_OPTION],
@@ -221,7 +221,6 @@ const effectsDescribed = ({
 		: {}),
 });
 
-/** A field's name: its flag names joined by `between`, else its metavar. */
 export const fieldName = (
 	{
 		names = [],
@@ -252,10 +251,7 @@ const groupsUnder = (
 		];
 	});
 
-/**
- * `whole` described over `leaves`: all of its tree's, or some. A leaf
- * its tree does not hold is a `TypeError`.
- */
+/** Rejects with a `TypeError` for a leaf `whole`'s tree does not hold. */
 export async function described(
 	whole: Whole,
 	leaves: readonly Leaf[],
@@ -276,8 +272,8 @@ export async function described(
 	const globals = await fieldsAt([]);
 	const global = new Set(globals.map(field => fieldName(field)));
 
-	// The builder says which operands a leaf takes; each one's own
-	// group's page says the rest, and no leaf's page lists it.
+	// The builder says which operands a leaf takes; its group's page
+	// says the rest, since no leaf's page lists an operand.
 	const operandOf = async (asked: Field): Promise<Field> => {
 		const listed = (await fieldsAt(asked.operand?.group ?? [])).find(
 			field =>
@@ -306,7 +302,6 @@ export async function described(
 			...(versioned === true ? [VERSION_FLAG] : []),
 			HELP_FLAG,
 		],
-		// A group none of whose leaves is asked about is left out.
 		groups: groupsUnder(commands, commands, []).filter(({ path }) =>
 			leaves.some(leaf => isUnder(leaf, path)),
 		),
@@ -353,9 +348,9 @@ const recordsAt = (
 };
 
 /**
- * Throws where a leaf of `commands` declares a record that is none of
- * `records`, naming the leaf by its path: a leaf is held to the list
- * as it is built only by the builders that were given it.
+ * Throws, naming the leaf by its path, where a leaf of `commands`
+ * declares a record outside `records`: a builder checks a leaf as it
+ * is built only when it was given the list.
  */
 export const assertKept = (
 	commands: Whole['commands'],
@@ -369,7 +364,6 @@ export const assertKept = (
 	}
 };
 
-/** Every record the leaves of `commands` declare, once each, in order. */
 export const declaredRecords = (
 	commands: Whole['commands'],
 ): string[] => [
@@ -378,10 +372,7 @@ export const declaredRecords = (
 	),
 ];
 
-/**
- * The leaves of `commands` whose spelling, description or records hold
- * every word, case aside. It reads no field, so it runs no default.
- */
+/** It reads no field, so no computed default runs. */
 export function matching(
 	commands: Whole['commands'],
 	words: readonly string[],
@@ -410,7 +401,10 @@ export function leafLines(
 	);
 }
 
-/** `program`'s whole tree; a copy or a wrapper of one is a `TypeError`. */
+/**
+ * `program`'s whole tree. Rejects with a `TypeError` given a copy or a
+ * wrapper of the object `program()` answered.
+ */
 export async function describeProgram<
 	C extends Context,
 	T,
@@ -423,17 +417,17 @@ export async function describeProgram<
 			'describeProgram: not the object program() answered. A copy or a wrapper of a program cannot be described; pass the program itself.',
 		);
 	const whole = await load();
-	// Each leaf was held to `R`: as it was built by the builders given
-	// the list, and again as the program took it or loaded it.
+	// The cast holds: each leaf was checked against `R` as it was built
+	// and again as the program took or loaded it.
 	return described(whole, leavesOf(whole.commands)) as Promise<
 		ProgramDescription<R>
 	>;
 }
 
 /**
- * Which writes of a leaf `leavesTouching` counts: `always`, those a run
- * makes whatever flags it is given; `flagged`, those a run makes only
- * given a flag, the record among no write of the first kind; `any`,
+ * Which writes of a leaf {@link leavesTouching} counts: `always`, those
+ * a run makes whatever flags it is given; `flagged`, those a run makes
+ * only given a flag, where no `always` write names the record; `any`,
  * either.
  */
 export type WriteCondition = 'always' | 'flagged' | 'any';
@@ -444,9 +438,8 @@ const writesRecord = (
 ): boolean => writes?.some(write => write.record === record) === true;
 
 /**
- * The leaves of `description` that declare `record` among the records
- * they read, or among those they write in any mode, in its order. A
- * write is counted under a flag too unless `when` says otherwise.
+ * The leaves of `description`, in its order, that declare `record`
+ * among the records they read.
  */
 export function leavesTouching<R extends string>(
 	description: ProgramDescription<R>,
@@ -454,6 +447,11 @@ export function leavesTouching<R extends string>(
 	how: 'reads',
 ): LeafDescription<R>[];
 
+/**
+ * The leaves of `description`, in its order, that declare `record`
+ * among the records they write, in any mode. `when` defaults to `any`,
+ * counting a write under a flag too.
+ */
 export function leavesTouching<R extends string>(
 	description: ProgramDescription<R>,
 	record: NoInfer<R>,
@@ -486,9 +484,8 @@ export function leavesTouching<R extends string>(
 }
 
 /**
- * Whether `words` are the path of a leaf of `description` or of a group
- * above one: its command words alone, each by its name, no alias and no
- * operand among them.
+ * Whether `words` are exactly the path of a leaf of `description` or of
+ * a group above one: command names alone, no alias and no operand.
  */
 export const isCommandPath = (
 	{ leaves, groups = [] }: ProgramDescription,

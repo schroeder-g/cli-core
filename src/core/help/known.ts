@@ -17,7 +17,6 @@ const ASKS_NOTHING: Pick<Context, 'prompt' | 'stdin'> = {
 	stdin: Readable.from([]),
 };
 
-/** The names, aliases too, of the commands of the group at `group`. */
 export const verbsAt = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	group: readonly string[] | undefined,
@@ -36,18 +35,17 @@ export interface Spelt<C extends Context> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
-	/** The tree the run loaded, and where its words landed in it. */
 	readonly tree: Loaded<C>;
 	readonly landed: Landing<C>;
-	/** Built for a `fill` alone: no context is, where none is declared. */
+	/** Called only for a `fill`, never where none is declared. */
 	readonly context: () => C;
 }
 
 /**
  * The context an operand's `fill` gets: scoped by each operand group
- * above its own, over the word the run typed there, else the one that
- * group's fill answered, else with the operand left out. No `resolve`
- * runs.
+ * above `site`, over the word the run typed there, else the one that
+ * group's fill answered, else with the operand left out, as it is for a
+ * word that does not parse. No `resolve` runs.
  */
 async function scopedFor(
 	commands: readonly CommandParser<never>[],
@@ -77,10 +75,11 @@ async function scopedFor(
 }
 
 /**
- * What is known of each operand group at `sites`, outermost first: its
- * verbs, and what its `fill` answers, a `Refusal` answering nothing. A
- * group under the command the run walked into is read from the run's
- * tree, and any other from one load of its route, by the run's loader.
+ * The verbs and `fill` answer of each operand group at `sites`, which
+ * come outermost first so each fill is scoped by the answers above it;
+ * a fill's `Refusal` answers nothing. A group under the run's landed
+ * command is read from the run's tree, any other from one `load` of its
+ * deepest site.
  */
 export async function knownAt<C extends Context>(
 	{ load, tree, landed, context }: Spelt<C>,

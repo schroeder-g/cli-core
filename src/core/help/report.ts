@@ -9,10 +9,9 @@ const DETAIL_INDENT = '  ';
 
 const TRY_LABEL = 'Try: ';
 
-/** What a refusal's text keeps as it is: the rest is shown as `\xNN`. */
+/** Kept as they are; any other control character shows as `\xNN`. */
 const VISIBLE_SPACING = ['\n', '\t'];
 
-/** A refusal's reason after `label`, then its detail indented. */
 const reportUnder =
 	(label: string) =>
 	(
@@ -24,13 +23,11 @@ const reportUnder =
 			write(visibleText(`${DETAIL_INDENT}${line}`, VISIBLE_SPACING));
 	};
 
-/** The default report of a refusal: its reason, then its detail. */
 const writeRefusal = reportUnder('error: ');
 
-/** A usage error's report, under its usage, as Optique labels one. */
+/** Labelled `Error: ` as Optique labels a usage error under its usage. */
 export const writeUsageError = reportUnder('Error: ');
 
-/** A refusal as `--json` answers it on stdout. */
 const errorJson = ({
 	message,
 	detail,
@@ -43,7 +40,6 @@ const errorJson = ({
 
 export type LineWriters = Pick<Context, 'out' | 'err'>;
 
-/** What a refusal's report reads: the spec's hooks, and the run. */
 export interface RefusalHooks<S> {
 	readonly spec: Pick<
 		ProgramSpec<Context, unknown, S>,
@@ -52,7 +48,6 @@ export interface RefusalHooks<S> {
 	readonly run: ProgramRun<S>;
 }
 
-/** Where a refusal is reported, and whether as JSON too. */
 interface ReportTarget<S> extends RefusalHooks<S> {
 	readonly write: LineWriters;
 	readonly json: boolean;
@@ -67,14 +62,15 @@ const refusalDocument = <S>(
 
 	if (!refusalJson) return own();
 	try {
-		// Nothing is the text of `undefined`, whatever the signature says.
+		// `JSON.stringify` answers `undefined` for `undefined`, whatever its
+		// signature says, and then no document is written.
 		return JSON.stringify(refusalJson(report, thrown, run));
 	} catch {
 		return own();
 	}
 };
 
-/** The `Try: ` line of each spelling a refusal or its report holds. */
+/** A `Try: ` line per spelling, its control characters escaped. */
 export const tryLines = ({
 	try: spellings = [],
 }: Pick<RefusalReport, 'try'>): string[] =>
@@ -94,8 +90,8 @@ export const reported = <S>(
 };
 
 /**
- * Reports `refusal` to stderr as the spec writes one, and as JSON to
- * stdout when the target asks it; answers its exit code.
+ * Reports `refusal` to stderr, by the spec's `refusal` hook if any, and
+ * as JSON to stdout when `target.json`; answers its exit code.
  */
 export const refused = <S>(
 	refusal: Refusal,

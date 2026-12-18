@@ -71,7 +71,7 @@ export const near = (
 	names: readonly string[],
 ): string[] => names.filter(name => isNear(word, name));
 
-/** `error` less the paragraph Optique appends to suggest a name. */
+/** `error` without the paragraph Optique appends to suggest a name. */
 export const withoutHint = (error: string): string => {
 	const at = error.lastIndexOf(PARAGRAPH_BREAK);
 	return at >= 0 && HINT.test(error.slice(at + PARAGRAPH_BREAK.length))
@@ -79,14 +79,11 @@ export const withoutHint = (error: string): string => {
 		: error;
 };
 
-/** The one key of an operand group among a run's: its path. */
+/** The one key an operand group is looked up by: its path. */
 export const siteKey = (group: readonly string[]): string =>
 	group.join(' ');
 
-/**
- * What a spelling reads of an operand group whose operand the run left
- * out.
- */
+/** What a spelling reads of an operand group whose operand was left out. */
 export interface Known {
 	readonly fill?: string;
 	/** The names of the group's commands, aliases too. */
@@ -147,7 +144,7 @@ const isFlag = (token: string): boolean =>
 
 const undashed = (name: string): string => name.replace(/^-+/, '');
 
-/** Whether `token` is short options bundled, each one of `names`. */
+/** Whether `token` bundles short options, each one of `names`. */
 const isBundle = (names: ReadonlySet<string>, token: string): boolean =>
 	/^-[^-=]{2,}$/.test(token)
 	&& Array.from(token.slice(1)).every(letter =>
@@ -155,9 +152,9 @@ const isBundle = (names: ReadonlySet<string>, token: string): boolean =>
 	);
 
 /**
- * The first option not taken or word not read, whichever came first.
+ * The first option not taken or word not read, whichever comes first.
  * A word past the name of a leaf that reads words is its argument, so
- * an option not taken after it comes first too.
+ * an option not taken after it still wins.
  */
 function refusedAt(attempt: RefusedRun): number | undefined {
 	const { argv, stands, landing } = attempt;
@@ -177,7 +174,7 @@ function refusedAt(attempt: RefusedRun): number | undefined {
 	return unread;
 }
 
-/** What follows an option on a line, and what masks it. */
+/** What follows an option, and `as`, the text that masks it. */
 interface Read {
 	/**
 	 * `none` for a switch, `shown` and `masked` for a value, and
@@ -188,17 +185,17 @@ interface Read {
 	readonly as: string;
 }
 
-/** How one line shows its options: those of the command it spells. */
+/** How a command line shows options: as its command reads them. */
 interface Line {
 	readonly names: ReadonlySet<string>;
 	readonly read: (name: string) => Read;
 }
 
 /**
- * The line of the command at `path`, among the commands the run typed
+ * The {@link Line} of the command at `path`, among the commands spelled
  * `toward`. A value is shown only where its option is known to be no
- * secret: the command spelled reads it as none, and so does each
- * command typed toward, a command not wholly known counting against it.
+ * secret: the command at `path` reads it as none, and so does each of
+ * `toward`, a command not wholly known counting against it.
  */
 function lineOf(
 	attempt: RefusedRun,
@@ -230,7 +227,10 @@ function lineOf(
 	};
 }
 
-/** `word`, an option token, as `line` shows it, and what follows it. */
+/**
+ * `word`, an option token, as shown, and the {@link Read} of the word
+ * after it: `undefined` where no value follows apart.
+ */
 function optionShown(
 	{ names, read }: Line,
 	word: string,
@@ -270,8 +270,8 @@ function optionShown(
 }
 
 /**
- * `line` at an option that stands in for one the run did not recognise:
- * the option meant is unknown, so a value may follow whatever it reads.
+ * `line` at an option standing in for one the run did not recognise:
+ * the option meant is unknown, so a value may follow any name.
  */
 const unsure = (line: Line): Line => ({
 	names: line.names,
@@ -279,7 +279,7 @@ const unsure = (line: Line): Line => ({
 });
 
 /**
- * Whether `word` starts as an option `names` holds, a value attached or
+ * Whether `word` opens with an option in `names`, a value attached or
  * not.
  */
 const opens = (names: ReadonlySet<string>, word: string): boolean =>
@@ -289,9 +289,9 @@ const opens = (names: ReadonlySet<string>, word: string): boolean =>
 /**
  * `words` shell-quoted as `line` shows them, one for one. A `--` ends
  * nothing: an option after one is masked as before one. Where a value
- * may follow, a dash-led word that opens with no option the command
- * reads is masked and the next word with it. The option at `unsureAt`
- * stands in for one the run did not recognise.
+ * may follow, a word opening with no option the command reads is
+ * masked, and a dash-led one masks the next word too. The option at
+ * `unsureAt` stands in for one the run did not recognise.
  */
 function shown(
 	line: Line,
@@ -325,8 +325,8 @@ const operandShown = (
 ): string[] => (namesSecret([], metavar) ? [`<${metavar}>`] : words);
 
 /**
- * `attempt`'s argv as `line` shows it, each secret operand typed
- * masked.
+ * `argv` as `line` shows it, each secret operand `attempt` typed masked
+ * at its index, so `argv` keeps the indices of `attempt.argv`.
  */
 function argvShown(
 	attempt: RefusedRun,
@@ -389,9 +389,9 @@ function isReadWith(
 }
 
 /**
- * Near less the dashes, or the same name under other dashes. What was
- * typed for the refused option is shown only where the command landed
- * on is wholly known and reads no secret.
+ * Options near the refused one, dashes aside, or the same name under
+ * other dashes. What was typed for the refused option is shown only
+ * where the command landed on is wholly known and reads no secret.
  */
 function flagSpellings(attempt: RefusedRun, at: number): Spelling[] {
 	const { program, argv, landing } = attempt;
@@ -466,8 +466,8 @@ const namedUnder = (
 	);
 
 /**
- * An operand's word as a run reads it for one: behind a `--` where it
- * would read as an option or as one of its group's `verbs`.
+ * An operand's word as a run reads it for one: behind a `--` where
+ * `quoted`, or where it would read as an option or one of `verbs`.
  */
 const operandWords = (
 	word: string,
@@ -479,8 +479,8 @@ const operandWords = (
 		: [shellWord(word)];
 
 /**
- * An operand left out: its fill, else `<METAVAR>`, as for a fill no run
- * can read.
+ * An operand left out: its fill, else `<METAVAR>`, as for an empty fill
+ * or a `--`, which no run can read as one.
  */
 const filled = (
 	site: Leaf['operands'][number],
@@ -563,8 +563,8 @@ function moved(
 
 /**
  * Each leaf of `found` in place of the word at `at`. A word the run
- * typed for an operand on the way stays; `verb`, typed in an operand's
- * place, is none.
+ * typed for an operand on the way stays, unless it is `verb`, typed in
+ * an operand's place.
  */
 function inFull(
 	attempt: RefusedRun,
@@ -614,7 +614,7 @@ function inFull(
 
 /**
  * The commands the word `attempt` was refused at names, else those near
- * it; none for an option, or under a leaf.
+ * it; none for an option or a `--`, or under a leaf.
  */
 export function commandsNear(
 	attempt: RefusedRun,
@@ -650,7 +650,7 @@ function spellingsOf(
 
 /**
  * What `attempt` was refused for, read once: the word on the wrong side
- * of an operand group's verbs, if one, and the command lines to try. A
+ * of an operand group's verbs, if any, and the command lines to try. A
  * spelling is written over what is `Known` of its `sites`, so no caller
  * can spell one without them.
  */
@@ -663,9 +663,10 @@ export function refusalOf(attempt: RefusedRun): {
 }
 
 /**
- * Command lines to try for what a run was refused for: an option from
- * `flags`, a word from every leaf of that name, else those near it, a
- * verb typed in an operand's place, or an operand typed after its verb.
+ * Command lines to try for what `attempt` was refused for: an option
+ * near the refused one, every leaf the refused word names else those
+ * near it, or a verb or operand typed on the wrong side put right. An
+ * operand left out is filled from `known`, else shown as `<METAVAR>`.
  */
 export function spellingsFor(
 	attempt: RefusedRun,

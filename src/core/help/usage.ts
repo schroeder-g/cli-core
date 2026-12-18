@@ -30,8 +30,8 @@ import type { Options } from '../tree/options.ts';
 import { isRouted } from '../tree/routes.ts';
 import type { Loaded, Whole } from '../tree/whole.ts';
 
-// `--version` is read ahead of the first command word alone, so it is
-// spelled only for an option typed there that the root does not take.
+// `--version` is read only before the first command word, so it is
+// suggested only for an option typed there that the root does not take.
 const mistypesRoot = <C extends Context>(
 	{ globals }: Said<C>,
 	argv: readonly string[],
@@ -41,14 +41,12 @@ const mistypesRoot = <C extends Context>(
 		.slice(0, first)
 		.some(token => token.startsWith('-') && !isGlobal(token, globals));
 
-/** What a refused run is spelled from: the spec, and the builder's leaf. */
 export interface Refusing<C extends Context> {
 	readonly spec: Said<C>;
 	readonly builderLeaf: string;
 	readonly globals: Pick<GlobalsReading, 'usage'>;
 }
 
-/** What a refusal is spelled from, and what reports it. */
 export interface Reporting<C extends Context, S>
 	extends Refusing<C>, RefusalHooks<S> {
 	readonly spec: Said<C> & RefusalHooks<S>['spec'];
@@ -78,7 +76,7 @@ export function refusedRun<C extends Context>(
 		valued,
 		stands,
 		landing: landed,
-		// Past its name: a leaf's usage opens on the command itself.
+		// A leaf's usage opens on its own name.
 		leaf: leaf ? { words: wordsTaken(leaf.usage.slice(1)) } : undefined,
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
 		options: path => {
@@ -124,10 +122,6 @@ interface UsageRefusals<C extends Context> {
 	) => (error: unknown) => Promise<number>;
 }
 
-/**
- * What a run's usage refusals read: a refusal's sources, and the
- * loader.
- */
 interface Misusing<C extends Context, S> extends Reporting<C, S> {
 	readonly load: Spelt<C>['load'];
 }
@@ -152,10 +146,7 @@ export function usageRefusals<C extends Context, S>(
 		);
 	};
 
-	/**
-	 * `spellings` written, each operand the run left out filled that can
-	 * be.
-	 */
+	/** Fills each operand the run left out that can be filled. */
 	const written = async (
 		tree: Loaded<C>,
 		landed: Landing<C>,

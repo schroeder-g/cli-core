@@ -28,9 +28,9 @@ const leavesUnder = (
 ): Leaf[] => leavesOf(commands).filter(leaf => isWithin(leaf, path));
 
 /**
- * The commands near what `words` name, each spelled whole with the
- * words after it where they reach a leaf. No word typed is printed: an
- * operand is its metavar.
+ * The commands near what `words` name, each spelled with the words
+ * after it where they reach a leaf. An operand prints as its metavar,
+ * never as the word typed.
  */
 const nearSpellings = <C extends Context>(
 	compiled: Refusing<C>,
@@ -56,14 +56,12 @@ const nearSpellings = <C extends Context>(
 	return [...new Set(lines)];
 };
 
-/** What a search reads: a refusal's sources, and the whole tree. */
 interface Searching<C extends Context, S> extends Reporting<C, S> {
 	readonly searched: () => Promise<
 		Whole & { readonly unloaded: string[] }
 	>;
 }
 
-/** What help reads past a search: the top-level commands, and the tree. */
 interface Helping<C extends Context, S> extends Searching<C, S> {
 	readonly commands: readonly CommandParser<C>[];
 	readonly whole: (
@@ -74,7 +72,7 @@ interface Helping<C extends Context, S> extends Searching<C, S> {
 
 /**
  * What `help <word>…` finds and `help --all` lists, as JSON or one line
- * a leaf. The text reads no leaf's page, so it runs no default.
+ * a leaf. The text form reads no leaf's page, so it runs no default.
  */
 async function found<C extends Context, S>(
 	compiled: Searching<C, S>,
@@ -121,8 +119,8 @@ async function found<C extends Context, S>(
 
 /**
  * What help answers ahead of Optique's page: the leaves under a command
- * path, as JSON or one line each, or those its words find. None, and
- * nothing loaded, for any other argv.
+ * path, as JSON or one line each, or those its words find; undefined
+ * for any other argv.
  */
 export async function helped<C extends Context, S>(
 	compiled: Helping<C, S>,
@@ -135,7 +133,6 @@ export async function helped<C extends Context, S>(
 	write: LineWriters,
 ): Promise<number | undefined> {
 	const { spec, whole: wholeAt } = compiled;
-	// A `--` that quotes an operand ends no options: one past it counts.
 	const json = flagsJson(options, valued);
 	const words = helpWords(read, argv, HELP_ASIDES);
 	if (!words) {

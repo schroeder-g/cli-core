@@ -17,7 +17,7 @@ import type { Context } from '../command.ts';
 const variable = (name: string): string | undefined =>
 	process.env[name];
 
-/** Whether `runAsync` colours a page when its options do not say. */
+/** Mirrors `runAsync`'s colour detection, for options that set none. */
 function colourDetected(): boolean | undefined {
 	if ((variable('FORCE_COLOR') ?? '') !== '') return true;
 	if ((variable('NO_COLOR') ?? '') !== '') return false;
@@ -25,7 +25,7 @@ function colourDetected(): boolean | undefined {
 	return process.stdout.isTTY;
 }
 
-/** The width `runAsync` lays a page out in when its options set none. */
+/** Mirrors `runAsync`'s width detection, for options that set none. */
 function widthDetected(): number | undefined {
 	const { columns } = process.stdout;
 	if (Number.isInteger(columns) && columns > 0) return columns;
@@ -36,7 +36,6 @@ function widthDetected(): number | undefined {
 	return Number.isInteger(width) && width > 0 ? width : undefined;
 }
 
-/** The colours, the width and its fallback a page of `options` takes. */
 function formatting(options: RunOptions) {
 	const format = <F extends object>(own: F): F =>
 		options.maxWidth === undefined ? withAutomaticWidth(own) : own;
@@ -49,8 +48,8 @@ function formatting(options: RunOptions) {
 }
 
 /**
- * `usage`, each operand an ancestor group on `landed`'s path reads kept
- * after the group's name, where Optique's page drops it.
+ * `usage` with each ancestor group's operand after the group's name,
+ * where Optique's page drops it.
  */
 function withOperands<C extends Context>(
 	usage: Usage,
@@ -73,14 +72,14 @@ function withOperands<C extends Context>(
 				terms: [{ type: 'argument', metavar: operand.metavar }],
 			});
 	}
-	// One sequence, since help sorts every command term, then every
-	// positional, apart from the rest.
+	// One sequence: help would otherwise sort every command term, then
+	// every positional, out of this order.
 	return [{ type: 'sequence', terms: prefix }, ...usage.slice(at)];
 }
 
 /**
- * The help page at `landed`'s path, as `runAsync` prints a command's,
- * each ancestor's operand after its name. No operand word is parsed.
+ * The help page at `landed`'s path as `runAsync` prints it, each
+ * ancestor's operand after its name. No operand word is parsed.
  */
 export async function pageAcross<C extends Context>(
 	options: RunOptions,
@@ -115,7 +114,7 @@ export async function pageAcross<C extends Context>(
 	);
 }
 
-/** `error` as `runAsync` writes an error. */
+/** `error` as `runAsync` writes one. */
 function rendered(options: RunOptions, error: Message): string {
 	const { colors, maxWidth, format } = formatting(options);
 	return renderErrorMessage(
@@ -130,19 +129,13 @@ function rendered(options: RunOptions, error: Message): string {
 	);
 }
 
-/**
- * The error help writes for a word it cannot place, as `runAsync`
- * writes it.
- */
+/** Help's error for a word it cannot place. */
 export const unplaced = (options: RunOptions, word: string): string =>
 	rendered(
 		options,
 		message`Unexpected option or subcommand: ${optionName(word)}.`,
 	);
 
-/**
- * The error a run writes for a word it cannot place, as `runAsync`
- * writes Optique's parse error.
- */
+/** A run's parse error for a word it cannot place. */
 export const unexpected = (options: RunOptions, word: string): string =>
 	rendered(options, message`Unexpected option or argument: ${word}.`);

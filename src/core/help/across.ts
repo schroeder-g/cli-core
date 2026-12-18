@@ -19,21 +19,19 @@ import { landedAt } from '../landed.ts';
 import type { ReadArgv } from '../routing/routed.ts';
 import type { Loaded } from '../tree/whole.ts';
 
-/**
- * Help asked past an operand group: where its words land, the words,
- * and the argv less the help command and the words it landed on.
- */
+/** Help asked past an operand group. */
 interface HelpAcross<C extends Context> {
 	readonly at: Landing<C>;
 	readonly words: readonly string[];
+	/** The argv less the help command and the words it landed on. */
 	readonly past: readonly string[];
-	/** Whether the help command asked it, not a help flag. */
+	/** True when the help command asked it, false for a help flag. */
 	readonly asked: boolean;
 }
 
 /**
  * The help `argv` asks past an operand group, a help flag after a `--`
- * that quotes an operand asking it too; none for any other argv.
+ * that quotes an operand included; undefined for any other argv.
  */
 export function helpPastOperands<C extends Context>({
 	argv,
@@ -60,8 +58,8 @@ export function helpPastOperands<C extends Context>({
 }
 
 /**
- * Whether Optique's help refuses the words past `leaf`, read as they
- * would be with no operand group above it; its error goes to `misused`.
+ * Whether Optique refuses the words past `leaf`, parsed as if no
+ * operand group stood above it; the error goes to `misused`.
  */
 async function refusedPast<C extends Context>(
 	options: RunOptions,
@@ -89,8 +87,8 @@ async function refusedPast<C extends Context>(
 }
 
 /**
- * Help past an operand group, which reads no operand's value: its page
- * is cli-core's, and a word it cannot place is refused as Optique's is.
+ * Help past an operand group, reading no operand's value: cli-core
+ * renders the page, and refuses a word it cannot place as Optique does.
  */
 export async function helpAcross<C extends Context>(
 	options: RunOptions,
