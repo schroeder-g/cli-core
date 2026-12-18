@@ -6,7 +6,6 @@ import { or } from '@optique/core/constructs';
 import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
 import type { Mode, Parser } from '@optique/core/parser';
-import { extractOptionNames } from '@optique/core/usage';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 import { noop } from 'es-toolkit/function';
@@ -16,7 +15,6 @@ import { copyOf } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
 import { form, place } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
-import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import {
 	ended,
@@ -30,6 +28,21 @@ import {
 	unexpected,
 	unplaced,
 } from './help/operand-help.ts';
+import {
+	asksJson,
+	flagsAll,
+	flagsJson,
+	flagsVersion,
+	leafOf,
+} from './routing/json.ts';
+import {
+	completionOf,
+	describedPath,
+	helpWords,
+	opensBuilder,
+} from './routing/purpose.ts';
+import { aloneOf, namesGroup, screenOf } from './routing/screens.ts';
+import { wordsRead } from './routing/words-read.ts';
 import type {
 	BuilderRequest,
 	DefinedProgram,
@@ -61,7 +74,6 @@ import {
 	argvReader,
 	ALL_OPTION,
 	configFromArgv,
-	flagged,
 	flagsHelp,
 	HELP,
 	HELP_FLAGS,
@@ -81,7 +93,6 @@ import {
 	PARAGRAPH_BREAK,
 	paragraphs,
 	scopeOf,
-	screenAt,
 	standIn,
 } from './tree/builders.ts';
 import {
@@ -125,7 +136,7 @@ import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, FAILED, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
-import { groupNameAt, landedAt, wordAt } from './landed.ts';
+import { landedAt } from './landed.ts';
 import { leavesOf, spelled, isWithin } from './tree/leaves.ts';
 import type { Leaf } from './tree/leaves.ts';
 import { configureLogging } from './logging.ts';
@@ -151,7 +162,7 @@ import {
 	isRootWord,
 } from './routing/fallback.ts';
 import type { FallbackRun } from './routing/fallback.ts';
-import { asksDryRun, routedOf, unquotedOf } from './routing/routed.ts';
+import { routedOf, unquotedOf } from './routing/routed.ts';
 import { assertRoutes, isRouted, routed } from './tree/routes.ts';
 import type { Streams } from './streams.ts';
 import {
@@ -160,7 +171,6 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import { invocationOf, reading } from './resolve.ts';
-import type { WordsRead } from './resolve.ts';
 import { disposeState, programRun } from './run.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 import { interactive, streamsContext } from './terminal.ts';
@@ -200,29 +210,6 @@ const configPath = (parsed: unknown): string | undefined => {
 	const path = (parsed as { config?: unknown } | null | undefined)
 		?.config;
 	return typeof path === 'string' ? path : undefined;
-};
-
-/**
- * Whether `path`'s words name a group and nothing more: as its help
- * page `placed` them, or past an operand group, which no page places,
- * as they land.
- */
-const namesGroup = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	placed: Place | undefined,
-	path: readonly string[],
-): boolean => {
-	if (path.length === 0) return false;
-	if (placed !== undefined)
-		return (
-			placed.path.length === path.length && placed.levels.length > 0
-		);
-	const { command, read } = landing(commands, path);
-	return (
-		read === path.length
-		&& command !== undefined
-		&& membersOf(command) !== undefined
-	);
 };
 
 /** The tree a run parses, and the top-level commands it holds. */
@@ -297,66 +284,6 @@ type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
 	readonly spec: Said<C>;
 };
 
-/**
- * The screen `argv` opens, and the words that open it: that of the
- * group its words name alone, at any depth and past any operand, with
- * no dry run and no listing asked.
- */
-const screenOf = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
-	argv: readonly string[],
-):
-	| { readonly screen: Screen<C>; readonly words: readonly string[] }
-	| undefined => {
-	const plain = unquotedOf(commands, read, argv);
-	if (
-		read.plainWords(plain).length === 0
-		|| asksDryRun(read.optionTokens(plain))
-		|| read.wantsHelp(plain)
-	)
-		return undefined;
-	const words = read.landed(argv);
-	const screen = screenAt(commands, words);
-	return screen === undefined ? undefined : { screen, words };
-};
-
-/**
- * `argv` with the alone verb of the operand group its words name put
- * after the operand typed, which is all they hold past the group's
- * name; none for any other argv.
- */
-function aloneOf<C extends Context>(
-	commands: readonly CommandParser<C>[],
-	valued: ReadonlySet<string>,
-	argv: readonly string[],
-): string[] | undefined {
-	const at = landedAt(argv, valued);
-	const words = at.map(index => argv[index] ?? '');
-	const { command, path, operands, read } = landing(commands, words);
-	const alone = scopeOf(command)?.spec.alone;
-	const typed = operands.at(-1);
-	if (
-		alone === undefined
-		|| read !== words.length
-		|| typed?.word === undefined
-		|| typed.group.length !== path.length
-	)
-		return undefined;
-	const after = (at.at(-1) ?? argv.length - 1) + 1;
-	return [...argv.slice(0, after), alone, ...argv.slice(after)];
-}
-
-/**
- * Whether globals alone open the builder: on a terminal, unless a dry
- * run.
- */
-const opensBuilder = (
-	read: ArgvReader,
-	argv: readonly string[],
-	onTerminal: boolean,
-) => onTerminal && !asksDryRun(read.optionTokens(argv));
-
 const exitsOf = <C extends Context>(
 	spec: Said<C>,
 ): readonly ExitMeaning[] => spec.exits ?? EXIT_CODES;
@@ -401,44 +328,6 @@ const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 		prose(find),
 		doc(`Exit codes: ${exits}.`),
 	);
-};
-
-const leafOf = <C extends Context>({
-	command,
-}: Landing<C>): CommandParser<C> | undefined =>
-	command === undefined || membersOf(command) !== undefined
-		? undefined
-		: command;
-
-interface JsonPhase<C extends Context> {
-	readonly valued?: ReadonlySet<string>;
-	readonly landed?: Landing<C>;
-	readonly parsed?: boolean;
-}
-
-const flagsJson = flagged([JSON_OPTION]);
-
-const flagsAll = flagged([ALL_OPTION]);
-
-const flagsVersion = flagged([VERSION_OPTION]);
-
-const switchesJson = <C extends Context>(
-	leaf: CommandParser<C> | undefined,
-): boolean =>
-	leaf !== undefined
-	&& extractOptionNames(leaf.usage, true).has(JSON_OPTION)
-	&& !valuedOptions(leaf.usage).has(JSON_OPTION);
-
-/** The one reader of whether a run asks for JSON. */
-const asksJson = <C extends Context>(
-	spec: Said<C>,
-	argv: readonly string[],
-	{ valued, landed, parsed }: JsonPhase<C> = {},
-): boolean => {
-	const declared = spec.globals?.json === true;
-	if (declared && parsed !== undefined) return parsed;
-	const leaf = landed === undefined ? undefined : leafOf(landed);
-	return (declared || switchesJson(leaf)) && flagsJson(argv, valued);
 };
 
 /** The names, aliases too, of the commands of the group at `group`. */
@@ -742,24 +631,6 @@ function usageRefusals<C extends Context, T, S>(
 	};
 }
 
-/**
- * The words `help` asks about, as `landing` walks them; none where
- * `help` does not lead `argv`'s words. Given `asides`, none either
- * where `argv` holds an option beside them and the globals: that one
- * is help's to refuse.
- */
-const helpWords = (
-	read: ArgvReader,
-	argv: readonly string[],
-	asides?: readonly string[],
-): string[] | undefined => {
-	const [lead, ...words] =
-		asides === undefined
-			? read.landed(argv)
-			: read.plainWords(argv.filter(token => !asides.includes(token)));
-	return lead === HELP ? words : undefined;
-};
-
 // What `help` names is judged without parsing it, so the usage above an
 // error is that of the command its words reach.
 const reached = <C extends Context>(
@@ -850,20 +721,6 @@ function closedBy<C extends Context>(
 		},
 	});
 }
-
-/**
- * `help [<command path>] --json`'s path, where `argv` asks it: `--json`
- * a flag, `help` its lead word, and no option help does not take, which
- * is help's to refuse.
- */
-const describedPath = (
-	read: ArgvReader,
-	argv: readonly string[],
-	valued: ReadonlySet<string>,
-): string[] | undefined =>
-	flagsJson(argv, valued)
-		? helpWords(read, argv, [JSON_OPTION])
-		: undefined;
 
 /** `program` closed for `argv`: the variables on the root's page alone. */
 const closedFor = <C extends Context, T>(
@@ -1505,57 +1362,6 @@ async function starting<C extends Context>(
 	};
 }
 
-/**
- * How a run over `commands` reads its words: whether a `--` ends the
- * options, quoting no operand, and where the leaf's own words start
- * and each operand on its path stands or goes.
- */
-function wordsRead<C extends Context>(
-	commands: readonly CommandParser<C>[],
-	valued: ReadonlySet<string>,
-): WordsRead {
-	const landedIn = (argv: readonly string[]) => {
-		const at = landedAt(argv, valued);
-		const words = at.map(index => argv[index] ?? '');
-		return { at, words, landed: landing(commands, words) };
-	};
-
-	return {
-		ended: argv => {
-			const { words, landed } = landedIn(argv);
-			const quotes = landed.operands.filter(({ quoted }) => quoted);
-			return words.filter(word => word === '--').length > quotes.length;
-		},
-		placed: argv => {
-			const { at, landed } = landedIn(argv);
-			// Each landed index mapped into the argv: a typed word past its
-			// quoting `--`, one left out after its group's name.
-			const operands = landed.operands.map(
-				({ group, word, ...site }) => ({
-					group,
-					word,
-					at:
-						word === undefined
-							? (at[groupNameAt(site)] ?? -1) + 1
-							: (at[wordAt(site)] ?? argv.length),
-				}),
-			);
-			// Words ending on a typed operand, a group's screen say, reached
-			// no leaf: the last name read is that operand's group's.
-			const last = landed.operands.at(-1);
-			const named =
-				last?.word !== undefined && wordAt(last) === landed.read - 1
-					? groupNameAt(last)
-					: landed.read - 1;
-			const name = at[named];
-			return {
-				leafAt: name === undefined ? argv.length : name + 1,
-				operands,
-			};
-		},
-	};
-}
-
 /** What a run the builder or a screen starts again carries over. */
 interface Reentered<C extends Context> {
 	readonly loaded?: Loaded<C>;
@@ -1564,15 +1370,6 @@ interface Reentered<C extends Context> {
 	/** Whether the run prints its completed line, which no one typed. */
 	readonly completes?: boolean;
 }
-
-/**
- * A completion request's command and shell, and the words after them,
- * the last the one being completed; none for an argv that asks none.
- */
-const completionOf = (argv: readonly string[]) =>
-	asksCompletion(argv)
-		? { shell: argv.slice(0, 2), words: argv.slice(2) }
-		: undefined;
 
 /**
  * `attempt` over the writers of a run started over `argv`, logging at
