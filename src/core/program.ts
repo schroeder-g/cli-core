@@ -71,7 +71,7 @@ import {
 	VERSION_OPTION,
 	YES_OPTION,
 } from './argv.ts';
-import type { ArgvReader, DeclaredGlobals } from './argv.ts';
+import type { ArgvReader, DeclaredGlobals, Reading } from './argv.ts';
 import {
 	builders,
 	commandAt,
@@ -148,13 +148,8 @@ import type {
 	FallbackNote,
 	FallbackRun,
 } from './fallback.ts';
-import {
-	asksDryRun,
-	routedOf,
-	unquoted,
-	unquotedOf,
-} from './routed.ts';
-import type { Reading, Routed } from './routed.ts';
+import { asksDryRun, routedOf, unquotedOf } from './routed.ts';
+import type { Routed } from './routed.ts';
 import { assertRoutes, isRouted, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
@@ -598,7 +593,10 @@ interface Compiled<C extends Context, T, S = undefined> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => { readonly purpose: Purpose };
-	/** The argv as `routing` reads it, before any route loads. */
+	/**
+	 * The reader `routing` reads the argv with, before any route loads,
+	 * and the options it knows take a value.
+	 */
 	readonly reader: Reading;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
@@ -1432,7 +1430,6 @@ async function found<C extends Context, T, S>(
 	return 0;
 }
 
-/** A run's reader of its argv, and the options it knows take a value. */
 /**
  * What help answers ahead of Optique's page: the leaves under a command
  * path, as JSON or one line each, or those its words find. None, and
@@ -1605,10 +1602,8 @@ function helpPastOperands<C extends Context>(
 	argv: readonly string[],
 ): HelpAcross<C> | undefined {
 	const words = read.landed(argv);
-	const quotes = landing(commands, words).operands.filter(
-		({ quoted }) => quoted,
-	).length;
-	if (!read.wantsHelp(unquoted(argv, quotes))) return undefined;
+	if (!read.wantsHelp(unquotedOf(commands, read, argv)))
+		return undefined;
 	const named = helpWords(read, argv);
 	const asked = named ?? words;
 	const at = landing(commands, asked);

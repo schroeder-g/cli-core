@@ -1,5 +1,11 @@
-import { DRY_RUN_OPTION, HELP } from './argv.ts';
-import type { ArgvReader } from './argv.ts';
+import {
+	beforeTerminator,
+	COMPLETION,
+	DRY_RUN_OPTION,
+	flagsHelp,
+	isKept,
+} from './argv.ts';
+import type { ArgvReader, Reading } from './argv.ts';
 import { landing } from './builders.ts';
 import type { CommandParser, Context } from './command.ts';
 import { landedAt, OPTIONS_END } from './landed.ts';
@@ -11,21 +17,30 @@ export interface LandedWord {
 	readonly word: string;
 	/** Its index in the argv, past the `--` that quotes it. */
 	readonly at: number;
-	/** Whether a `--` before it quotes it as an operand. */
+	/**
+	 * Whether a `--` stands before it: one that quotes it as an operand,
+	 * or one that ends the options.
+	 */
 	readonly quoted: boolean;
 }
 
 /**
  * What routing read of the argv `words` is handed: under a completion
  * request, the words between the shell and the word being completed.
+ * It reads the options the program knows before any route loads, so a
+ * leaf a route loads has its valued options read as flags and their
+ * values landed as words.
  */
 export interface Routed {
 	/** What the run asks, read from the whole argv as handed in. */
 	readonly purpose: Purpose;
 	/**
 	 * Each word the command words land on, in order: every word but an
-	 * option and a valued option's value, each `--` left out and the word
-	 * after it kept as quoted.
+	 * option and a valued option's value, each `--` left out and the
+	 * token after it kept as quoted. Past a `--` that ends the options,
+	 * the token after it lands as quoted and a later token starting with
+	 * `-` lands in neither `landed` nor `options`; the argv `words` is
+	 * handed still holds it.
 	 */
 	readonly landed: readonly LandedWord[];
 	/**
@@ -40,29 +55,18 @@ export interface Routed {
 	readonly options: readonly string[];
 	/**
 	 * Whether a group's screen would open: a run, on a terminal, with no
-	 * `--dry-run`. It does not ask whether the words name a group with a
-	 * screen, so it is true for a leaf's run on a terminal too.
+	 * `--dry-run` and no help flag among `options`. It does not ask
+	 * whether the words name a group with a screen, so it is true for a
+	 * leaf's run on a terminal too.
 	 */
 	readonly screens: boolean;
-}
-
-/**
- * A reader of an argv, and the options whose next token it reads as
- * their value.
- */
-export interface Reading {
-	readonly read: ArgvReader;
-	readonly valued: ReadonlySet<string>;
 }
 
 /**
  * `argv` less its first `count` `--`, each with the word it quotes as
  * an operand, so a help flag past them still asks for help.
  */
-export const unquoted = (
-	argv: readonly string[],
-	count: number,
-): string[] => {
+const unquoted = (argv: readonly string[], count: number): string[] => {
 	const kept: string[] = [];
 	let left = count;
 	for (let i = 0; i < argv.length; i++) {
@@ -74,23 +78,23 @@ export const unquoted = (
 	return kept;
 };
 
-/** How many of `words`, landed, a `--` quotes as an operand. */
-const quotesIn = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	words: readonly string[],
-): number =>
-	landing(commands, words).operands.filter(({ quoted }) => quoted)
-		.length;
-
 /**
  * `argv` less each `--` that quotes an operand, and the word it quotes,
- * as the globals and the options are read.
+ * as the globals and the options are read. The operands are walked
+ * from the landed word after the first `lead`, which no command names.
  */
 export const unquotedOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	read: ArgvReader,
 	argv: readonly string[],
-): string[] => unquoted(argv, quotesIn(commands, read.landed(argv)));
+	lead = 0,
+): string[] =>
+	unquoted(
+		argv,
+		landing(commands, read.landed(argv).slice(lead)).operands.filter(
+			({ quoted }) => quoted,
+		).length,
+	);
 
 /**
  * Whether `options` ask a dry run, which no screen and no builder opens
@@ -101,14 +105,21 @@ export const asksDryRun = (options: readonly string[]): boolean =>
 
 /**
  * Whether a group's screen would open on a run of `purpose` with these
- * option tokens: a run, on a terminal, with no `--dry-run`. Help is
- * excluded by the purpose.
+ * option tokens: a run, on a terminal, with no `--dry-run` and no help
+ * flag. A help flag past a `--` that quotes an operand asks help of a
+ * run, so the options are read for it as well as the purpose; `valued`
+ * names the options whose value is never a flag.
  */
 export const screensOn = (
 	purpose: Purpose,
 	options: readonly string[],
 	onTerminal: boolean,
-): boolean => purpose === 'run' && onTerminal && !asksDryRun(options);
+	valued?: ReadonlySet<string>,
+): boolean =>
+	purpose === 'run'
+	&& onTerminal
+	&& !asksDryRun(options)
+	&& !flagsHelp(options, valued);
 
 /** What `routedOf` reads: the argv, and what routing read of it. */
 interface RoutedFrom<C extends Context> {
@@ -126,7 +137,7 @@ interface RoutedFrom<C extends Context> {
  * Each word `argv` lands on, a `--` left out and the word it keeps
  * quoted.
  */
-const landedIn = (
+const landedWords = (
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
 ): LandedWord[] => {
@@ -144,10 +155,11 @@ const landedIn = (
 };
 
 /**
- * The routed view of `argv`. Its options are counted past the lead, as
- * help past an operand counts them: neither `help` nor the builder's
- * leaf is among `commands`, so a walk from the first word would land
- * no operand behind either and remove no quoting `--`.
+ * The routed view of `argv`. Its quoting `--` are counted past the
+ * lead, as help past an operand counts them: neither `help` nor the
+ * builder's leaf is among `commands`, so a walk from the first word
+ * would land no operand behind either and remove no quoting `--`. Its
+ * options are read over the rest of the argv, up to the options end.
  */
 export function routedOf<C extends Context>({
 	argv,
@@ -157,27 +169,25 @@ export function routedOf<C extends Context>({
 	purpose,
 	onTerminal,
 }: RoutedFrom<C>): Routed {
-	const landed = landedIn(argv, valued);
+	const landed = landedWords(argv, valued);
 	const [first] = landed;
+	// The words cli-core keeps, but `completion`, which a run of `words`
+	// never leads with.
 	const lead =
 		first !== undefined
 		&& !first.quoted
-		&& (first.word === HELP || first.word === builderLeaf)
+		&& first.word !== COMPLETION
+		&& isKept(first.word, builderLeaf)
 			? 1
 			: 0;
-	const plain = unquoted(
-		argv,
-		quotesIn(commands, read.landed(argv).slice(lead)),
-	);
-	const ended = plain.indexOf(OPTIONS_END);
 	const options = read.optionTokens(
-		ended === -1 ? plain : plain.slice(0, ended),
+		beforeTerminator(unquotedOf(commands, read, argv, lead)),
 	);
 	return {
 		purpose,
 		landed,
 		lead,
 		options,
-		screens: screensOn(purpose, options, onTerminal),
+		screens: screensOn(purpose, options, onTerminal, valued),
 	};
 }

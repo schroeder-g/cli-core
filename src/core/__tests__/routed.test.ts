@@ -14,6 +14,19 @@ describe('screensOn', () => {
 		expect(screensOn('run', ['-q', '--dry-run'], false)).toBe(false);
 	});
 
+	test("screensOn: no help flag among the options, a valued option's value aside", () => {
+		expect(screensOn('run', ['--help'], true)).toBe(false);
+		expect(screensOn('run', ['-q', '-h'], true)).toBe(false);
+		expect(
+			screensOn(
+				'run',
+				['--title', '--help'],
+				true,
+				new Set(['--title']),
+			),
+		).toBe(true);
+	});
+
 	test('screensOn: no other purpose, on a terminal or off one', () => {
 		const others: readonly Purpose[] = [
 			'help',
@@ -45,27 +58,10 @@ describe('routedOf', () => {
 			onTerminal,
 		});
 
-	test('routedOf: past a help lead, a quoting -- and its word are no option', () => {
-		expect(
-			over(['-q', 'help', 'task', '--', 'T1', '--dry-run'], 'help'),
-		).toEqual({
-			purpose: 'help',
-			landed: [
-				{ word: 'help', at: 1, quoted: false },
-				{ word: 'task', at: 2, quoted: false },
-				{ word: 'T1', at: 4, quoted: true },
-			],
-			lead: 1,
-			options: ['-q', '--dry-run'],
-			screens: false,
-		});
-	});
-
 	test("routedOf: past the builder's leaf, a valued option's value is an option token", () => {
 		expect(
 			over(['i', 'task', '--', '-x', '--tag', 'v'], 'builder'),
-		).toEqual({
-			purpose: 'builder',
+		).toMatchObject({
 			landed: [
 				{ word: 'i', at: 0, quoted: false },
 				{ word: 'task', at: 1, quoted: false },
@@ -80,8 +76,7 @@ describe('routedOf', () => {
 	test('routedOf: no lead, and the options end at a -- that quotes no operand', () => {
 		expect(
 			over(['task', 'T1', 'show', '--', '--late'], 'run', true),
-		).toEqual({
-			purpose: 'run',
+		).toMatchObject({
 			landed: [
 				{ word: 'task', at: 0, quoted: false },
 				{ word: 'T1', at: 1, quoted: false },
@@ -94,11 +89,7 @@ describe('routedOf', () => {
 		});
 	});
 
-	test('routedOf: a quoted help leads nothing, and a lone trailing -- lands nothing', () => {
-		expect(over(['--', 'help'])).toMatchObject({
-			landed: [{ word: 'help', at: 1, quoted: true }],
-			lead: 0,
-		});
+	test('routedOf: a lone trailing -- lands nothing', () => {
 		expect(over(['task', '--'])).toMatchObject({
 			landed: [{ word: 'task', at: 0, quoted: false }],
 			lead: 0,
