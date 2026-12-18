@@ -358,6 +358,8 @@ export interface OperandSite {
 	 * `--`, and none for a trailing `--`.
 	 */
 	readonly next: string | undefined;
+	/** Whether a `--` quotes `next`: false where there is no `next`. */
+	readonly nextQuoted: boolean;
 	/** What the run asks of its words: a description reaches no fallback. */
 	readonly purpose: Exclude<Purpose, 'describe'>;
 	readonly onTerminal: boolean;

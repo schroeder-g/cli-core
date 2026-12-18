@@ -143,6 +143,7 @@ function reachedAt<C extends Context, S>(
 		span: { at: index, next },
 		site: {
 			next: next?.word,
+			nextQuoted: next?.quoted === true,
 			purpose,
 			onTerminal: fallbackRun.onTerminal,
 			screens,

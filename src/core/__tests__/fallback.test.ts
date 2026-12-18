@@ -347,8 +347,10 @@ describe.each([false, true])(
 		const site = (
 			purpose: OperandSite['purpose'],
 			next?: string,
+			nextQuoted = false,
 		): OperandSite => ({
 			next,
+			nextQuoted,
 			purpose,
 			onTerminal: false,
 			screens: false,
@@ -378,6 +380,7 @@ describe.each([false, true])(
 					word: 'alpha',
 					site: {
 						next: undefined,
+						nextQuoted: false,
 						purpose: 'run',
 						onTerminal: true,
 						screens: true,
@@ -719,7 +722,7 @@ describe.each([false, true])(
 				// The quoted run's lookup is handed the word, not its `--`.
 				expect(lookups[0]).toEqual({
 					word: 'alpha@p2',
-					site: site('run', 'show'),
+					site: site('run', 'show', true),
 					greeting: 'hello',
 				});
 			});
@@ -756,6 +759,23 @@ describe.each([false, true])(
 					stdout: shown({ id: 'one', x: false }),
 					stderr: '',
 				});
+			});
+		});
+
+		describe('the site says whether the next word is quoted', () => {
+			test('a quoted next word reports quoted, a bare one does not, and a trailing -- gives no next word', async () => {
+				const cases: [readonly string[], OperandSite][] = [
+					[['alpha@p2', '--', 'show'], site('run', 'show', true)],
+					[['alpha@p2', 'show'], site('run', 'show')],
+					[['alpha@p2', '--'], site('run')],
+				];
+				for (const [argv, expected] of cases) {
+					lookups.length = 0;
+					await run(argv);
+					expect(lookups).toStrictEqual([
+						{ word: 'alpha@p2', site: expected, greeting: 'hello' },
+					]);
+				}
 			});
 		});
 
