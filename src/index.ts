@@ -89,6 +89,7 @@ export type {
 } from './core/program.ts';
 export * from './core/prompt.ts';
 export { manifestAt } from './core/routes.ts';
+export type { LandedWord, Routed } from './core/routed.ts';
 export type { Purpose } from './core/routes.ts';
 export type { Pending, Settled } from './core/resolve.ts';
 export type { ProgramRun, StateFactory } from './core/run.ts';

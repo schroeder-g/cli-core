@@ -148,6 +148,13 @@ import type {
 	FallbackNote,
 	FallbackRun,
 } from './fallback.ts';
+import {
+	asksDryRun,
+	routedOf,
+	unquoted,
+	unquotedOf,
+} from './routed.ts';
+import type { Reading, Routed } from './routed.ts';
 import { assertRoutes, isRouted, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
@@ -333,16 +340,19 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 * is routed: `run`'s, a screen's `program.run` and the builder's
 	 * assembled form, once each, never an argv cli-core derives. A
 	 * completion request hands it the words between the shell and the
-	 * word being completed, which stays as typed. `purpose` is what
-	 * routing first reads of the argv as handed in. A screen's and the
-	 * builder's re-run hand it the run's globals as it rewrote them, so
-	 * it must leave its own answer as it is. A `Refusal` it throws ends
-	 * the run as a refusal; any other throw exits 1.
+	 * word being completed, which stays as typed. `routed` is what
+	 * routing read of the argv it is handed: the purpose, read from the
+	 * argv as handed in, the words landed with their indexes there and
+	 * their quoting, the lead cli-core consumes, the options, and whether
+	 * a group's screen would open. A screen's and the builder's re-run
+	 * hand it the run's globals as it rewrote them, so it must leave its
+	 * own answer as it is. A `Refusal` it throws ends the run as a
+	 * refusal; any other throw exits 1.
 	 */
 	readonly words?: (
 		argv: readonly string[],
 		run: ProgramRun<S>,
-		purpose: Purpose,
+		routed: Routed,
 	) => readonly string[];
 	/**
 	 * `false` prints `Find a command: <name> help <word>` on no help page
@@ -514,22 +524,6 @@ const namesGroup = <C extends Context>(
 	);
 };
 
-/**
- * `argv` less its first `count` `--`, each with the word it quotes as
- * an operand, so a help flag past them still asks for help.
- */
-const unquoted = (argv: readonly string[], count: number): string[] => {
-	const kept: string[] = [];
-	let left = count;
-	for (let i = 0; i < argv.length; i++) {
-		if (left > 0 && argv[i] === '--') {
-			left--;
-			i++;
-		} else kept.push(argv[i] ?? '');
-	}
-	return kept;
-};
-
 /** A program: its tree, its run and what routing reads of an argv. */
 export interface DefinedProgram<
 	C extends Context,
@@ -595,6 +589,8 @@ interface Compiled<C extends Context, T, S = undefined> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => { readonly purpose: Purpose };
+	/** The argv as `routing` reads it, before any route loads. */
+	readonly reader: Reading;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
 	/**
@@ -643,22 +639,6 @@ type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
 	readonly spec: Said<C>;
 };
 
-/**
- * `argv` less each `--` that quotes an operand, and the word it quotes,
- * as the globals and the options are read.
- */
-const unquotedOf = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
-	argv: readonly string[],
-): string[] =>
-	unquoted(
-		argv,
-		landing(commands, read.landed(argv)).operands.filter(
-			({ quoted }) => quoted,
-		).length,
-	);
-
 /** The reader of an argv that knows the globals' options alone. */
 const globalsReader = <C extends Context>({
 	globals,
@@ -680,7 +660,7 @@ const screenOf = <C extends Context>(
 	const plain = unquotedOf(commands, read, argv);
 	if (
 		read.plainWords(plain).length === 0
-		|| read.optionTokens(plain).includes(DRY_RUN_OPTION)
+		|| asksDryRun(read.optionTokens(plain))
 		|| read.wantsHelp(plain)
 	)
 		return undefined;
@@ -723,7 +703,7 @@ const opensBuilder = (
 	read: ArgvReader,
 	argv: readonly string[],
 	onTerminal: boolean,
-) => onTerminal && !read.optionTokens(argv).includes(DRY_RUN_OPTION);
+) => onTerminal && !asksDryRun(read.optionTokens(argv));
 
 const exitsOf = <C extends Context>(
 	spec: Said<C>,
@@ -1439,11 +1419,6 @@ async function found<C extends Context, T, S>(
 }
 
 /** A run's reader of its argv, and the options it knows take a value. */
-interface Reading {
-	readonly read: ArgvReader;
-	readonly valued: ReadonlySet<string>;
-}
-
 /**
  * What help answers ahead of Optique's page: the leaves under a command
  * path, as JSON or one line each, or those its words find. None, and
@@ -2100,17 +2075,31 @@ async function rewritten<C extends Context, T, S>(
 	const json = asksJson(spec, argv);
 	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
-		const { purpose } = running.routing(
-			argv,
-			interactive(run, 'screen'),
-		);
+		const onTerminal = interactive(run, 'screen');
+		const { purpose } = running.routing(argv, onTerminal);
+		const { commands, reader, builderLeaf } = running;
+
+		// The view is over the argv `words` is handed.
+		const handed = (given: readonly string[]) =>
+			words(
+				given,
+				run,
+				routedOf({
+					argv: given,
+					commands,
+					reader,
+					builderLeaf,
+					purpose,
+					onTerminal,
+				}),
+			);
+
 		const completion = completionOf(argv);
-		if (completion === undefined)
-			return { argv: words(argv, run, purpose) };
+		if (completion === undefined) return { argv: handed(argv) };
 		return {
 			argv: [
 				...completion.shell,
-				...words(completion.words.slice(0, -1), run, purpose),
+				...handed(completion.words.slice(0, -1)),
 				...completion.words.slice(-1),
 			],
 		};
@@ -2867,6 +2856,7 @@ export function defineProgram<
 		commands,
 		load,
 		routing,
+		reader: { read: reader, valued: standing },
 		builderLeaf,
 		whole,
 		searched,
