@@ -20,10 +20,9 @@ import {
 } from './effects.ts';
 import type { Effects, Write, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
-import { leavesOf, spelled } from './leaves.ts';
+import { leavesOf, spelled, isUnder } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import type { DefinedProgram } from './spec.ts';
-import { isUnder } from './spelling.ts';
 
 interface FieldFacts {
 	readonly description?: string;

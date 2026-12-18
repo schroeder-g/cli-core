@@ -6,16 +6,14 @@ import { runAsync } from '@optique/run';
 import { landedAt } from '../landed.ts';
 import { leavesOf } from '../leaves.ts';
 import { markedSecret } from '../marks.ts';
+import { near, spellingsFor, withoutHint } from '../spelling.ts';
 import {
 	isSecretEntry,
 	isSecretTerm,
 	namesSecret,
-	near,
 	optionsOf,
-	spellingsFor,
 	wordsTaken,
-	withoutHint,
-} from '../spelling.ts';
+} from '../tree/options.ts';
 import type { RefusedRun } from '../spelling.ts';
 import { fixture } from './fixture.ts';
 

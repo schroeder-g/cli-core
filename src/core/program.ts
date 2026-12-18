@@ -132,7 +132,7 @@ import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, FAILED, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { groupNameAt, landedAt, wordAt } from './landed.ts';
-import { leavesOf, spelled } from './leaves.ts';
+import { leavesOf, spelled, isWithin } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
@@ -140,15 +140,17 @@ import { readOperands, scopedAt } from './scopes.ts';
 import { goesBefore } from './operands.ts';
 import {
 	commandsNear,
-	isSecretEntry,
-	isWithin,
-	optionsOf,
 	refusalOf,
 	siteKey,
-	wordsTaken,
 	withoutHint,
 } from './spelling.ts';
-import type { Known, Options, RefusedRun } from './spelling.ts';
+import {
+	isSecretEntry,
+	optionsOf,
+	wordsTaken,
+} from './tree/options.ts';
+import type { Known, RefusedRun } from './spelling.ts';
+import type { Options } from './tree/options.ts';
 import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
 import type { FallbackNote, FallbackRun } from './fallback.ts';
 import { asksDryRun, routedOf, unquotedOf } from './routed.ts';

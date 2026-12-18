@@ -5,12 +5,11 @@ import { nameOf } from './command.ts';
 import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
-import { leavesOf } from './leaves.ts';
+import { leavesOf, isUnder } from './leaves.ts';
 import { routedOf } from './routed.ts';
 import type { LandedWord } from './routed.ts';
 import type { Purpose } from './routes.ts';
 import type { ProgramRun } from './run.ts';
-import { isUnder } from './spelling.ts';
 import { suggesting } from './surroundings.ts';
 import type { Surroundings } from './surroundings.ts';
 

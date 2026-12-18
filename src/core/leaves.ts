@@ -141,3 +141,14 @@ export function spelled(
 	}
 	return [...words, ...rest.map(shellWord)].join(' ');
 }
+
+/** Whether `leaf` is the command at `path` or one below it. */
+export const isWithin = (
+	leaf: Pick<Leaf, 'path'>,
+	path: readonly string[],
+): boolean => path.every((name, at) => leaf.path[at] === name);
+
+export const isUnder = (
+	leaf: Pick<Leaf, 'path'>,
+	group: readonly string[],
+): boolean => leaf.path.length > group.length && isWithin(leaf, group);

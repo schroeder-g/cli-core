@@ -8,7 +8,7 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import { shellLine } from '../core/plan.ts';
 import { isComputedTerm } from '../core/marks.ts';
-import { isSecretEntry } from '../core/spelling.ts';
+import { isSecretEntry } from '../core/tree/options.ts';
 
 const PASSTHROUGH_KEY = '--';
 

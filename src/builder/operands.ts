@@ -8,7 +8,7 @@ import {
 import type { CommandParser } from '../core/command.ts';
 import { wordsBelow } from '../core/fallback.ts';
 import { spares } from '../core/operands.ts';
-import { namesSecret } from '../core/spelling.ts';
+import { namesSecret } from '../core/tree/options.ts';
 import type { Field, Filled } from './fields.ts';
 
 type Commands = readonly CommandParser<never>[];

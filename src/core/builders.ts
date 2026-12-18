@@ -42,7 +42,7 @@ import {
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
 import { settled } from './resolve.ts';
-import { optionsOf } from './spelling.ts';
+import { optionsOf } from './tree/options.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,

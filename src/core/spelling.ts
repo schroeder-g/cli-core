@@ -1,11 +1,10 @@
-import type { DocEntry } from '@optique/core/doc';
-import type { Usage, UsageTerm } from '@optique/core/usage';
-
 import type { LandedOperand, Landing } from './builders.ts';
 import { groupNameAt, OPTIONS_END, wordAt } from './landed.ts';
 import type { Leaf } from './leaves.ts';
-import { isMarkedSecret } from './marks.ts';
+import { isUnder } from './leaves.ts';
 import { shellWord } from './plan.ts';
+import { namesSecret } from './tree/options.ts';
+import type { Options } from './tree/options.ts';
 
 const MAX_EDITS = 2;
 
@@ -26,73 +25,6 @@ const VALUE_SIGN = '=';
 const UNKNOWN_VALUE = 'VALUE';
 
 const NOTHING_KNOWN: ReadonlyMap<string, Known> = new Map();
-
-const SECRET_NAME = /password|passphrase|secret|token|credential/i;
-
-/**
- * Secret only as a whole word of a name: `--api-key`, never
- * `--keyboard`.
- */
-const SECRET_WORDS: ReadonlySet<string> = new Set([
-	'pass',
-	'passwd',
-	'pwd',
-	'key',
-	'auth',
-	'apikey',
-	'jwt',
-	'bearer',
-	'cookie',
-	'dsn',
-]);
-
-const WORD_BREAK = /[^a-z0-9]+/;
-
-/**
- * Whether a field so named holds a secret, where its author marked
- * none: the one rule of names help, a description, the builder and a
- * spelling read.
- */
-export const namesSecret = (
-	names: readonly string[],
-	metavar = '',
-): boolean =>
-	[...names, metavar].some(
-		name =>
-			SECRET_NAME.test(name)
-			|| name
-				.toLowerCase()
-				.split(WORD_BREAK)
-				.some(word => SECRET_WORDS.has(word)),
-	);
-
-const termNamesSecret = (term: UsageTerm): boolean =>
-	(term.type === 'option' && namesSecret(term.names, term.metavar))
-	|| (term.type === 'argument' && namesSecret([], term.metavar));
-
-const takesValue = (term: UsageTerm): boolean =>
-	term.type === 'argument'
-	|| (term.type === 'option' && term.metavar !== undefined);
-
-/**
- * Whether `term` takes a value never shown: its author marked it, or
- * its names say so. A switch has no value, and is none.
- */
-export const isSecretTerm = (term: UsageTerm): boolean =>
-	takesValue(term) && (isMarkedSecret(term) || termNamesSecret(term));
-
-/**
- * `isSecretTerm` for a term help lists: one that takes a choice is a
- * secret by no name either. The builder, a description and a help page
- * read this; a `Try:` line reads terms alone, and masks such a choice.
- */
-export const isSecretEntry = ({
-	term,
-	choices,
-}: Pick<DocEntry, 'term' | 'choices'>): boolean =>
-	takesValue(term)
-	&& (isMarkedSecret(term)
-		|| (choices === undefined && termNamesSecret(term)));
 
 /** Optimal string alignment: adjacent characters swapped are one edit. */
 function edits(a: string, b: string): number {
@@ -145,81 +77,6 @@ export const withoutHint = (error: string): string => {
 	return at >= 0 && HINT.test(error.slice(at + PARAGRAPH_BREAK.length))
 		? error.slice(0, at)
 		: error;
-};
-
-const termsOf = (usage: Usage): UsageTerm[] =>
-	usage.flatMap(term => [
-		term,
-		...('terms' in term ? termsOf([term.terms].flat(2)) : []),
-	]);
-
-/** The options a command reads, its own with the globals. */
-export interface Options {
-	/** Every name, an alias too, in the order read. */
-	readonly names: ReadonlySet<string>;
-	/** Each name of an option that takes a value, to its metavar. */
-	readonly valued: ReadonlyMap<string, string>;
-	/** The names in `valued` whose value is a secret. */
-	readonly secrets: ReadonlySet<string>;
-	/**
-	 * Whether these are all it reads: not so for a group, nor for a
-	 * command behind a route the run never loaded.
-	 */
-	readonly whole: boolean;
-}
-
-/**
- * The options of `usage` at any depth, then `also`, which take no
- * value.
- */
-export function optionsOf(
-	usage: Usage,
-	also: readonly string[] = [],
-	whole = true,
-): Options {
-	const names = new Set<string>();
-	const valued = new Map<string, string>();
-	const secrets = new Set<string>();
-	for (const term of termsOf(usage)) {
-		if (term.type !== 'option') continue;
-		for (const name of term.names) {
-			names.add(name);
-			if (term.metavar === undefined) continue;
-			valued.set(name, term.metavar);
-			if (isSecretTerm(term)) secrets.add(name);
-		}
-	}
-	for (const name of also) names.add(name);
-	return { names, valued, secrets, whole };
-}
-
-/**
- * The most words `usage` reads: one per argument, the most of its
- * alternatives, and no end of them for one that repeats or passes
- * through.
- */
-export const wordsTaken = (usage: Usage): number => {
-	let most = 0;
-	for (const term of usage)
-		switch (term.type) {
-			case 'argument':
-				most += 1;
-				break;
-			case 'passthrough':
-				return Infinity;
-			case 'multiple':
-				if (wordsTaken(term.terms) > 0) return Infinity;
-				break;
-			case 'optional':
-			case 'sequence':
-				most += wordsTaken(term.terms);
-				break;
-			case 'exclusive':
-				most += Math.max(0, ...term.terms.map(wordsTaken));
-				break;
-			default:
-		}
-	return most;
 };
 
 /** The one key of an operand group among a run's: its path. */
@@ -567,17 +424,6 @@ function flagSpellings(run: RefusedRun, at: number): Spelling[] {
 			),
 		);
 }
-
-/** Whether `leaf` is the command at `path` or one below it. */
-export const isWithin = (
-	leaf: Pick<Leaf, 'path'>,
-	path: readonly string[],
-): boolean => path.every((name, at) => leaf.path[at] === name);
-
-export const isUnder = (
-	leaf: Pick<Leaf, 'path'>,
-	group: readonly string[],
-): boolean => leaf.path.length > group.length && isWithin(leaf, group);
 
 function nearCommands(
 	{ leaves, landing: { path } }: RefusedRun,
