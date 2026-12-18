@@ -35,5 +35,6 @@ export type { OptionName, Usage, UsageTerm } from '@optique/core/usage';
 export * from './copy.ts';
 export * from './options.ts';
 export * from './text.ts';
+export * from './answered.ts';
 export * from './offers.ts';
 export * from './picked.ts';

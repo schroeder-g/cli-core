@@ -7,6 +7,7 @@ import {
 } from 'node:fs';
 import { resolve } from 'node:path';
 
+import type { Invocation } from '../core/command.ts';
 import { Failure, codeOf } from '../core/errors.ts';
 import { CANNOT_SPAWN, signalExit } from '../core/exit.ts';
 import { log } from '../core/logging.ts';
@@ -83,6 +84,17 @@ export type ChildOutput =
 	| { readonly logFile: string };
 
 /**
+ * Streams written past a run's line writers, and the run's invocation
+ * where there is one: its due completed line is flushed before the
+ * first write. A run's `Context` is one.
+ *
+ * @public
+ */
+export interface RunStreams extends OutputStreams {
+	readonly invocation?: Pick<Invocation, 'flush'>;
+}
+
+/**
  * `root` is what a relative `cwd` resolves against, the checkout root
  * under a plan; `streams` are where forwarded output goes and what the
  * terminal rule reads, the process's own when absent.
@@ -93,7 +105,7 @@ export interface SpawnOptions {
 	readonly detached?: boolean;
 	readonly output?: ChildOutput;
 	readonly root?: string;
-	readonly streams?: OutputStreams;
+	readonly streams?: RunStreams;
 }
 
 /**
@@ -397,7 +409,8 @@ function stdioFor(
 
 /**
  * Starts a step's process once its secrets are read and its `gate` run,
- * its output routed as `output` says. Rejects with `SpawnFailure`,
+ * its output routed as `output` says, after flushing the invocation of
+ * `streams` when they carry one. Rejects with `SpawnFailure`,
  * `Failure`, or what a `resolve()` threw.
  *
  * @public
@@ -417,6 +430,7 @@ export async function spawnChild(
 			? { stdout: given.stderr, stderr: given.stderr }
 			: given;
 	const { stdio, fd } = stdioFor(opts.output, cwd, streams);
+	opts.streams?.invocation?.flush();
 	let proc: Subprocess;
 	try {
 		proc = start(values, program, cwd, stdio, opts.detached);

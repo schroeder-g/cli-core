@@ -2,8 +2,13 @@ import type { Awaitable } from '../core/command.ts';
 import { log } from '../core/logging.ts';
 import type { Surroundings } from '../core/surroundings.ts';
 
+/** The most words `offering` offers from one answer of its source. */
 export const MOST_OFFERED = 200;
 
+/**
+ * The most code points in a word offered, and in a description before
+ * `offering` cuts it.
+ */
 export const LONGEST_OFFERED = 200;
 
 // One word a terminal draws, every character visible.

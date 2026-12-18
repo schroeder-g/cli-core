@@ -1,7 +1,11 @@
+import { answeredWithin } from '../args/answered.ts';
+import type { Awaitable } from '../core/command.ts';
 import {
 	COMPLETION_BUDGET,
+	suggesting,
 	surroundedBy,
 } from '../core/surroundings.ts';
+import type { Surroundings } from '../core/surroundings.ts';
 import type { Environment } from '../core/xdg.ts';
 
 export interface SurroundedOptions {
@@ -38,3 +42,22 @@ export const surrounded = <T>(
 		},
 		act,
 	);
+
+/**
+ * What `ask` answers as one suggester under `options`, as a TAB asks
+ * it: in the surroundings `surrounded` gives, by their deadline; `none`
+ * once the deadline passes or its signal aborts, or where `ask` throws.
+ */
+export const suggested = <T>(
+	options: SurroundedOptions,
+	ask: (around: Surroundings) => Awaitable<T>,
+	none: T,
+): Promise<T> =>
+	surrounded(options, async () => {
+		const { around, end } = suggesting();
+		try {
+			return await answeredWithin(around, () => ask(around), none);
+		} finally {
+			end();
+		}
+	});

@@ -213,7 +213,12 @@ describe('builder gates', () => {
 
 	test('refuses a terminal that cannot enter raw mode', async () => {
 		await expect(
-			openBuilder('fx', program, [], io(stdin({ tty: true }))),
+			openBuilder(
+				'fx',
+				program,
+				[],
+				io(stdin({ tty: true, raw: false })),
+			),
 		).rejects.toThrow(/needs a terminal/);
 	});
 

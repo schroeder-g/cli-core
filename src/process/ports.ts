@@ -71,25 +71,33 @@ const parseHolder = (output: string): PortHolder | undefined => {
 	return { pid, command: command?.slice(1) ?? '' };
 };
 
+/** How long `portHolder` waits for `lsof`; unbounded when absent. */
+export interface PortHolderOptions {
+	readonly timeoutMs?: number;
+}
+
 /**
  * The process listening on `port`, from `lsof`; undefined when nothing
- * listens. A machine without `lsof` cannot answer, which is a Failure.
+ * listens. A machine without `lsof`, or an `lsof` still running at
+ * `timeoutMs`, cannot answer, which is a Failure. `command` is empty
+ * where `lsof` names none.
  */
 export async function portHolder(
 	port: number,
+	{ timeoutMs }: PortHolderOptions = {},
 ): Promise<PortHolder | undefined> {
-	const { code, stdout } = await capture([
-		'lsof',
-		'-nP',
-		`-iTCP:${port}`,
-		'-sTCP:LISTEN',
-		'-Fpc',
-	]).catch((error: unknown) => {
+	const cannotTell = (cause: string) =>
+		new Failure(`cannot tell whether port ${port} is busy: ${cause}`);
+
+	const { code, stdout, timedOut } = await capture(
+		['lsof', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpc'],
+		{ timeoutMs },
+	).catch((error: unknown) => {
 		if (!(error instanceof SpawnFailure)) throw error;
-		throw new Failure(
-			`cannot tell whether port ${port} is busy: ${error.message}`,
-		);
+		throw cannotTell(error.message);
 	});
+	if (timedOut)
+		throw cannotTell(`lsof timed out after ${timeoutMs! / 1000} s`);
 	return code === 0 ? parseHolder(stdout) : undefined;
 }
 

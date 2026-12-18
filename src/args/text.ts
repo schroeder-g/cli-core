@@ -16,7 +16,7 @@ import type { ValueParserResult } from '@optique/core/valueparser';
 import { Refusal } from '../core/errors.ts';
 import { stdinOnce } from '../core/stdin.ts';
 import type { Streams } from '../core/streams.ts';
-import { runStreamsIn } from '../core/terminal.ts';
+import { interactive, runStreamsIn } from '../core/terminal.ts';
 import type { Environment } from '../core/xdg.ts';
 import { overriding } from './copy.ts';
 
@@ -69,8 +69,10 @@ export interface TextOptions {
 	readonly suffix?: string;
 	/**
 	 * When the flag is absent: `'editor'`, the default, refuses at the
-	 * parse off a terminal, `'when-read'` refuses only once read, and
-	 * `'required'` opens no editor and is Optique's missing option.
+	 * parse unless stdin, stdout and stderr are all terminals, the run's
+	 * or, outside a run, the process's; `'when-read'` refuses only once
+	 * read, and `'required'` opens no editor and is Optique's missing
+	 * option.
 	 */
 	readonly absent?: TextAbsence;
 }
@@ -175,7 +177,11 @@ const flagged = (
 	{ description, metavar = DEFAULT_TEXT_METAVAR }: TextOptions,
 ) => option(flag, string({ metavar }), { description });
 
-/** `read`, refused at a run's parse off the run's terminal where absent. */
+/**
+ * `read`, refused at the parse where absent unless stdin, stdout and
+ * stderr are all terminals: a run's streams, or outside a run the
+ * process's.
+ */
 function editorOnTerminal<S>(
 	read: FluentParser<'sync', TextReader, S>,
 	named: Naming,
@@ -183,12 +189,10 @@ function editorOnTerminal<S>(
 	const judged = overriding(read, {
 		complete: (state, exec) => {
 			const result = read.complete(state, exec);
-			const streams = runStreamsIn(state);
 			if (
 				!result.success
 				|| result.value.given
-				|| streams === undefined
-				|| onTerminal(streams)
+				|| interactive(runStreamsIn(state) ?? process)
 			)
 				return result;
 			return {

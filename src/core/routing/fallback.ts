@@ -232,14 +232,16 @@ async function completedPast<C extends Context, S>(
 	{ complete }: Pick<Fallback<C, unknown, S>, 'complete'>,
 	word: string,
 	run: ProgramRun<S>,
-	next: string | undefined,
+	{ next, nextQuoted }: Pick<OperandSite, 'next' | 'nextQuoted'>,
 ): Promise<Rewrite | undefined> {
 	if (!complete) return undefined;
 	const { around, end } = suggesting();
 	try {
 		if (Date.now() >= around.deadline) return undefined;
 		const answer = await around
-			.shared(async within => complete(word, within, run, next))
+			.shared(async within =>
+				complete(word, within, run, next, nextQuoted),
+			)
 			.catch(() => {});
 		if (answer === undefined) return undefined;
 		return 'words' in answer ? answer : { words: answer };
@@ -283,7 +285,7 @@ export async function fallenBack<C extends Context, S>(
 			fallback,
 			word,
 			fallbackRun.run,
-			site.next,
+			site,
 		);
 		return !rewrite || short(rewrite)
 			? undefined
@@ -301,6 +303,7 @@ export async function fallenBack<C extends Context, S>(
 				unread: { refused: error.message },
 				longForm: into({ words: [word] }),
 				purpose: site.purpose,
+				screens: site.screens,
 			},
 		};
 	}
@@ -325,6 +328,7 @@ export async function fallenBack<C extends Context, S>(
 			unread: looked.unread,
 			longForm: into({ words: [word] }),
 			purpose: site.purpose,
+			screens: site.screens,
 		},
 	};
 }

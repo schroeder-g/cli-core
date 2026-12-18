@@ -366,6 +366,23 @@ describe('cli infers the kit', () => {
 		expect(kit.config).toBe(config);
 	});
 
+	test("a kit's session and state are the ones it was given, and a kit without a state holds none", () => {
+		const state = () => 'held';
+
+		const session: SessionFactory<Context, unknown, string> = () => ({
+			context: base => base,
+		});
+
+		const stated = cli({ config, state, session });
+		expect(stated.session).toBe(session);
+		expect(stated.state).toBe(state);
+		expect(
+			cli({ config, session: () => ({ context: base => base }) }).state,
+		).toBeUndefined();
+		const typed: T['SessionFactory'] = kit.session;
+		expect(typed).toBeFunction();
+	});
+
 	test('a kit presents a view it registered by its name', async () => {
 		const { result, screen } = await drive(
 			open((stdin, stdout) =>

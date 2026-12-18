@@ -19,7 +19,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { FAILED } from '../../core/exit.ts';
-import { capture } from '../../testing/index.ts';
+import { invocationOf } from '../../core/resolve.ts';
+import { capture, testContext } from '../../testing/index.ts';
 import {
 	allInOrder,
 	checkOutcomes,
@@ -123,6 +124,29 @@ describe('allInOrder', () => {
 });
 
 describe('runChecks', () => {
+	test("writes a run's due completed line ahead of the report", async () => {
+		const stdout = capture();
+		const ctx = testContext(dir, {
+			stdout,
+			invocation: invocationOf(
+				'demo',
+				['doctor'],
+				words => stdout.write(`→ demo ${words.join(' ')}\n`),
+				true,
+			),
+		});
+		const code = await runChecks(
+			[answering('fine', { ok: true, detail: '1.2.3' })],
+			ctx,
+		);
+		expect(code).toBe(0);
+		expect(lines(stdout.text())).toEqual([
+			'→ demo doctor',
+			'✓ fine 1.2.3',
+			'1 check passed',
+		]);
+	});
+
 	test('reports each check in the order given, a failure with its fix and output, and fails the run', async () => {
 		const slow = deferred<CheckOutcome>();
 		const stdout = capture();

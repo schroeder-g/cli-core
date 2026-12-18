@@ -396,6 +396,11 @@ export type FallbackNote<U> =
 			/** The argv that reads the word as the group's operand. */
 			readonly longForm: readonly string[];
 			readonly purpose: OperandSite['purpose'];
+			/**
+			 * Whether a group's screen would open, as `OperandSite.screens`
+			 * says.
+			 */
+			readonly screens: boolean;
 	  }
 	| {
 			readonly kind: 'option';
@@ -429,14 +434,16 @@ export interface Fallback<
 	/**
 	 * The words a completion past `word` reads after the group's name.
 	 * `next` is the landed word after `word`, as `OperandSite.next` is,
-	 * and none where that word is the one being completed. Answered with
-	 * `consumesNext`, the words stand in place of `word` and `next` too,
-	 * and with no `next` they complete nothing.
+	 * and none where that word is the one being completed; `nextQuoted`
+	 * says whether a `--` quotes it, as `OperandSite.nextQuoted` does.
+	 * Answered with `consumesNext`, the words stand in place of `word`
+	 * and `next` too, and with no `next` they complete nothing.
 	 */
 	readonly complete?: (
 		word: string,
 		around: Surroundings,
 		run: ProgramRun<S>,
 		next: string | undefined,
+		nextQuoted: boolean,
 	) => Awaitable<readonly string[] | Rewrite | undefined>;
 }

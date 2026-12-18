@@ -89,11 +89,13 @@ export type {
 export { manifestAt } from './core/tree/routes.ts';
 export type { LandedWord, Routed } from './core/spec.ts';
 export type { Purpose } from './core/spec.ts';
+export { appended, operandSpliced } from './core/resolve.ts';
 export type { Pending, Settled } from './core/resolve.ts';
 export type { ProgramRun, StateFactory } from './core/run.ts';
 export * from './core/store.ts';
 export * from './core/stdin.ts';
 export * from './core/streams.ts';
+export { COMPLETION_BUDGET } from './core/surroundings.ts';
 export type {
 	CompletionSpec,
 	Surroundings,

@@ -29,7 +29,7 @@ describe('interactive', () => {
 
 	test('draws a screen only on a stdin that takes raw mode', () => {
 		const cooked = {
-			stdin: stdin({ tty: true }),
+			stdin: stdin({ tty: true, raw: false }),
 			stdout: screen(),
 			stderr: screen(),
 		};
