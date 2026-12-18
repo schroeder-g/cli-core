@@ -576,13 +576,25 @@ const asksJson = <C extends Context>(
 	return (declared || switchesJson(leaf)) && flagsJson(argv, valued);
 };
 
-interface RefusalWriters {
-	readonly out: (line: string) => void;
-	readonly err: (line: string) => void;
+type LineWriters = Pick<Context, 'out' | 'err'>;
+
+/** What a refusal's report reads: the spec's hooks, and the run. */
+interface RefusalHooks<S> {
+	readonly spec: Pick<
+		ProgramSpec<Context, unknown, S>,
+		'refusal' | 'refusalJson'
+	>;
+	readonly run: ProgramRun<S>;
 }
 
-const refusalDocument = <C extends Context, T, S>(
-	{ spec: { refusalJson }, run }: Hooked<C, T, S>,
+/** Where a refusal is reported, and whether as JSON too. */
+interface ReportTarget<S> extends RefusalHooks<S> {
+	readonly write: LineWriters;
+	readonly json: boolean;
+}
+
+const refusalDocument = <S>(
+	{ spec: { refusalJson }, run }: RefusalHooks<S>,
 	report: RefusalReport,
 	thrown?: Refusal,
 ): string | undefined => {
@@ -604,30 +616,23 @@ export const tryLines = ({
 	spellings.map(spelling => visibleText(`${TRY_LABEL}${spelling}`));
 
 /** The one writer of a refusal's `Try: ` lines and JSON document. */
-const reported = <C extends Context, T, S>(
-	hooked: Hooked<C, T, S>,
+const reported = <S>(
+	target: ReportTarget<S>,
 	report: RefusalReport,
-	json: boolean,
-	write: RefusalWriters,
 	thrown?: Refusal,
 ) => {
-	for (const line of tryLines(report)) write.err(line);
-	const document = json
-		? refusalDocument(hooked, report, thrown)
+	for (const line of tryLines(report)) target.write.err(line);
+	const document = target.json
+		? refusalDocument(target, report, thrown)
 		: undefined;
-	if (document !== undefined) write.out(document);
+	if (document !== undefined) target.write.out(document);
 };
 
 /**
  * Reports `refusal` to stderr as the spec writes one, and as JSON to
- * stdout when `json`; answers its exit code.
+ * stdout when the target asks it; answers its exit code.
  */
-const refused = <C extends Context, T, S>(
-	refusal: Refusal,
-	hooked: Hooked<C, T, S>,
-	json: boolean,
-	write: RefusalWriters,
-) => {
+const refused = <S>(refusal: Refusal, target: ReportTarget<S>) => {
 	const report: RefusalReport = {
 		message: refusal.message,
 		detail: refusal.detail,
@@ -635,21 +640,18 @@ const refused = <C extends Context, T, S>(
 		try: refusal.try,
 		usage: refusal instanceof UsageError,
 	};
-	(hooked.spec.refusal ?? writeRefusal)(report, write.err, hooked.run);
-	reported(hooked, report, json, write, refusal);
+	(target.spec.refusal ?? writeRefusal)(
+		report,
+		target.write.err,
+		target.run,
+	);
+	reported(target, report, refusal);
 	return report.code;
 };
 
 /** The exit code of what a run threw, a refusal reported by `refused`. */
-const ended = <C extends Context, T, S>(
-	error: unknown,
-	hooked: Hooked<C, T, S>,
-	json: boolean,
-	write: RefusalWriters,
-): number =>
-	error instanceof Refusal
-		? refused(error, hooked, json, write)
-		: exitCode(error);
+const ended = <S>(error: unknown, target: ReportTarget<S>): number =>
+	error instanceof Refusal ? refused(error, target) : exitCode(error);
 
 /** The names, aliases too, of the commands of the group at `group`. */
 const verbsAt = <C extends Context>(
@@ -848,7 +850,7 @@ function usageRefusals<C extends Context, T, S>(
 	>,
 	argv: readonly string[],
 	options: RunOptions,
-	write: RefusalWriters,
+	write: LineWriters,
 	json: () => boolean,
 	context: () => C,
 ): UsageRefusals<C> {
@@ -858,10 +860,8 @@ function usageRefusals<C extends Context, T, S>(
 		if (shown === undefined) writeUsageError(refusal, write.err);
 		else write.err(shown);
 		reported(
-			compiled,
+			{ spec: compiled.spec, run: compiled.run, json: json(), write },
 			{ message, detail, try: spellings, code: REFUSED, usage: true },
-			json(),
-			write,
 			refusal instanceof Refusal ? refusal : undefined,
 		);
 	};
@@ -1141,7 +1141,7 @@ async function found<C extends Context, T, S>(
 	>,
 	words: readonly string[],
 	json: boolean,
-	write: RefusalWriters,
+	write: LineWriters,
 ): Promise<number> {
 	const { spec, searched } = compiled;
 	const tree = await searched();
@@ -1166,7 +1166,13 @@ async function found<C extends Context, T, S>(
 			],
 		});
 		// The search is cli-core's own, so its JSON needs no declared --json.
-		if (json) return refused(none, compiled, true, write);
+		if (json)
+			return refused(none, {
+				spec,
+				run: compiled.run,
+				json: true,
+				write,
+			});
 		throw none;
 	}
 	if (json) write.out(JSON.stringify(await described(tree, leaves)));
@@ -1187,7 +1193,7 @@ async function helped<C extends Context, T, S>(
 	argv: readonly string[],
 	{ commands }: Loaded<C>,
 	{ read, valued }: Reading,
-	write: RefusalWriters,
+	write: LineWriters,
 ): Promise<number | undefined> {
 	const { spec, whole } = compiled;
 	// A `--` that quotes an operand ends no options: one past it counts.
@@ -1401,7 +1407,7 @@ async function helpAcross<C extends Context>(
 	options: RunOptions,
 	tree: Loaded<C>,
 	helping: HelpAcross<C>,
-	write: RefusalWriters & {
+	write: LineWriters & {
 		readonly misused: Misused<C>;
 		readonly globals: DeclaredGlobals | undefined;
 	},
@@ -1810,13 +1816,13 @@ async function attempted<C extends Context, T, S, V>(
 	hooked: Hooked<C, T, S>,
 	argv: readonly string[],
 	json: boolean,
-	attempt: (write: RefusalWriters) => Awaitable<V>,
+	attempt: (write: LineWriters) => Awaitable<V>,
 ): Promise<V | { readonly code: number }> {
 	const { writers } = await starting(hooked.spec, argv, hooked.run);
 	try {
 		return await attempt(writers);
 	} catch (error) {
-		return { code: ended(error, hooked, json, writers) };
+		return { code: ended(error, { ...hooked, json, write: writers }) };
 	}
 }
 
@@ -2381,7 +2387,7 @@ async function runIn<C extends Context, T, S>(
 			invocation,
 		}).catch(refusedUsage(closed, opened));
 	} catch (error) {
-		return ended(error, running, json, writers);
+		return ended(error, { spec, run, json, write: writers });
 	} finally {
 		prompts.close();
 	}
