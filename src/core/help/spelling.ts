@@ -126,8 +126,11 @@ function refusedAt(attempt: RefusedRun): number | undefined {
 	return unread;
 }
 
-/** What follows an option, and `as`, the text that masks it. */
-interface Read {
+/**
+ * The rule for the word after an option, and `as`, the text that masks
+ * it.
+ */
+interface ValueRule {
 	/**
 	 * `none` for a switch, `shown` and `masked` for a value, and
 	 * `guarded` where a value may follow: the next word is masked unless
@@ -137,23 +140,23 @@ interface Read {
 	readonly as: string;
 }
 
-/** How a command line shows options: as its command reads them. */
-interface Line {
+/** How a command's options show on a command line: as it reads them. */
+interface OptionView {
 	readonly names: ReadonlySet<string>;
-	readonly read: (name: string) => Read;
+	readonly ruleOf: (name: string) => ValueRule;
 }
 
 /**
- * The {@link Line} of the command at `path`, among the commands spelled
- * `toward`. A value is shown only where its option is known to be no
- * secret: the command at `path` reads it as none, and so does each of
- * `toward`, a command not wholly known counting against it.
+ * The {@link OptionView} of the command at `path`, among the commands
+ * spelled `toward`. A value is shown only where its option is known to
+ * be no secret: the command at `path` reads it as none, and so does
+ * each of `toward`, a command not wholly known counting against it.
  */
-function lineOf(
+function viewOf(
 	attempt: RefusedRun,
 	path: readonly string[],
 	toward: readonly (readonly string[])[] = [path],
-): Line {
+): OptionView {
 	const spelled = attempt.options(path);
 	const others = toward.map(each => attempt.options(each));
 
@@ -164,7 +167,7 @@ function lineOf(
 
 	return {
 		names: spelled.names,
-		read: name => {
+		ruleOf: name => {
 			const metavar = spelled.valued.get(name);
 			const as = `<${metavar ?? UNKNOWN_VALUE}>`;
 			if (!spelled.names.has(name)) return { value: 'guarded', as };
@@ -180,17 +183,17 @@ function lineOf(
 }
 
 /**
- * `word`, an option token, as shown, and the {@link Read} of the word
- * after it: `undefined` where no value follows apart.
+ * `word`, an option token, as shown, and the {@link ValueRule} of the
+ * word after it: `undefined` where no value follows apart.
  */
 function optionShown(
-	{ names, read }: Line,
+	{ names, ruleOf }: OptionView,
 	word: string,
-): readonly [string, Read | undefined] {
+): readonly [string, ValueRule | undefined] {
 	const sign = word.indexOf(VALUE_SIGN);
 	const name = sign === -1 ? word : word.slice(0, sign);
 	if (word.startsWith('--') || word.length === 2 || names.has(name)) {
-		const found = read(name);
+		const found = ruleOf(name);
 		if (sign === -1)
 			return [
 				shellWord(word),
@@ -206,7 +209,7 @@ function optionShown(
 	// Short options bundled, as Optique reads them: switches, then at
 	// most one that takes the rest of the word, or the next, as its value.
 	for (let at = 1; at < word.length; at++) {
-		const found = read(`-${word[at]}`);
+		const found = ruleOf(`-${word[at]}`);
 		if (found.value === 'none') continue;
 		const attached = at + 1 < word.length;
 		if (found.value === 'shown')
@@ -222,12 +225,12 @@ function optionShown(
 }
 
 /**
- * `line` at an option standing in for one the run did not recognise:
+ * `view` at an option standing in for one the run did not recognise:
  * the option meant is unknown, so a value may follow any name.
  */
-const unsure = (line: Line): Line => ({
-	names: line.names,
-	read: name => ({ ...line.read(name), value: 'guarded' }),
+const unsure = (view: OptionView): OptionView => ({
+	names: view.names,
+	ruleOf: name => ({ ...view.ruleOf(name), value: 'guarded' }),
 });
 
 /**
@@ -239,30 +242,30 @@ const opens = (names: ReadonlySet<string>, word: string): boolean =>
 	|| (!word.startsWith('--') && names.has(word.slice(0, 2)));
 
 /**
- * `words` shell-quoted as `line` shows them, one for one. A `--` ends
+ * `words` shell-quoted as `view` shows them, one for one. A `--` ends
  * nothing: an option after one is masked as before one. Where a value
  * may follow, a word opening with no option the command reads is
  * masked, and a dash-led one masks the next word too. The option at
  * `unsureAt` stands in for one the run did not recognise.
  */
 function shown(
-	line: Line,
+	view: OptionView,
 	words: readonly string[],
 	unsureAt?: number,
 ): string[] {
-	let due: Read | undefined;
+	let due: ValueRule | undefined;
 	return words.map((word, at) => {
 		const follows = due;
 		due = undefined;
 		if (follows?.value === 'shown') return shellWord(word);
 		if (follows?.value === 'masked') return follows.as;
-		if (follows?.value === 'guarded' && !opens(line.names, word)) {
+		if (follows?.value === 'guarded' && !opens(view.names, word)) {
 			if (isFlag(word)) due = follows;
 			return follows.as;
 		}
 		if (!isFlag(word)) return shellWord(word);
 		const [text, next] = optionShown(
-			at === unsureAt ? unsure(line) : line,
+			at === unsureAt ? unsure(view) : view,
 			word,
 		);
 		due = next;
@@ -277,12 +280,12 @@ const operandShown = (
 ): string[] => (namesSecret([], metavar) ? [`<${metavar}>`] : words);
 
 /**
- * `argv` as `line` shows it, each secret operand `attempt` typed masked
+ * `argv` as `view` shows it, each secret operand `attempt` typed masked
  * at its index, so `argv` keeps the indices of `attempt.argv`.
  */
 function argvShown(
 	attempt: RefusedRun,
-	line: Line,
+	view: OptionView,
 	argv: readonly string[],
 	unsureAt?: number,
 ): string[] {
@@ -293,7 +296,7 @@ function argvShown(
 				: [],
 		),
 	);
-	return shown(line, argv, unsureAt).map(
+	return shown(view, argv, unsureAt).map(
 		(token, at) => sealed.get(at) ?? token,
 	);
 }
@@ -349,10 +352,10 @@ function flagSpellings(attempt: RefusedRun, at: number): Spelling[] {
 	const { program, argv, landing } = attempt;
 	const token = argv[at] ?? '';
 	const name = flagName(token);
-	const line = lineOf(attempt, landing.path);
+	const view = viewOf(attempt, landing.path);
 	const { secrets, whole } = attempt.options(landing.path);
 	const unsureAt = whole && secrets.size === 0 ? undefined : at;
-	return [...line.names]
+	return [...view.names]
 		.filter(
 			flag =>
 				flag !== name
@@ -366,7 +369,7 @@ function flagSpellings(attempt: RefusedRun, at: number): Spelling[] {
 					program,
 					...argvShown(
 						attempt,
-						line,
+						view,
 						[
 							...argv.slice(0, at),
 							`${flag}${token.slice(name.length)}`,
@@ -483,7 +486,7 @@ function moved(
 	{ word, at, site }: Misplaced & { kind: 'operand' },
 ): Spelling {
 	const { program, argv, stands, landing, verbs } = attempt;
-	const typed = argvShown(attempt, lineOf(attempt, landing.path), argv);
+	const typed = argvShown(attempt, viewOf(attempt, landing.path), argv);
 	const left = landing.operands.filter(
 		({ word: given }) => given === undefined,
 	);
@@ -550,7 +553,7 @@ function inFull(
 		spell: known =>
 			[
 				attempt.program,
-				...shown(lineOf(attempt, path, toward), options),
+				...shown(viewOf(attempt, path, toward), options),
 				...path.flatMap((name, depth) => {
 					const site = operands.find(
 						({ group }) => group.length === depth + 1,
@@ -559,7 +562,7 @@ function inFull(
 						? [name, ...(typed(site.group) ?? filled(site, known))]
 						: [name];
 				}),
-				...shown(lineOf(attempt, path, toward), rest),
+				...shown(viewOf(attempt, path, toward), rest),
 			].join(' '),
 	}));
 }
