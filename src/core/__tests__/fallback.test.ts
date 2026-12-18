@@ -658,14 +658,15 @@ describe.each([false, true])(
 			expect(lookups).toEqual([]);
 		});
 
-		describe('a lookup consumes the word after it', () => {
-			const shown = (page: Record<string, unknown>) =>
-				`${JSON.stringify({
-					spec: { word: 'alpha', value: 'alpha' },
-					page: 'p2',
-					...page,
-				})}\n`;
+		/** What `page p2 show` prints over spec `alpha`, with `page`'s own. */
+		const shown = (page: Record<string, unknown>) =>
+			`${JSON.stringify({
+				spec: { word: 'alpha', value: 'alpha' },
+				page: 'p2',
+				...page,
+			})}\n`;
 
+		describe('a lookup consumes the word after it', () => {
 			test("re-enters with the lookup's words in place of the word and the landed word after it, read once", async () => {
 				expect(await run(['alpha@p2', 'show', '--x'])).toEqual(
 					await run(['spec', 'alpha', 'page', 'p2', 'show', '--x']),
@@ -711,9 +712,10 @@ describe.each([false, true])(
 				expect(await run(['alpha@p2', '--', 'show', '--x'])).toEqual(
 					await run(['alpha@p2', 'show', '--x']),
 				);
-				expect(lookups).toContainEqual({
+				// The quoted run's lookup is handed the word, not its `--`.
+				expect(lookups[0]).toEqual({
 					word: 'alpha@p2',
-					site: site('run', '--'),
+					site: site('run', 'show'),
 					greeting: 'hello',
 				});
 			});
@@ -721,7 +723,11 @@ describe.each([false, true])(
 
 		describe('a lookup consumes no word that is absent', () => {
 			test("ends the run with a program's error naming the group", async () => {
-				for (const argv of [['alpha@p2'], ['alpha@p2', '--x']]) {
+				for (const argv of [
+					['alpha@p2'],
+					['alpha@p2', '--x'],
+					['alpha@p2', '--'],
+				]) {
 					const ran = await run(argv);
 					expect(ran).toEqual({
 						code: 1,
@@ -743,12 +749,7 @@ describe.each([false, true])(
 				);
 				expect(await run(['alpha~p2', 'show', 'one'])).toEqual({
 					code: 0,
-					stdout: `${JSON.stringify({
-						spec: { word: 'alpha', value: 'alpha' },
-						page: 'p2',
-						id: 'one',
-						x: false,
-					})}\n`,
+					stdout: shown({ id: 'one', x: false }),
 					stderr: '',
 				});
 			});
@@ -810,6 +811,39 @@ describe.each([false, true])(
 					{ word: 'alpha@p2', next: 'show' },
 				]);
 				expect(lookups).toEqual([]);
+				expect(
+					await run(['completion', 'zsh', 'alpha@p2', 'show', '']),
+				).toEqual(
+					await run([
+						'completion',
+						'zsh',
+						'spec',
+						'alpha',
+						'page',
+						'p2',
+						'show',
+						'',
+					]),
+				);
+			});
+
+			test('consumes a quoted next word whole, handed the word itself', async () => {
+				expect(
+					await run([
+						'completion',
+						'zsh',
+						'alpha@p2',
+						'--',
+						'show',
+						'--',
+					]),
+				).toEqual(
+					await run(['completion', 'zsh', 'alpha@p2', 'show', '--']),
+				);
+				expect(nexts).toStrictEqual([
+					{ word: 'alpha@p2', next: 'show' },
+					{ word: 'alpha@p2', next: 'show' },
+				]);
 			});
 
 			test('hands no next word where it would be the word being completed, and completes nothing under consumesNext', async () => {
