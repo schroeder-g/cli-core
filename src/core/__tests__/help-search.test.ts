@@ -7,7 +7,7 @@ import { string } from '@optique/core/valueparser';
 
 import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../help/describe.ts';
-import { findCommandLine } from '../program.ts';
+import { findCommandLine } from '../help/page.ts';
 import type { ProgramSpec } from '../program.ts';
 import { programs } from './programs.ts';
 import { config, LOADS, nothing, session } from './fixture.ts';
