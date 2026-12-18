@@ -17,13 +17,11 @@ import {
 } from '../surroundings.ts';
 import { runIn } from './run-in.ts';
 
-/** An argv as `words` rewrote it, or the end its rewrite came to. */
 type Rewritten = { readonly argv: readonly string[] } | Ended;
 
 /**
- * `argv` as the program's `words` rewrites it, or the code what it
- * threw ends the run on. A completion request's shell and the word it
- * completes are kept as typed.
+ * A completion request's shell and the word it completes are kept as
+ * typed.
  */
 async function rewritten<C extends Context, T, S>(
 	running: Running<C, T, S>,
@@ -33,12 +31,11 @@ async function rewritten<C extends Context, T, S>(
 	const { words } = spec;
 	if (!words) return { argv };
 	const json = asksJson(spec, argv, { at: 'typed' });
-	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
 		const { commands, reading, builderLeaf, onTerminal } = running;
 		const { purpose } = running.routing(argv, onTerminal);
 
-		// The view is over the argv `words` is handed.
+		// The view is of the argv `words` is handed, not of `argv`.
 		const handed = (given: readonly string[]) =>
 			words(
 				given,
@@ -66,10 +63,9 @@ async function rewritten<C extends Context, T, S>(
 }
 
 /**
- * One run of the argv a caller handed in, as `words` rewrites it, its
- * suggesters in the run's surroundings; the builder's argv runs again
- * under the program and the session it was assembled in, over the tree
- * it loaded unless the rewrite changed the argv.
+ * Runs `given` as the program's `words` rewrites it, its suggesters in
+ * the run's surroundings. A re-entered run keeps the tree it loaded
+ * only while the rewrite leaves its argv unchanged.
  */
 export async function runWith<C extends Context, T, S>(
 	running: Running<C, T, S>,
@@ -101,10 +97,7 @@ export async function runWith<C extends Context, T, S>(
 	);
 }
 
-/**
- * `--version`'s answer, else `runIn`, then the note its fallback
- * explains, on stderr after the refusal it ended on.
- */
+/** The fallback's note goes to stderr after the refusal it explains. */
 async function noting<C extends Context, T, S>(
 	running: Running<C, T, S>,
 	argv: readonly string[],

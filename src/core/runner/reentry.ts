@@ -21,7 +21,6 @@ import type { Rerun, Running } from './running.ts';
 import type { ArgvReader } from '../argv.ts';
 import { scopedAt } from '../tree/scopes.ts';
 
-/** The program a screen opened by one run reaches. */
 function runningOf<C extends Context>({
 	options,
 	closed,
@@ -42,14 +41,9 @@ function runningOf<C extends Context>({
 	readonly writeErr: (line: string) => void;
 	readonly loadTree: TreeLoader<C>;
 	readonly at: readonly string[];
-	/** The run's globals, which every argv it runs again carries. */
 	readonly globals: readonly string[];
-	/** Runs `argv`, globals and all, in the run's session. */
+	/** `argv` already carries the globals. */
 	readonly again: (argv: readonly string[]) => Promise<number>;
-	/**
-	 * Opens the builder over `loaded` at `path` and runs what it
-	 * assembles.
-	 */
 	readonly build: (
 		loaded: Loaded<C>,
 		path: readonly string[],
@@ -101,12 +95,7 @@ function runningOf<C extends Context>({
 	};
 }
 
-/**
- * A run's two re-entries, both in this run's session: `reenter` opens
- * the builder over `loaded` at `path` and runs the argv the builder
- * assembles, and `opening` calls a screen with its context and the
- * program the screen reaches.
- */
+/** The builder's and a screen's re-entries, both in this run's session. */
 export function reentries<C extends Context, T, S>({
 	running,
 	rerun,
@@ -118,37 +107,31 @@ export function reentries<C extends Context, T, S>({
 	typed,
 }: {
 	readonly running: Running<C, T, S>;
-	/** Runs an argv again, in this run's session. */
 	readonly rerun: Rerun<C>;
 	readonly argv: readonly string[];
-	/** The run's invocation, and its stderr line writer. */
 	readonly started: {
 		readonly invocation: Invocation;
 		readonly writers: Pick<Context, 'err'>;
 	};
 	readonly options: RunOptions;
 	readonly loadTree: TreeLoader<C>;
-	/** The run's session, root, context and lexical context. */
 	readonly made: {
 		readonly session: Session<C>;
 		readonly root: () => string;
 		readonly contextOf: (asked?: Asked) => C;
 		readonly lexical: (argv: readonly string[]) => C;
 	};
-	/** The argv's globals as the run reads them at the call. */
 	readonly typed: () => readonly string[];
 }) {
 	const { spec, builderLeaf, run } = running;
 	const { stdin, stdout, stderr } = run;
 
-	// The builder's argv runs with the globals it was given, through
-	// the program and the session this run already has. A context the
-	// run cannot build refuses before the form opens.
 	const reenter = async (
 		loaded: Loaded<C>,
 		read: ArgvReader,
 		path: readonly string[],
 	) => {
+		// A context the run cannot build refuses before the form opens.
 		contextOf();
 		invocation.flush();
 		const assembled = await openBuilder(

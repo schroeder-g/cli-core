@@ -8,23 +8,19 @@ import type { Context, Invocation } from '../command.ts';
 import type { LoadedConfig } from '../config.ts';
 import type { Environment } from '../xdg.ts';
 
-/** What the globals ask of a leaf's run, as its context carries it. */
 export type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
 
 const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 
-// The first pass hands the context what it parsed, or a partial value
-// when it stopped short; only `--config` is read from it.
+// The first pass hands over what it parsed, or a partial value where
+// it stopped short.
 const configPath = (parsed: unknown): string | undefined => {
 	const path = (parsed as { config?: unknown } | null | undefined)
 		?.config;
 	return typeof path === 'string' ? path : undefined;
 };
 
-/**
- * What a run builds its context from: the config it loads, once for the
- * flags and the session alike, its session and root, and the context.
- */
+/** A run's config load, session, root and context builders. */
 export function contexts<C extends Context, T, S>(
 	{ spec, config, run }: Running<C, T, S>,
 	opts: RunProgramOptions<C, T, S>,
@@ -42,7 +38,10 @@ export function contexts<C extends Context, T, S>(
 		readonly invocation: Invocation;
 		readonly writers: Pick<Context, 'out' | 'err' | 'colour'>;
 		readonly prompts: { prompt(question: string): Promise<string> };
-		/** The level the run logs at as each context is built. */
+		/**
+		 * Read as each context is built: the level moves once the argv
+		 * parses.
+		 */
 		readonly level: () => LogLevel;
 	},
 ) {
@@ -50,8 +49,7 @@ export function contexts<C extends Context, T, S>(
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
-	// The file the spec's config reads, named before any load and
-	// whether or not a load reads it.
+	// Named before any load, whether or not a load reads it.
 	let configFile = config.fileOf(undefined, env);
 	let tolerant = false;
 	const past = tolerance(config, env, cwd, () => tolerant);
@@ -79,7 +77,6 @@ export function contexts<C extends Context, T, S>(
 			return located;
 		});
 
-	/** The run's context, once the config is loaded. */
 	const contextOf = ({ dryRun, json, yes }: Asked = NOTHING_ASKED): C =>
 		session.context({
 			root: root(),
@@ -95,7 +92,7 @@ export function contexts<C extends Context, T, S>(
 			stderr,
 			...writers,
 			invocation,
-			// The question is the run's output, past the writers.
+			// A prompt bypasses the writers: flush the completed line first.
 			prompt: question => {
 				invocation.flush();
 				return prompts.prompt(question);

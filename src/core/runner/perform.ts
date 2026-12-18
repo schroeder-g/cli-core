@@ -4,12 +4,6 @@ import { isAction } from '../command.ts';
 import type { Command, Context, Invocation } from '../command.ts';
 import { Exit } from '../exit.ts';
 
-/**
- * Plans over `ctx`, then runs the plan or the action, or describes the
- * action under a dry run it does not answer itself. `invocation`'s
- * completed line is written before a plan's first step, as an action
- * ends, and before any throw but an `Exit` is rethrown.
- */
 export async function performed<C extends Context>(
 	{ plan, dryRun }: Command<C> & Pick<Asked, 'dryRun'>,
 	ctx: C,
@@ -42,7 +36,7 @@ export async function performed<C extends Context>(
 		invocation.flush();
 		return code;
 	} catch (error) {
-		// Any `Exit` drops the line, a cancel's and an `Exit(n)` alike.
+		// Any `Exit`, a cancel or an `Exit(n)`, drops the completed line.
 		if (!(error instanceof Exit)) invocation.flush();
 		throw error;
 	}

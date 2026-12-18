@@ -12,48 +12,34 @@ interface Compiled<C extends Context, T, S = undefined> {
 	readonly config: Config<T>;
 	/** The top-level commands, each route a stand-in. */
 	readonly commands: readonly CommandParser<C>[];
-	/** The tree for `argv`, each route it needs loaded. */
+	/** Loads only the routes `argv` needs. */
 	readonly load: (
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
-	/**
-	 * What `argv`'s words ask of the commands they name, as `load` first
-	 * reads them, before any route loads.
-	 */
+	/** `argv`'s purpose, read before any route loads. */
 	readonly routing: (
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => { readonly purpose: Purpose };
-	/**
-	 * The reader `routing` reads the argv with, before any route loads,
-	 * and the options it knows take a value.
-	 */
+	/** What `routing` reads the argv with, before any route loads. */
 	readonly reading: Reading;
 	/** The globals the spec declares, read once. */
 	readonly globals: GlobalsReading;
-	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
-	/**
-	 * The tree a description reads: every route under `words` loaded,
-	 * once, so what `load` answered for the same `argv` is read again.
-	 */
+	/** Reuses what `load` loaded for the same `argv`. */
 	readonly whole: (
 		words?: readonly string[],
 		argv?: readonly string[],
 	) => Promise<Whole>;
-	/**
-	 * The whole tree a search reads, and the top-level commands that did
-	 * not load, each left as its manifest tells it.
-	 */
 	readonly searched: () => Promise<
 		Whole & { readonly unloaded: string[] }
 	>;
 }
 
 /**
- * One outer run's lifetime: the program's, and the run every hook and
- * every inner run it starts is handed.
+ * The program and one outer run, handed to every hook and every inner
+ * run it starts.
  */
 export type Running<C extends Context, T, S = undefined> = Compiled<
 	C,

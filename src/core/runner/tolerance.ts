@@ -3,7 +3,6 @@ import type { Config, LoadedConfig } from '../config.ts';
 import { Refusal } from '../errors.ts';
 import type { Environment } from '../xdg.ts';
 
-/** `attempt`, or `instead` with the message of the refusal it threw. */
 const pastRefusal = <V>(
 	attempt: () => V,
 	instead: (message: string) => V,
@@ -17,9 +16,8 @@ const pastRefusal = <V>(
 };
 
 /**
- * How a tolerant leaf's run goes on past a refusal once `applies`: a
- * refused config falls back to the variables, else the defaults, and a
- * refused root to the working directory.
+ * Once `applies`, a refused config falls back to the variables, else
+ * the defaults, and a refused root to `cwd`.
  */
 export function tolerance<T>(
 	config: Config<T>,

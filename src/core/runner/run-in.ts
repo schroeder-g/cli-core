@@ -39,25 +39,21 @@ import type { Loaded } from '../tree/whole.ts';
 import { fallenBack } from '../routing/fallback.ts';
 import type { FallbackRun } from '../routing/fallback.ts';
 
-/** What one run of an argv carries into each run of another it starts. */
+/** What a run hands on to each run it starts in its place. */
 interface RunScope<C extends Context, T, S> {
 	readonly running: Running<C, T, S>;
 	readonly opts: RunProgramOptions<C, T, S>;
 	readonly reentered: Reentered<C> | undefined;
-	/** What the run's fallback noted, for the refusal it ends on. */
+	/** Filled by the fallback, read after the refusal the run ends on. */
 	readonly notes: FallbackNote<unknown>[];
 	readonly rerun: Rerun<C>;
 }
 
-/**
- * One of a run's answers, in turn: its code, or none where the next
- * step decides.
- */
+/** A step's code, or `undefined` to leave the answer to the next step. */
 type Step<C extends Context> = (
 	argvRead: ReadArgv<C>,
 ) => Promise<number | undefined>;
 
-/** The first of `steps` to answer `argvRead`, else what `last` answers. */
 async function firstAnswer<C extends Context>(
 	argvRead: ReadArgv<C>,
 	steps: readonly Step<C>[],
@@ -78,9 +74,8 @@ export async function runIn<C extends Context, T, S>(
 	const { spec, config, commands, load, run, onTerminal } = running;
 	const { stdin, stdout, stderr, env, cwd } = run;
 	const prompts = lineReader(stdin, stderr);
-	// The lexical level serves what is logged before the parse. Ahead of
-	// the load each route is a stand-in, which knows its operand and none
-	// of its options; `typed` is read again over the tree loaded.
+	// Read over the stand-in routes, which know none of their options,
+	// for what logs before the parse.
 	let typed: readonly string[] = unquotedOf(
 		commands,
 		running.globals.read,
@@ -115,10 +110,8 @@ export async function runIn<C extends Context, T, S>(
 	const usage = (tree: Loaded<C>, path: readonly string[]) =>
 		helpPage(options, tree, path, writeErr).then(() => REFUSED);
 
-	// The usage above an error is the one its help page opens with: the
-	// root's synopsis, or the opened command's own grammar. Optique would
-	// put the root's full grammar there, so the error is held until the
-	// usage is out.
+	// Optique would head an error with the root's full grammar, so the
+	// error waits for its help page's own usage line.
 	const { misused, unparsed, displaced, refusedUsage } = usageRefusals(
 		running,
 		argv,
@@ -156,8 +149,7 @@ export async function runIn<C extends Context, T, S>(
 			? Promise.resolve({ program: opts.program, commands })
 			: load(next, terminal);
 
-	// `typed` is read at each call, since `runIn` reassigns it once the
-	// tree loads.
+	// A thunk, since `typed` is reassigned once the tree loads.
 	const { reenter, opening } = reentries({
 		running,
 		rerun,
@@ -181,8 +173,6 @@ export async function runIn<C extends Context, T, S>(
 		tellWordsRead(invocation, wordsRead(loaded.commands, valued));
 		const reading = { read, valued };
 		const argvRead = readArgv(loaded.commands, reading, argv);
-		// A `--` that quotes an operand ends no options: the globals typed
-		// past it are the run's, as its parse would read them.
 		typed = argvRead.unquoted;
 		await logging.at(levelFromArgv(typed));
 		const fallen = await fellBack(running, argv, notes, {
@@ -194,8 +184,6 @@ export async function runIn<C extends Context, T, S>(
 		});
 		if (fallen) return await runIn(scope, fallen);
 
-		// Past help, a bare argv and help past an operand, the run reads
-		// where its words land, then answers the first step that takes them.
 		const landedIn = async (at: ReadArgv<C>) => {
 			const landed = at.landing;
 			json = asksJson(spec, argv, { at: 'landed', valued, landed });
@@ -247,8 +235,6 @@ export async function runIn<C extends Context, T, S>(
 						parsed: value.json,
 					});
 					await logging.at(value.level);
-					// The words past the leaf, each `--` that quotes an operand
-					// kept.
 					if ('builder' in value)
 						return reenter(loaded, read, here.landed.slice(1));
 					return performed(value, contextOf(value), {
@@ -292,8 +278,8 @@ export async function runIn<C extends Context, T, S>(
 }
 
 /**
- * Where the run's fallback takes `argv`: the argv it runs instead, or
- * none, a note for its refusal left in `notes`.
+ * The argv the fallback runs instead, if any; a note it leaves for the
+ * refusal goes to `notes`.
  */
 async function fellBack<C extends Context, T, S>(
 	{ spec, builderLeaf, run }: Running<C, T, S>,

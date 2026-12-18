@@ -13,7 +13,6 @@ import { invocationOf } from '../resolve.ts';
 import type { ProgramRun } from '../run.ts';
 import { writersOver } from '../writers.ts';
 
-/** The streams `opts` injects, or the process's. */
 export const streamsOf = (opts: Partial<Streams>): Streams => ({
 	stdin: opts.stdin ?? process.stdin,
 	stdout: opts.stdout ?? process.stdout,
@@ -27,10 +26,7 @@ const completedLine = <C extends Context>(
 ): string =>
 	spec.completed?.(words) ?? `→ ${spec.name} ${shellLine(words)}`;
 
-/**
- * A run's invocation of `argv`, and the line writers over its streams,
- * which write its completed line first when one is due.
- */
+/** The writers write the completed line first, when one is due. */
 function announcing<C extends Context>(
 	spec: Said<C>,
 	argv: readonly string[],
@@ -56,9 +52,8 @@ function announcing<C extends Context>(
 }
 
 /**
- * The level a run logs at, the one cell its logging and its contexts
- * both read: logging starts at `start`, and `at` moves the cell,
- * reconfiguring logging only when the level changes.
+ * The one level cell a run's logging and its contexts read; `at`
+ * reconfigures logging only when the level changes.
  */
 async function levelCell(
 	start: LogLevel,
@@ -76,10 +71,6 @@ async function levelCell(
 	};
 }
 
-/**
- * A run's start: its invocation and writers, and its logging at the
- * level `argv`'s globals name, held in the cell answered as `logging`.
- */
 export async function starting<C extends Context>(
 	spec: Said<C>,
 	argv: readonly string[],
@@ -97,23 +88,18 @@ export async function starting<C extends Context>(
 	};
 }
 
-/** The run is over, with this code. */
 export interface Ended {
 	readonly ended: number;
 }
 
-/**
- * What an attempt reads: the spec it starts and reports under, and the
- * run.
- */
 interface Attempting<C extends Context, S> extends RefusalHooks<S> {
 	readonly spec: Said<C> & RefusalHooks<S>['spec'];
 }
 
 /**
- * `attempt` over the writers of a run started over `argv`, logging at
- * the level its globals name and no completed line due, or the code
- * what it threw ends the run on, a refusal reported as `json` asks.
+ * Runs `attempt` over a run started over `argv`, logging at the level
+ * its globals name, with no completed line due. What it throws ends the
+ * run, a refusal reported as `json` asks.
  */
 export async function attempted<C extends Context, S, V>(
 	hooked: Attempting<C, S>,

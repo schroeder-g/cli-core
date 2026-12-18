@@ -10,9 +10,9 @@ import { visibleText } from '../text.ts';
 const VERSION_COMMAND = 'version';
 
 /**
- * What `--version` answers where `argv` holds it as a root option,
- * before any command word and any `--`: none for another argv. It reads
- * `--json` and the log level from those root options alone.
+ * Answers `--version` only before any command word and any `--`, else
+ * `undefined`; `--json` and the log level are read from those root
+ * options alone.
  */
 export async function versioned<C extends Context, T, S>(
 	{
