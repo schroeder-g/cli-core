@@ -46,11 +46,10 @@ const nearSpellings = <C extends Context>(
 	const lines = commandsNear(run).map(near => {
 		const asked = [...near.path, ...after];
 		const reached = landing(commands, asked);
+		const key = siteKey(reached.path);
 		const leaf =
 			reached.read === asked.length
-				? leaves.find(
-						({ path }) => siteKey(path) === siteKey(reached.path),
-					)
+				? leaves.find(({ path }) => siteKey(path) === key)
 				: undefined;
 		return spelled(compiled.spec.name, leaf ?? near);
 	});

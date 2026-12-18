@@ -90,7 +90,7 @@ const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 // Optique writes its own usage above an invalid help command whatever
 // aboveError says; the run writes the usage it reached instead.
 const isUsage = (line: string) =>
-	stripVTControlCharacters(line).startsWith('Usage:');
+	stripVTControlCharacters(line).startsWith(USAGE_LABEL);
 
 /** Optique's parse error, as it wrote it, plain and unlabelled. */
 export const parseError = (lines: readonly string[]) =>
