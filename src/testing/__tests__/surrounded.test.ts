@@ -7,7 +7,7 @@ import {
 	suggestAsync,
 } from '../../args/index.ts';
 import type { OfferRequest } from '../../args/index.ts';
-import { surrounded } from '../index.ts';
+import { suggested, surrounded } from '../index.ts';
 
 const BUDGET = 100;
 
@@ -71,5 +71,71 @@ describe('surrounded', () => {
 		expect(places()).toBe(2);
 		expect(asked[0]?.env).toBe(process.env);
 		expect(asked[0]?.cwd).toBe(process.cwd());
+	});
+});
+
+describe('suggested', () => {
+	test('answers what the suggester answers, in the surroundings it is given', async () => {
+		const startedAt = Date.now();
+		const asked = await suggested(
+			{ env: { X: '1' }, cwd: '/w', budget: BUDGET, startedAt },
+			({ env, cwd, deadline }) => ({ env, cwd, deadline }),
+			undefined,
+		);
+		expect(asked).toEqual({
+			env: { X: '1' },
+			cwd: '/w',
+			deadline: startedAt + BUDGET,
+		});
+	});
+
+	test('without a start, counts its budget from the call', async () => {
+		const called = Date.now();
+		const deadline = await suggested(
+			{ budget: BUDGET },
+			around => around.deadline,
+			0,
+		);
+		expect(deadline).toBeGreaterThanOrEqual(called + BUDGET);
+	});
+
+	test('answers none past the deadline, aborting the suggester, and where it throws', async () => {
+		let aborted = false;
+		const late = await suggested(
+			{ budget: 10 },
+			async around => {
+				await new Promise(resolve =>
+					around.signal.addEventListener('abort', resolve),
+				);
+				aborted = around.signal.aborted;
+				return ['late'];
+			},
+			['none'],
+		);
+		expect(late).toEqual(['none']);
+		await Bun.sleep(0);
+		expect(aborted).toBe(true);
+		expect(
+			await suggested(
+				{},
+				() => {
+					throw new Error('down');
+				},
+				'none',
+			),
+		).toBe('none');
+	});
+
+	test('asks nothing of a request whose deadline has passed', async () => {
+		let asked = false;
+		const answer = await suggested(
+			{ budget: BUDGET, startedAt: Date.now() - BUDGET },
+			() => {
+				asked = true;
+				return 'asked';
+			},
+			'none',
+		);
+		expect([answer, asked]).toEqual(['none', false]);
 	});
 });
