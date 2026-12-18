@@ -61,8 +61,9 @@ export interface Context extends Streams {
 	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**
-	 * Writes the question to stderr and reads one line from stdin;
-	 * rejects with a `Refusal` when the input ends before an answer.
+	 * Writes the completed line if it is due, then the question, to
+	 * stderr and reads one line from stdin; rejects with a `Refusal` when
+	 * the input ends before an answer.
 	 */
 	prompt(question: string): Promise<string>;
 }
@@ -132,8 +133,8 @@ export interface Wanted {
 }
 
 /**
- * A word a resolver supplies; `completes` prints the completed line, as
- * a pick does and an inference does not.
+ * A word a resolver supplies; `completes` makes the completed line due,
+ * as a pick does and an inference does not.
  */
 export interface Resolution {
 	readonly word: string;
