@@ -1,7 +1,7 @@
 #!/usr/bin/env -S bun --env-file=/dev/null
 import { resolve } from 'node:path';
 
-import { cli, isGlobal, runMain } from '@four7/cli-core';
+import { cli, runMain } from '@four7/cli-core';
 import type { Types } from '@four7/cli-core';
 import {
 	argument,
@@ -151,12 +151,10 @@ const nt = program({
 		}),
 	],
 	// `nt + 'buy milk'` is `nt notes add 'buy milk'`, past any globals.
-	words: argv => {
-		const at = argv.findIndex(
-			(word, i) => !isGlobal(word) && argv[i - 1] !== '--config',
-		);
-		return argv[at] === '+'
-			? argv.toSpliced(at, 1, 'notes', 'add')
+	words: (argv, _run, routed) => {
+		const first = routed.landed[0];
+		return first?.word === '+' && !first.quoted
+			? argv.toSpliced(first.at, 1, 'notes', 'add')
 			: argv;
 	},
 });

@@ -69,6 +69,22 @@ describe("the README's program", () => {
 		expect(existsSync(join(home, 'notes.txt'))).toBe(false);
 	});
 
+	test('`+` past a `--config` value is rewritten too', () => {
+		const config = join(home, 'nt.toml');
+		writeFileSync(config, 'file = "other.txt"\n');
+		expect(nt(['--config', config, '+', 'buy milk']).code).toBe(0);
+		expect(nt(['--config', config, 'notes', 'list'])).toEqual({
+			code: 0,
+			stdout: 'buy milk\n',
+		});
+	});
+
+	test('a `+` a `--` quotes is left as it is', () => {
+		const quoted = nt(['--dry-run', '--', '+', 'buy milk']);
+		expect(quoted.code).toBe(2);
+		expect(quoted.stdout).not.toContain('# Append the note');
+	});
+
 	test('a dry run prints the step and adds nothing', () => {
 		const planned = nt(['--dry-run', 'notes', 'add', 'buy milk']);
 		expect(planned.code).toBe(0);
