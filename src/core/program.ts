@@ -10,10 +10,8 @@ import type {
 	Program,
 	ProgramSpec,
 	RunProgramOptions,
-	Purpose,
 } from './spec.ts';
 import { BUILDER, builderOf } from './tree/builder-leaf.ts';
-import { completionStandIn } from './tree/completion.ts';
 import { withGlobals } from './tree/globals.ts';
 import { argvReader, valuedOptions } from './argv.ts';
 import { isRoute, standIn } from './tree/builders.ts';
@@ -23,10 +21,11 @@ import type { Command, CommandParser, Context } from './command.ts';
 import type { Config } from './config.ts';
 import { assertKept, declareWhole } from './help/describe.ts';
 import { declareEffects } from './effects.ts';
-import type { Whole } from './help/describe.ts';
+import { load, searched, whole } from './tree/whole.ts';
+import type { Whole } from './tree/whole.ts';
 import { FAILED } from './exit.ts';
 import { assertFallback } from './routing/fallback.ts';
-import { assertRoutes, routed } from './tree/routes.ts';
+import { assertRoutes } from './tree/routes.ts';
 import { disposeState, programRun } from './run.ts';
 import type { StateFactory } from './run.ts';
 
@@ -98,103 +97,37 @@ export function defineProgram<
 		read = reader,
 	) => purposeOf(routes, argv, onTerminal, read);
 
-	// What a load for a description answered, by the argv it was for.
-	const loadedFor = new WeakMap<
-		readonly string[],
-		readonly CommandParser<C>[]
-	>();
-
-	const load = async (argv: readonly string[], onTerminal: boolean) => {
-		const { purpose, words } = routing(argv, onTerminal);
-		const loads = new Map<() => unknown, Promise<unknown>>();
-
-		const walked = async (as: Purpose, read: readonly string[]) => {
-			const loaded = await routed(spec.commands, read, {
-				purpose: as,
-				above: [],
-				loads,
-			});
-			if (as === 'describe') loadedFor.set(argv, loaded);
-			return { program: over(loaded), commands: loaded };
-		};
-
-		const tree = await walked(purpose, words);
-		if (purpose !== 'help') return tree;
-		// A help flag an option the walk loaded takes as its value asks
-		// for none: the run loads what a run of its words loads.
-		const again = routing(
-			argv,
-			onTerminal,
-			argvReader(valuedOptions(tree.program.usage), spec.globals),
-		);
-		return again.purpose === 'help'
-			? tree
-			: walked(again.purpose, again.words);
+	const programTree = {
+		spec,
+		records,
+		config,
+		exits: exitsOf(spec),
+		builder,
+		rooted,
+		over,
+		routing,
+		kept: (held: Whole['commands']) => assertKept(held, records),
+		loadedFor: new WeakMap<
+			readonly string[],
+			readonly CommandParser<C>[]
+		>(),
 	};
 
 	const tree = async (argv: readonly string[], onTerminal = false) =>
-		(await load(argv, onTerminal)).program;
-
-	const wholeOf = (loaded: readonly CommandParser<C>[]): Whole => {
-		// Optique adds its completion command to a run, never to the tree.
-		const held = [...loaded, ...builder, completionStandIn<C>()];
-		const commands = held as unknown as Whole['commands'];
-		assertKept(commands, records);
-		return {
-			name: spec.name,
-			...(spec.brief === undefined ? {} : { brief: spec.brief }),
-			...(spec.description === undefined
-				? {}
-				: { description: spec.description }),
-			core: commands.slice(loaded.length).map(nameOf),
-			exits: exitsOf(spec),
-			variables: config.variables ?? [],
-			...(records === undefined ? {} : { records }),
-			versioned: spec.version !== undefined,
-			program: rooted(held),
-			commands,
-		};
-	};
-
-	const whole = async (
-		words: readonly string[] = [],
-		argv?: readonly string[],
-	): Promise<Whole> =>
-		wholeOf(
-			(argv === undefined ? undefined : loadedFor.get(argv))
-				?? (await routed(spec.commands, words, {
-					purpose: 'describe',
-					above: [],
-				})),
-		);
-
-	const searched = async () => {
-		const unloaded: string[] = [];
-		const loaded = await Promise.all(
-			spec.commands.map(async member => {
-				const walk = (purpose: Purpose) =>
-					routed([member], [], { purpose, above: [] });
-
-				// One route that fails takes no other command's answer with it.
-				return walk('describe').catch(() => {
-					unloaded.push(isRoute(member) ? member.name : nameOf(member));
-					return walk('help');
-				});
-			}),
-		);
-		return { ...wholeOf(loaded.flat()), unloaded };
-	};
+		(await load(programTree, argv, onTerminal)).program;
 
 	const compiled = {
 		spec,
 		config,
 		commands,
-		load,
+		load: (argv: readonly string[], onTerminal: boolean) =>
+			load(programTree, argv, onTerminal),
 		routing,
 		reader: reading,
 		builderLeaf,
-		whole,
-		searched,
+		whole: (words?: readonly string[], argv?: readonly string[]) =>
+			whole(programTree, words, argv),
+		searched: () => searched(programTree),
 	};
 
 	// One run per call, which every inner run shares: its state is
@@ -233,6 +166,6 @@ export function defineProgram<
 		reader,
 		groupNames,
 	};
-	declareWhole(defined, whole);
+	declareWhole(defined, compiled.whole);
 	return defined;
 }

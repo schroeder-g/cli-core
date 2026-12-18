@@ -2,9 +2,8 @@ import type { ProgramSpec, Session, Purpose } from '../spec.ts';
 import type { Reading } from '../argv.ts';
 import type { CommandParser, Context } from '../command.ts';
 import type { Config } from '../config.ts';
-import type { Whole } from '../help/describe.ts';
 import type { ProgramRun } from '../run.ts';
-import type { Loaded } from '../tree/whole.ts';
+import type { Loaded, Whole } from '../tree/whole.ts';
 
 /** A program's spec with what its runs share. */
 interface Compiled<C extends Context, T, S = undefined> {

@@ -19,7 +19,6 @@ import {
 import { commandAt, membersOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import type { Context } from '../command.ts';
-import type { Whole } from './describe.ts';
 import { Refusal, UsageError } from '../errors.ts';
 import { REFUSED } from '../exit.ts';
 import { landedAt } from '../landed.ts';
@@ -30,7 +29,7 @@ import { optionsOf, wordsTaken } from '../tree/options.ts';
 import type { RefusedRun } from './spelling.ts';
 import type { Options } from '../tree/options.ts';
 import { isRouted } from '../tree/routes.ts';
-import type { Loaded } from '../tree/whole.ts';
+import type { Loaded, Whole } from '../tree/whole.ts';
 
 // `--version` is read ahead of the first command word alone, so it is
 // spelled only for an option typed there that the root does not take.

@@ -1,5 +1,5 @@
 import { describe } from '../../builder/fields.ts';
-import type { AnyParser, Field } from '../../builder/fields.ts';
+import type { Field } from '../../builder/fields.ts';
 import { operandsAsked } from '../../builder/operands.ts';
 import { HELP_FLAGS, VERSION_OPTION } from '../argv.ts';
 import {
@@ -8,7 +8,7 @@ import {
 	screenAt,
 } from '../tree/builders.ts';
 import { commandAt, membersOf, namesOf } from '../tree/landing.ts';
-import type { CommandParser, Context } from '../command.ts';
+import type { Context } from '../command.ts';
 import type { VariableDescription } from '../config.ts';
 import {
 	assertDeclares,
@@ -21,6 +21,7 @@ import type { ExitMeaning } from '../exit.ts';
 import { leavesOf, spelled, isUnder } from '../tree/leaves.ts';
 import type { Leaf } from '../tree/leaves.ts';
 import type { DefinedProgram } from '../spec.ts';
+import type { Whole } from '../tree/whole.ts';
 
 interface FieldFacts {
 	readonly description?: string;
@@ -122,22 +123,6 @@ export interface ProgramDescription<R extends string = string> {
 	/** Every group above a leaf described, in the tree's order. */
 	readonly groups?: readonly GroupDescription[];
 	readonly leaves: readonly LeafDescription<R>[];
-}
-
-export interface Whole {
-	readonly name: string;
-	readonly brief?: string;
-	readonly description?: string;
-	/** The names of the leaves cli-core added to the program's own. */
-	readonly core: readonly string[];
-	readonly exits: readonly ExitMeaning[];
-	readonly variables: readonly VariableDescription[];
-	/** The records the program was configured with, if any. */
-	readonly records?: readonly string[];
-	readonly program: AnyParser;
-	readonly commands: readonly CommandParser<never>[];
-	/** Whether the program declares a version, which `--version` prints. */
-	readonly versioned?: boolean;
 }
 
 const DESCRIPTION_VERSION = 1;

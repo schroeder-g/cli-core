@@ -15,14 +15,13 @@ import {
 	leafLines,
 	matching,
 } from './describe.ts';
-import type { Whole } from './describe.ts';
 import { Refusal } from '../errors.ts';
 import { leavesOf, spelled, isWithin } from '../tree/leaves.ts';
 import type { Leaf } from '../tree/leaves.ts';
 import { commandsNear, siteKey } from './spelling.ts';
 import { isRootWord } from '../routing/fallback.ts';
 import { unquotedOf } from '../routing/routed.ts';
-import type { Loaded } from '../tree/whole.ts';
+import type { Loaded, Whole } from '../tree/whole.ts';
 
 const leavesUnder = (
 	{ commands }: Whole,
