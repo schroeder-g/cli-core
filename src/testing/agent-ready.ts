@@ -38,7 +38,8 @@ export async function assertAgentReady<
 	C extends Context,
 	T,
 	R extends string = string,
->(program: DefinedProgram<C, T, R>): Promise<void> {
+	S = undefined,
+>(program: DefinedProgram<C, T, R, S>): Promise<void> {
 	const { name, globals, leaves, records } =
 		await describeProgram(program);
 	// cli-core's leaves always declare effects: counted, they would ask
