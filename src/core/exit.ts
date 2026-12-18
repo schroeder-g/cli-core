@@ -53,7 +53,8 @@ export const exitCode = (error: unknown): number => {
 	if (
 		!(error instanceof Failure)
 		&& error instanceof Error
-		&& error.stack
+		&& error.stack !== undefined
+		&& error.stack !== ''
 	)
 		log.debug(error.stack);
 	return FAILED;

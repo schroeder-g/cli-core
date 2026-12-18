@@ -165,7 +165,8 @@ export function defineConfig<
 		env: Environment,
 	): Location => {
 		// An empty variable names no file, as an empty overlay one sets no key.
-		const named = path ?? (env[fullName(CONFIG_VARIABLE)] || undefined);
+		const fromEnv = env[fullName(CONFIG_VARIABLE)];
+		const named = path ?? (fromEnv === '' ? undefined : fromEnv);
 		return named === undefined
 			? {
 					file: join(xdgHome('config', env), name, CONFIG_FILE),
@@ -192,7 +193,7 @@ export function defineConfig<
 		)) {
 			const variableName = fullName(key);
 			const text = env[variableName];
-			if (!text) continue;
+			if (text === undefined || text === '') continue;
 			const path = variable.path as readonly string[];
 			set(table, path, variable.read(text));
 			written.set(path.join('.'), variableName);

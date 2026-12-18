@@ -124,7 +124,7 @@ function rendered(options: RunOptions, error: Message): string {
 			messageFormatter: options.messageFormatter,
 			theme: options.theme,
 			colors,
-			quotes: !colors,
+			quotes: colors !== true,
 			maxWidth,
 		}),
 	);

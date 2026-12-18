@@ -8,7 +8,7 @@ import type { Environment } from './xdg.ts';
  * empty.
  */
 export const painted = (stream: OutputStream, env: Environment) =>
-	stream.isTTY === true && !env.NO_COLOR;
+	stream.isTTY === true && (env.NO_COLOR ?? '') === '';
 
 /**
  * A context's line writers and colours, over the run's streams and env;

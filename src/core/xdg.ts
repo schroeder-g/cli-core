@@ -30,5 +30,9 @@ export function xdgHome(
 	const { variable, under } = HOMES[kind];
 	const set = env[variable];
 	if (set !== undefined && isAbsolute(set)) return set;
-	return join(env.HOME || homedir(), under);
+	const home = env.HOME;
+	return join(
+		home === undefined || home === '' ? homedir() : home,
+		under,
+	);
 }

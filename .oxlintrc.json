@@ -49,6 +49,19 @@
 				"no-nested-ternary": "error",
 				"typescript/no-unnecessary-condition": "error",
 				"typescript/no-unnecessary-type-assertion": "error",
+				// Absence is tested by the type: truthiness only where the
+				// value cannot be '', 0 or false.
+				"typescript/strict-boolean-expressions": [
+					"error",
+					{
+						"allowNullableObject": true,
+						"allowString": false,
+						"allowNumber": false,
+						"allowNullableString": false,
+						"allowNullableNumber": false,
+						"allowNullableBoolean": false
+					}
+				],
 				"unicorn/no-useless-undefined": "error"
 			}
 		},
@@ -67,6 +80,7 @@
 			"rules": {
 				"typescript/await-thenable": "off",
 				"unicorn/no-useless-undefined": "off",
+				"typescript/strict-boolean-expressions": "off",
 				"max-lines": "off",
 				"complexity": "off",
 				"max-depth": "off",

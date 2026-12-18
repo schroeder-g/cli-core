@@ -27,7 +27,7 @@ export function lineReader(
 				Symbol.asyncIterator
 			]();
 			const next = await lines.next();
-			if (next.done)
+			if (next.done === true)
 				throw new Refusal(
 					`no answer to ${JSON.stringify(question)}: input ended`,
 				);

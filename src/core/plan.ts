@@ -131,8 +131,10 @@ const argWord = (arg: Arg): string =>
 const envEntry = ([name, value]: [string, Arg]): string =>
 	isSecret(value) ? `${name} ← ${value.ref}` : name;
 
-const shownCwd = (root: string, cwd: string): string =>
-	relative(root, resolve(root, cwd)) || '.';
+function shownCwd(root: string, cwd: string): string {
+	const shown = relative(root, resolve(root, cwd));
+	return shown === '' ? '.' : shown;
+}
 
 /** The command a step or a capture runs, each secret by its `ref`. */
 export const commandLine = (argv: readonly Arg[]): string =>
@@ -149,8 +151,8 @@ export function formatStep(step: Step, root: string): string {
 	const env = Object.entries(step.env ?? {});
 	if (env.length > 0)
 		lines.push(`  env: ${env.map(envEntry).join(', ')}`);
-	if (step.unset?.length)
-		lines.push(`  unset: ${step.unset.join(', ')}`);
+	const unset = step.unset ?? [];
+	if (unset.length > 0) lines.push(`  unset: ${unset.join(', ')}`);
 	if (step.unless) lines.push(`  only if not: ${step.unless.describe}`);
 	return lines.join('\n');
 }
@@ -192,7 +194,8 @@ export function planLines(
 	root: string,
 ): string[] {
 	const lines = stepLines(plan.steps, root);
-	if (plan.finally?.length)
-		lines.push('finally:', ...stepLines(plan.finally, root));
+	const finallySteps = plan.finally ?? [];
+	if (finallySteps.length > 0)
+		lines.push('finally:', ...stepLines(finallySteps, root));
 	return lines;
 }
