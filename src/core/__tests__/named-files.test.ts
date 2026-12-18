@@ -87,6 +87,16 @@ describe('namedFiles', () => {
 		]);
 	});
 
+	test('refuses a directory it cannot list, not listing nothing', () => {
+		const store = dumps();
+		writeFileSync(join(root, 'dumps'), 'not a directory');
+		const refused = /^cannot list .*dumps: /;
+		expect(() => store.list()).toThrow(Refusal);
+		expect(() => store.list()).toThrow(refused);
+		expect(() => store.assertSaved('x')).toThrow(Refusal);
+		expect(() => store.assertSaved('x')).toThrow(refused);
+	});
+
 	test('refuses a name nothing is saved under, and removes one that is', () => {
 		const store = dumps();
 		expect(() => store.assertSaved('gone')).toThrow(

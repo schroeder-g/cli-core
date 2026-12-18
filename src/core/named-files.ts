@@ -1,7 +1,7 @@
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { Refusal } from './errors.ts';
+import { Refusal, codeOf, messageOf } from './errors.ts';
 import { shellLine, shellWord } from './plan.ts';
 
 const NAME = /^[a-z0-9][a-z0-9_-]*$/;
@@ -74,8 +74,9 @@ export function namedFiles({
 		let names: string[];
 		try {
 			names = readdirSync(at);
-		} catch {
-			return [];
+		} catch (error) {
+			if (codeOf(error) === 'ENOENT') return [];
+			throw new Refusal(`cannot list ${at}: ${messageOf(error)}`);
 		}
 		return names
 			.filter(name => name.endsWith(extension))
