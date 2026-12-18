@@ -299,17 +299,9 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	readonly builder?: string;
 	/**
 	 * What globals alone open on a terminal, with no dry run, in place of
-	 * the builder: a `Screen<C, S>`, handed the run third. Written as a
-	 * method, whose parameters TypeScript checks both ways, so a screen
-	 * typed `Screen<C>`, over no state, still assigns, as on
-	 * `0.2.0-next.9`.
+	 * the builder, handed the run third.
 	 */
-	screen?(
-		this: void,
-		ctx: C,
-		program: RunningProgram,
-		run: ProgramRun<S>,
-	): Awaitable<number>;
+	readonly screen?: Screen<C, S>;
 	/**
 	 * The root the run's steps resolve against, located from the
 	 * working directory; the working directory itself by default. It is
@@ -662,12 +654,12 @@ const globalsReader = <C extends Context>({
  * group its words name alone, at any depth and past any operand, with
  * no dry run and no listing asked.
  */
-const screenOf = <C extends Context, S>(
+const screenOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	read: ArgvReader,
 	argv: readonly string[],
 ):
-	| { readonly screen: Screen<C, S>; readonly words: readonly string[] }
+	| { readonly screen: Screen<C>; readonly words: readonly string[] }
 	| undefined => {
 	const plain = unquotedOf(commands, read, argv);
 	if (
@@ -677,7 +669,7 @@ const screenOf = <C extends Context, S>(
 	)
 		return undefined;
 	const words = read.landed(argv);
-	const screen = screenAt<C, S>(commands, words);
+	const screen = screenAt(commands, words);
 	return screen === undefined ? undefined : { screen, words };
 };
 
@@ -2607,7 +2599,7 @@ async function runIn<C extends Context, T, S>(
 		if (stray !== undefined) return stray;
 		const path = read.plainWords(argv);
 		const shown = onTerminal
-			? screenOf<C, S>(loaded.commands, read, argv)
+			? screenOf(loaded.commands, read, argv)
 			: undefined;
 		if (shown !== undefined)
 			return await opening(

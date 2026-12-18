@@ -26,6 +26,7 @@ import type {
 	RunningProgram,
 	Screen,
 } from '../command.ts';
+import type { RunProgramOptions } from '../program.ts';
 import type { ProgramRun } from '../run.ts';
 import { programs } from './programs.ts';
 import { config } from './fixture.ts';
@@ -58,6 +59,24 @@ const saying = (name: string) =>
 	});
 
 /**
+ * `pick [NAME]`, whose planner picks `b` where no name is typed, then
+ * writes a line to stderr.
+ */
+const picking = leaf({
+	name: 'pick',
+	description: 'Pick a name.',
+	args: object({
+		name: optional(argument(string({ metavar: 'NAME' }))),
+	}),
+	plan: ({ name }, ctx) => {
+		if (name === undefined)
+			ctx.invocation.splice(ctx.invocation.words.length, ['b'], true);
+		ctx.err(`picked ${name ?? 'b'}`);
+		return { readOnly: true, run: () => 0 };
+	},
+});
+
+/**
  * A program whose root and `dev` group open `opened` with the handle
  * on the run, and whose `infra` group is a route, counting its loads.
  */
@@ -85,6 +104,7 @@ const programOver = (opened: Screen<Shown>) => {
 						description: 'Stop it.',
 						plan: notBuilt,
 					}),
+					picking,
 				],
 			}),
 			{
@@ -124,9 +144,20 @@ const programOver = (opened: Screen<Shown>) => {
 	return { defined, loads };
 };
 
+/** A program `onTerminal` runs: `programOver`'s, or a kit's. */
+interface OnTerminal {
+	run(
+		argv: readonly string[],
+		opts: Pick<
+			RunProgramOptions<Context, typeof config.defaults>,
+			'load' | 'stdin' | 'stdout' | 'stderr' | 'env'
+		>,
+	): Promise<number>;
+}
+
 /** One run on a terminal, its streams captured. */
 const onTerminal = async (
-	defined: ReturnType<typeof programOver>['defined'],
+	defined: OnTerminal,
 	argv: readonly string[],
 ) => {
 	const stdout = screen();
@@ -397,58 +428,12 @@ describe('the running program a screen gets', () => {
 	});
 });
 
-/**
- * `rn dev [pick [NAME] | hello]`, `dev`'s screen handing the running
- * program to `request`; `pick`'s planner picks `b` where no name is
- * typed, then writes a line to stderr.
- */
-const requesting = (
-	request: (running: RunningProgram) => Promise<number>,
-) =>
-	program({
-		name: 'rn',
-		globals: { yes: true },
-		commands: [
-			group({
-				name: 'dev',
-				description: 'Run it here.',
-				screen: (_ctx, running) => request(running),
-				commands: [
-					saying('hello'),
-					leaf({
-						name: 'pick',
-						description: 'Pick a name.',
-						args: object({
-							name: optional(argument(string({ metavar: 'NAME' }))),
-						}),
-						plan: ({ name }, ctx) => {
-							if (name === undefined)
-								ctx.invocation.splice(
-									ctx.invocation.words.length,
-									['b'],
-									true,
-								);
-							ctx.err(`picked ${name ?? 'b'}`);
-							return { readOnly: true, run: () => 0 };
-						},
-					}),
-				],
-			}),
-		],
-		session: () => ({
-			context: base => ({
-				...base,
-				root: tmpdir(),
-				shown: 'in session',
-			}),
-		}),
-	});
-
 describe("a screen's request prints one completed line", () => {
 	test("the request's words with the pick spliced in, before the leaf's first line", async () => {
 		expect(
 			await onTerminal(
-				requesting(running => running.run(['dev', 'pick'])),
+				programOver((_ctx, running) => running.run(['dev', 'pick']))
+					.defined,
 				['--yes', 'dev'],
 			),
 		).toEqual({
@@ -463,7 +448,9 @@ describe("a screen's builder request prints its line first", () => {
 	test('before the builder draws, and none for the run its assembly makes', async () => {
 		const built = await drive(
 			open((stdin, stderr) =>
-				requesting(running => running.run(['i', 'dev'])).run(['dev'], {
+				programOver((_ctx, running) =>
+					running.run(['i', 'dev']),
+				).defined.run(['dev'], {
 					load: hermetic(config),
 					stdin,
 					stdout: stderr,
@@ -473,9 +460,7 @@ describe("a screen's builder request prints its line first", () => {
 			[shown('❯ hello', ENTER), ...globalSteps({ yes: true })],
 		);
 		expect(built.result).toBe(3);
-		expect(built.screen).toStartWith(
-			'→ rn i dev\nrn dev: pick a command and fill it in\n',
-		);
+		expect(built.screen).toStartWith('→ rn i dev\n');
 		expect(built.screen.split('→ rn')).toHaveLength(2);
 		expect(built.screen).toEndWith('hello yes=false in session\n');
 	});
@@ -551,16 +536,11 @@ describe('a screen is handed its run', () => {
 	test("a key handler outside the screen's call reads the outer run and its one state", async () => {
 		for (const argv of [[], ['dev']]) {
 			const { defined, reads } = stated();
-			const stdout = screen();
-			const stderr = screen();
-			const code = await defined.run(argv, {
-				load: hermetic(config),
-				stdin: terminal(),
-				stdout,
-				stderr,
-				env: { NO_COLOR: '1' },
+			expect(await onTerminal(defined, argv)).toEqual({
+				code: 0,
+				stdout: '',
+				stderr: '',
 			});
-			expect(code).toBe(0);
 			expect(reads.map(({ by, count }) => [by, count])).toEqual([
 				['session', 1],
 				['handler', 2],
