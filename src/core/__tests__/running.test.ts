@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { object } from '@optique/core/constructs';
 import { flag, option } from '@optique/core/primitives';
@@ -32,7 +34,7 @@ interface Shown extends Context {
 	readonly shown: string;
 }
 
-const { leaf, group, notBuilt, program } =
+const { leaf, group, notBuilt, operandGroup, program } =
 	programs(config).over<Shown>();
 
 const nothing = () => ({ steps: [] });
@@ -298,6 +300,87 @@ describe('the running program a screen gets', () => {
 			[shown('❯ dev', ESCAPE)],
 		);
 		expect(cancelled.result).toBe(0);
+	});
+
+	test("reads the config and the globals the loaded tree reads, past an operand its group's route lists by name alone", async () => {
+		// The route lists `box` as a member alone, so before the load its
+		// stand-in reads `-- -s` as no operand's and ends the options there.
+		const seen: string[] = [];
+		const boxed = program({
+			name: 'rn',
+			commands: [
+				{
+					name: 'infra',
+					description: 'Loaded on demand.',
+					group: {
+						members: [{ name: 'box', description: 'One box.' }],
+						whole: () =>
+							group({
+								name: 'infra',
+								description: 'Loaded on demand.',
+								commands: [
+									operandGroup({
+										name: 'box',
+										description: 'One box.',
+										operand: {
+											metavar: 'BOX',
+											value: string({ metavar: 'BOX' }),
+										},
+										screen: (ctx, running) => {
+											seen.push(`screen ${ctx.shown}`);
+											return running.run(['infra', 'box', 'b', 'up']);
+										},
+										commands: [
+											leaf({
+												name: 'up',
+												description: 'Bring it up.',
+												plan: () => ({
+													readOnly: true,
+													run: ctx => {
+														seen.push(`up ${ctx.shown}`);
+														return 0;
+													},
+												}),
+											}),
+										],
+										over: ctx => ctx,
+									}),
+								],
+							}),
+					},
+				},
+			],
+			session: ({ config: read }) => ({
+				context: base => ({ ...base, shown: read().greeting }),
+			}),
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'running-'));
+		const file = join(dir, 'config.toml');
+		writeFileSync(file, 'greeting = "from the file"\n');
+		try {
+			for (const [globals, shown] of [
+				[['--config', file], 'from the file'],
+				[['-q'], 'hello'],
+			] as const) {
+				seen.length = 0;
+				expect(
+					await onTerminal(boxed, [
+						'infra',
+						'box',
+						'--',
+						'-s',
+						...globals,
+					]),
+				).toEqual({
+					code: 0,
+					stdout: '',
+					stderr: `→ rn ${globals.join(' ')} infra box b up\n`,
+				});
+				expect(seen).toEqual([`screen ${shown}`, `up ${shown}`]);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
