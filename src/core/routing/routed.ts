@@ -159,7 +159,7 @@ export function routedOf<C extends Context>({
 	// The words cli-core keeps, but `completion`, which a run of `words`
 	// never leads with.
 	const lead =
-		first !== undefined
+		first
 		&& !first.quoted
 		&& first.word !== COMPLETION
 		&& isKept(first.word, builderLeaf)

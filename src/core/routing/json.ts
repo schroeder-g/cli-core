@@ -15,9 +15,7 @@ import type { CommandParser, Context } from '../command.ts';
 export const leafOf = <C extends Context>({
 	command,
 }: Landing<C>): CommandParser<C> | undefined =>
-	command === undefined || membersOf(command) !== undefined
-		? undefined
-		: command;
+	!command || membersOf(command) ? undefined : command;
 
 /**
  * How far a run has read its argv when it asks whether JSON is wanted:
@@ -48,7 +46,7 @@ export const flagsVersion = flagged([VERSION_OPTION]);
 const switchesJson = <C extends Context>(
 	leaf: CommandParser<C> | undefined,
 ): boolean =>
-	leaf !== undefined
+	!!leaf
 	&& extractOptionNames(leaf.usage, true).has(JSON_OPTION)
 	&& !valuedOptions(leaf.usage).has(JSON_OPTION);
 

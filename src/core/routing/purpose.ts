@@ -27,10 +27,9 @@ export const helpWords = (
 	argv: readonly string[],
 	asides?: readonly string[],
 ): string[] | undefined => {
-	const [lead, ...words] =
-		asides === undefined
-			? read.landed(argv)
-			: read.plainWords(argv.filter(token => !asides.includes(token)));
+	const [lead, ...words] = asides
+		? read.plainWords(argv.filter(token => !asides.includes(token)))
+		: read.landed(argv);
 	return lead === HELP ? words : undefined;
 };
 
@@ -85,7 +84,7 @@ export function purposeOf<C extends Context, S>(
 	read: ArgvReader = reader.read,
 ): Purposed {
 	const completion = completionOf(argv);
-	if (completion !== undefined) {
+	if (completion) {
 		const { words: typed } = completion;
 		return {
 			purpose: 'complete',
@@ -93,9 +92,9 @@ export function purposeOf<C extends Context, S>(
 		};
 	}
 	const asked = describedPath(reader.read, argv, reader.valued);
-	if (asked !== undefined) return { purpose: 'describe', words: asked };
+	if (asked) return { purpose: 'describe', words: asked };
 	const help = helpWords(read, argv);
-	if (help !== undefined) return { purpose: 'help', words: help };
+	if (help) return { purpose: 'help', words: help };
 	const words = read.landed(argv);
 	const [head] = words;
 	if (read.wantsHelp(argv)) return { purpose: 'help', words };
@@ -103,7 +102,7 @@ export function purposeOf<C extends Context, S>(
 		return { purpose: 'builder', words: words.slice(1) };
 	if (
 		head === undefined
-		&& spec.screen === undefined
+		&& !spec.screen
 		&& opensBuilder(read, argv, onTerminal)
 	)
 		return { purpose: 'builder', words };

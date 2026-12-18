@@ -17,16 +17,12 @@ export const namesGroup = <C extends Context>(
 	path: readonly string[],
 ): boolean => {
 	if (path.length === 0) return false;
-	if (placed !== undefined)
+	if (placed)
 		return (
 			placed.path.length === path.length && placed.levels.length > 0
 		);
 	const { command, read } = landing(commands, path);
-	return (
-		read === path.length
-		&& command !== undefined
-		&& membersOf(command) !== undefined
-	);
+	return read === path.length && !!command && !!membersOf(command);
 };
 
 /**
@@ -49,7 +45,7 @@ export const screenOf = <C extends Context>({
 	)
 		return undefined;
 	const screen = screenAt(commands, words);
-	return screen === undefined ? undefined : { screen, words };
+	return screen ? { screen, words } : undefined;
 };
 
 /**

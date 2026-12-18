@@ -65,7 +65,7 @@ const verbsOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 ): readonly CommandParser<C>[] => {
 	const found = commandAt(commands, [group]);
-	return (found === undefined ? undefined : membersOf(found)) ?? [];
+	return (found ? membersOf(found) : undefined) ?? [];
 };
 
 /**
@@ -169,8 +169,7 @@ export const wordsBelow = <C extends Context>(
 	group: readonly string[],
 ): string[] => {
 	const found = commandAt(commands, group);
-	const verbs =
-		(found === undefined ? undefined : membersOf(found)) ?? [];
+	const verbs = (found ? membersOf(found) : undefined) ?? [];
 	return [
 		...new Set([
 			...verbs.flatMap(namesOf),
@@ -206,8 +205,7 @@ function rewritten<C extends Context>(
 ): string[] {
 	const quoted = wordsBelow(commands, [group]);
 	const { next } = span;
-	const dropped =
-		consumesNext !== true || next === undefined ? [] : indexesOf(next);
+	const dropped = consumesNext !== true || !next ? [] : indexesOf(next);
 	const [first, ...rest] = words;
 	const operand = first === undefined ? [] : operandOf(first, quoted);
 	return [
@@ -246,7 +244,7 @@ async function completedPast<C extends Context, S>(
 	run: ProgramRun<S>,
 	next: string | undefined,
 ): Promise<Rewrite | undefined> {
-	if (complete === undefined) return undefined;
+	if (!complete) return undefined;
 	const { around, end } = suggesting();
 	try {
 		if (Date.now() >= around.deadline) return undefined;
@@ -270,7 +268,7 @@ export async function fallenBack<C extends Context, S>(
 	argv: readonly string[],
 ): Promise<FellBack | undefined> {
 	const reached = reachedAt(fallback, reading, argv);
-	if (reached === undefined) {
+	if (!reached) {
 		const word =
 			argv[0] === COMPLETION
 				? undefined
@@ -292,7 +290,7 @@ export async function fallenBack<C extends Context, S>(
 
 	// A rewrite that consumes the next word where there is none.
 	const short = ({ consumesNext }: Rewrite) =>
-		consumesNext === true && span.next === undefined;
+		consumesNext === true && !span.next;
 
 	if (site.purpose === 'complete') {
 		const rewrite = await completedPast(
@@ -301,7 +299,7 @@ export async function fallenBack<C extends Context, S>(
 			reading.run,
 			site.next,
 		);
-		return rewrite === undefined || short(rewrite)
+		return !rewrite || short(rewrite)
 			? undefined
 			: { argv: into(rewrite) };
 	}
@@ -350,7 +348,7 @@ export function assertFallback<C extends Context>(
 	commands: readonly CommandParser<C>[],
 ): void {
 	if (
-		fallback !== undefined
+		fallback
 		&& landing(commands, [fallback.group]).operands.length !== 1
 	)
 		throw new Error(
