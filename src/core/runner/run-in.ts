@@ -1,7 +1,5 @@
 import type { RunOptions } from '@optique/run';
-import { isEqual } from 'es-toolkit/predicate';
 
-import { openBuilder } from '../../builder/index.ts';
 import { place } from '../../builder/fields.ts';
 import { helpAcross, helpPastOperands } from '../help/across.ts';
 import {
@@ -19,202 +17,27 @@ import { helpWords, opensBuilder } from '../routing/purpose.ts';
 import { aloneOf, namesGroup, screenOf } from '../routing/screens.ts';
 import { wordsRead } from '../routing/words-read.ts';
 import { contexts } from './contexts.ts';
-import type { Asked } from './contexts.ts';
-import { fellBack, rewritten } from './entry.ts';
 import { performed } from './perform.ts';
-import { runningOf } from './reentry.ts';
+import { reentries } from './reentry.ts';
 import type { Reentered, Rerun, Running } from './running.ts';
 import { starting } from './start.ts';
-import { versioned } from './version.ts';
-import type {
-	RunProgramOptions,
-	Session,
-	FallbackNote,
-} from '../spec.ts';
+import type { RunProgramOptions, FallbackNote } from '../spec.ts';
 import { argvReader, levelFromArgv, valuedOptions } from '../argv.ts';
 import type { ArgvReader } from '../argv.ts';
 import { isTolerant } from '../tree/builders.ts';
 import { commandAt } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
-import type {
-	CommandParser,
-	Context,
-	Invocation,
-	Screen,
-} from '../command.ts';
+import type { Context } from '../command.ts';
 import { REFUSED } from '../exit.ts';
 import { lineReader } from '../prompt.ts';
-import { readOperands, scopedAt } from '../tree/scopes.ts';
+import { readOperands } from '../tree/scopes.ts';
 import { readArgv, unquotedOf } from '../routing/routed.ts';
 import type { ReadArgv } from '../routing/routed.ts';
-import {
-	asksCompletion,
-	COMPLETION_BUDGET,
-	surroundedBy,
-} from '../surroundings.ts';
 import { reading } from '../resolve.ts';
 import { interactive, streamsContext } from '../terminal.ts';
-import type { Loaded, TreeLoader } from '../tree/whole.ts';
-
-/**
- * One run of the argv a caller handed in, as `words` rewrites it, its
- * suggesters in the run's surroundings; the builder's argv runs again
- * under the program and the session it was assembled in, over the tree
- * it loaded unless the rewrite changed the argv.
- */
-export async function runWith<C extends Context, T, S>(
-	running: Running<C, T, S>,
-	given: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
-	reentered?: Reentered<C>,
-): Promise<number> {
-	const rewrite = await rewritten(running, given);
-	if ('ended' in rewrite) return rewrite.ended;
-	const { argv } = rewrite;
-	const carried =
-		reentered === undefined || isEqual(argv, given)
-			? reentered
-			: { ...reentered, loaded: undefined };
-	return surroundedBy(
-		{
-			env: running.run.env,
-			cwd: running.run.cwd,
-			budget: running.spec.completion?.budget ?? COMPLETION_BUDGET,
-			request:
-				carried === undefined && asksCompletion(argv)
-					? {
-							startedAt: opts.startedAt ?? Date.now(),
-							warm: running.spec.completion?.warm,
-						}
-					: undefined,
-		},
-		() => noting(running, argv, opts, carried),
-	);
-}
-
-/**
- * `--version`'s answer, else `runIn`, then the note its fallback
- * explains, on stderr after the refusal it ended on.
- */
-async function noting<C extends Context, T, S>(
-	running: Running<C, T, S>,
-	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
-	reentered?: Reentered<C>,
-): Promise<number> {
-	const notes: FallbackNote<unknown>[] = [];
-
-	const rerun: Rerun<C> = (next, carried) =>
-		runWith(running, next, opts, carried);
-
-	const code =
-		(await versioned(running, argv))
-		?? (await runIn({ running, opts, reentered, notes, rerun }, argv));
-	const [note] = notes;
-	const {
-		spec: { fallback },
-		run,
-	} = running;
-	if (code !== REFUSED || note === undefined || fallback === undefined)
-		return code;
-	run.stderr.write(`${fallback.explain(note, run)}\n`);
-	return code;
-}
-
-/**
- * A run's two re-entries, both in this run's session: `reenter` opens
- * the builder over `loaded` at `path` and runs the argv the builder
- * assembles, and `opening` calls a screen with its context and the
- * program the screen reaches.
- */
-function reentries<C extends Context, T, S>({
-	running,
-	rerun,
-	argv,
-	started: { invocation, writers },
-	options,
-	tree,
-	made: { session, root, contextOf, lexical },
-	typed,
-}: {
-	readonly running: Running<C, T, S>;
-	/** Runs an argv again, in this run's session. */
-	readonly rerun: Rerun<C>;
-	readonly argv: readonly string[];
-	/** The run's invocation, and its stderr line writer. */
-	readonly started: {
-		readonly invocation: Invocation;
-		readonly writers: Pick<Context, 'err'>;
-	};
-	readonly options: RunOptions;
-	readonly tree: TreeLoader<C>;
-	/** The run's session, root, context and lexical context. */
-	readonly made: {
-		readonly session: Session<C>;
-		readonly root: () => string;
-		readonly contextOf: (asked?: Asked) => C;
-		readonly lexical: (argv: readonly string[]) => C;
-	};
-	/** The argv's globals as the run reads them at the call. */
-	readonly typed: () => readonly string[];
-}) {
-	const { spec, builderLeaf, run } = running;
-	const { stdin, stdout, stderr } = run;
-
-	// The builder's argv runs with the globals it was given, through
-	// the program and the session this run already has. A context the
-	// run cannot build refuses before the form opens.
-	const reenter = async (
-		loaded: Loaded<C>,
-		read: ArgvReader,
-		path: readonly string[],
-	) => {
-		contextOf();
-		invocation.flush();
-		const assembled = await openBuilder(
-			spec.name,
-			loaded.program,
-			[...path],
-			{ stdin, stdout, stderr },
-			loaded.commands,
-		);
-		if (assembled === undefined) return 0;
-		return rerun([...read.optionTokens(argv), ...assembled], {
-			loaded,
-			session,
-			root,
-		});
-	};
-
-	// No parse precedes a screen, so its config is read lexically. Each
-	// operand on its words scopes its context, as a verb's run would.
-	const opening = async (
-		screen: Screen<C, S>,
-		read: ArgvReader,
-		commands: readonly CommandParser<C>[] = [],
-		words: readonly string[] = [],
-	) => {
-		const ctx = await scopedAt(commands, words, lexical(typed()));
-		invocation.flush();
-		return screen(
-			ctx,
-			runningOf({
-				options,
-				closed: (next, at) => closedFor(running, next, at),
-				builderLeaf,
-				writeErr: writers.err,
-				tree,
-				at: read.landed(invocation.words),
-				globals: read.optionTokens(typed()),
-				again: next => rerun(next, { session, root, completes: true }),
-				build: (loaded, path) => reenter(loaded, read, path),
-			}),
-			run,
-		);
-	};
-
-	return { reenter, opening };
-}
+import type { Loaded } from '../tree/whole.ts';
+import { fallenBack } from '../routing/fallback.ts';
+import type { FallbackRun } from '../routing/fallback.ts';
 
 /** What one run of an argv carries into each run of another it starts. */
 interface RunScope<C extends Context, T, S> {
@@ -247,7 +70,7 @@ async function firstAnswer<C extends Context>(
 	return last(read);
 }
 
-async function runIn<C extends Context, T, S>(
+export async function runIn<C extends Context, T, S>(
 	scope: RunScope<C, T, S>,
 	argv: readonly string[],
 ): Promise<number> {
@@ -468,4 +291,24 @@ async function runIn<C extends Context, T, S>(
 	} finally {
 		prompts.close();
 	}
+}
+
+/**
+ * Where the run's fallback takes `argv`: the argv it runs instead, or
+ * none, a note for its refusal left in `notes`.
+ */
+async function fellBack<C extends Context, T, S>(
+	{ spec, builderLeaf, run }: Running<C, T, S>,
+	argv: readonly string[],
+	notes: FallbackNote<unknown>[],
+	reading: Omit<FallbackRun<C, S>, 'globals' | 'builderLeaf' | 'run'>,
+): Promise<string[] | undefined> {
+	if (spec.fallback === undefined) return undefined;
+	const fell = await fallenBack(
+		spec.fallback,
+		{ ...reading, globals: spec.globals, builderLeaf, run },
+		argv,
+	);
+	if (fell !== undefined && 'note' in fell) notes.push(fell.note);
+	return fell !== undefined && 'argv' in fell ? fell.argv : undefined;
 }

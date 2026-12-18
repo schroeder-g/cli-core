@@ -1,17 +1,28 @@
 import type { RunOptions } from '@optique/run';
 
 import { form } from '../../builder/fields.ts';
+import { openBuilder } from '../../builder/index.ts';
 import { operandsAsked } from '../../builder/operands.ts';
-import { helpPage, usageLine } from '../help/page.ts';
-import type { Program } from '../spec.ts';
+import { helpPage, usageLine, closedFor } from '../help/page.ts';
+import type { Program, Session } from '../spec.ts';
 import { HELP } from '../argv.ts';
 import { isBuilt } from '../tree/builders.ts';
 import { commandAt, landing, membersOf } from '../tree/landing.ts';
-import type { Context, RunningProgram } from '../command.ts';
+import type {
+	Context,
+	RunningProgram,
+	CommandParser,
+	Invocation,
+	Screen,
+} from '../command.ts';
 import type { Loaded, TreeLoader } from '../tree/whole.ts';
+import type { Asked } from './contexts.ts';
+import type { Rerun, Running } from './running.ts';
+import type { ArgvReader } from '../argv.ts';
+import { scopedAt } from '../tree/scopes.ts';
 
 /** The program a screen opened by one run reaches. */
-export function runningOf<C extends Context>({
+function runningOf<C extends Context>({
 	options,
 	closed,
 	builderLeaf,
@@ -89,4 +100,99 @@ export function runningOf<C extends Context>({
 		usage: async (path = []) =>
 			usageLine(options, await page(path), path, writeErr),
 	};
+}
+
+/**
+ * A run's two re-entries, both in this run's session: `reenter` opens
+ * the builder over `loaded` at `path` and runs the argv the builder
+ * assembles, and `opening` calls a screen with its context and the
+ * program the screen reaches.
+ */
+export function reentries<C extends Context, T, S>({
+	running,
+	rerun,
+	argv,
+	started: { invocation, writers },
+	options,
+	tree,
+	made: { session, root, contextOf, lexical },
+	typed,
+}: {
+	readonly running: Running<C, T, S>;
+	/** Runs an argv again, in this run's session. */
+	readonly rerun: Rerun<C>;
+	readonly argv: readonly string[];
+	/** The run's invocation, and its stderr line writer. */
+	readonly started: {
+		readonly invocation: Invocation;
+		readonly writers: Pick<Context, 'err'>;
+	};
+	readonly options: RunOptions;
+	readonly tree: TreeLoader<C>;
+	/** The run's session, root, context and lexical context. */
+	readonly made: {
+		readonly session: Session<C>;
+		readonly root: () => string;
+		readonly contextOf: (asked?: Asked) => C;
+		readonly lexical: (argv: readonly string[]) => C;
+	};
+	/** The argv's globals as the run reads them at the call. */
+	readonly typed: () => readonly string[];
+}) {
+	const { spec, builderLeaf, run } = running;
+	const { stdin, stdout, stderr } = run;
+
+	// The builder's argv runs with the globals it was given, through
+	// the program and the session this run already has. A context the
+	// run cannot build refuses before the form opens.
+	const reenter = async (
+		loaded: Loaded<C>,
+		read: ArgvReader,
+		path: readonly string[],
+	) => {
+		contextOf();
+		invocation.flush();
+		const assembled = await openBuilder(
+			spec.name,
+			loaded.program,
+			[...path],
+			{ stdin, stdout, stderr },
+			loaded.commands,
+		);
+		if (assembled === undefined) return 0;
+		return rerun([...read.optionTokens(argv), ...assembled], {
+			loaded,
+			session,
+			root,
+		});
+	};
+
+	// No parse precedes a screen, so its config is read lexically. Each
+	// operand on its words scopes its context, as a verb's run would.
+	const opening = async (
+		screen: Screen<C, S>,
+		read: ArgvReader,
+		commands: readonly CommandParser<C>[] = [],
+		words: readonly string[] = [],
+	) => {
+		const ctx = await scopedAt(commands, words, lexical(typed()));
+		invocation.flush();
+		return screen(
+			ctx,
+			runningOf({
+				options,
+				closed: (next, at) => closedFor(running, next, at),
+				builderLeaf,
+				writeErr: writers.err,
+				tree,
+				at: read.landed(invocation.words),
+				globals: read.optionTokens(typed()),
+				again: next => rerun(next, { session, root, completes: true }),
+				build: (loaded, path) => reenter(loaded, read, path),
+			}),
+			run,
+		);
+	};
+
+	return { reenter, opening };
 }

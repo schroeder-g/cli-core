@@ -2,7 +2,7 @@ import { or } from '@optique/core/constructs';
 import type { Mode, Parser } from '@optique/core/parser';
 import { exitsOf } from './help/page.ts';
 import { purposeOf } from './routing/purpose.ts';
-import { runWith } from './runner/run-in.ts';
+import { runWith } from './runner/entry.ts';
 import { streamsOf } from './runner/start.ts';
 import type {
 	BuilderRequest,
