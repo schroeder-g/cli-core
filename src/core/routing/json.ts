@@ -19,11 +19,25 @@ export const leafOf = <C extends Context>({
 		? undefined
 		: command;
 
-interface JsonPhase<C extends Context> {
-	readonly valued?: ReadonlySet<string>;
-	readonly landed?: Landing<C>;
-	readonly parsed?: boolean;
-}
+/**
+ * How far a run has read its argv when it asks whether JSON is wanted:
+ * as typed, over the globals' options, landed in the tree, or parsed.
+ * Each phase knows what the one before it knew.
+ */
+type JsonPhase<C extends Context> =
+	| { readonly at: 'typed' }
+	| { readonly at: 'globals'; readonly valued: ReadonlySet<string> }
+	| {
+			readonly at: 'landed';
+			readonly valued: ReadonlySet<string>;
+			readonly landed: Landing<C>;
+	  }
+	| {
+			readonly at: 'parsed';
+			readonly valued: ReadonlySet<string>;
+			readonly landed: Landing<C>;
+			readonly parsed: boolean;
+	  };
 
 export const flagsJson = flagged([JSON_OPTION]);
 
@@ -42,10 +56,13 @@ const switchesJson = <C extends Context>(
 export const asksJson = <C extends Context>(
 	spec: Said<C>,
 	argv: readonly string[],
-	{ valued, landed, parsed }: JsonPhase<C> = {},
+	phase: JsonPhase<C>,
 ): boolean => {
 	const declared = spec.globals?.json === true;
-	if (declared && parsed !== undefined) return parsed;
-	const leaf = landed === undefined ? undefined : leafOf(landed);
-	return (declared || switchesJson(leaf)) && flagsJson(argv, valued);
+	if (declared && phase.at === 'parsed') return phase.parsed;
+	const leaf = 'landed' in phase ? leafOf(phase.landed) : undefined;
+	return (
+		(declared || switchesJson(leaf))
+		&& flagsJson(argv, 'valued' in phase ? phase.valued : undefined)
+	);
 };

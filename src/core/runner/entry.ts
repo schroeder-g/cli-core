@@ -23,7 +23,7 @@ export async function rewritten<C extends Context, T, S>(
 	const { spec, run } = running;
 	const { words } = spec;
 	if (words === undefined) return { argv };
-	const json = asksJson(spec, argv);
+	const json = asksJson(spec, argv, { at: 'typed' });
 	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
 		const onTerminal = interactive(run, 'screen');

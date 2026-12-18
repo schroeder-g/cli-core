@@ -318,7 +318,7 @@ async function runIn<C extends Context, T, S>(
 		typed: () => typed,
 	});
 
-	let json = asksJson(spec, argv);
+	let json = asksJson(spec, argv, { at: 'typed' });
 	try {
 		const loaded = reentered?.loaded ?? (await tree(argv, onTerminal));
 		// The tree this run parses, its loaded groups' options included.
@@ -359,7 +359,7 @@ async function runIn<C extends Context, T, S>(
 				globals: spec.globals,
 			});
 		const landed = argvRead.landing;
-		json = asksJson(spec, argv, { valued, landed });
+		json = asksJson(spec, argv, { at: 'landed', valued, landed });
 		// Optique's page past an operand group would parse the operand.
 		const placed =
 			landed.operands.length > 0
@@ -391,7 +391,12 @@ async function runIn<C extends Context, T, S>(
 				refusedUsage(closed, opened),
 			);
 		const value = await parse(closed, read, opened, landed);
-		json = asksJson(spec, argv, { valued, landed, parsed: value.json });
+		json = asksJson(spec, argv, {
+			at: 'parsed',
+			valued,
+			landed,
+			parsed: value.json,
+		});
 		await logging.at(value.level);
 		// The words past the leaf, each `--` that quotes an operand kept.
 		if ('builder' in value)

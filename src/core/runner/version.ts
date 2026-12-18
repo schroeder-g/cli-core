@@ -26,7 +26,7 @@ export async function versioned<C extends Context, T, S>(
 	const [word = argv.length] = landedAt(argv, valued);
 	const root = argv.slice(0, word);
 	if (!flagsVersion(root, valued)) return undefined;
-	const json = asksJson(spec, root, { valued });
+	const json = asksJson(spec, root, { at: 'globals', valued });
 	const { code } = await attempted(
 		{ spec, run },
 		root,
