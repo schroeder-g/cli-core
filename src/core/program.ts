@@ -304,9 +304,17 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	readonly builder?: string;
 	/**
 	 * What globals alone open on a terminal, with no dry run, in place of
-	 * the builder.
+	 * the builder: a `Screen<C, S>`, handed the run third. Written as a
+	 * method, whose parameters TypeScript checks both ways, so a screen
+	 * typed `Screen<C>`, over no state, still assigns, as on
+	 * `0.2.0-next.9`.
 	 */
-	readonly screen?: Screen<C>;
+	screen?(
+		this: void,
+		ctx: C,
+		program: RunningProgram,
+		run: ProgramRun<S>,
+	): Awaitable<number>;
 	/**
 	 * The root the run's steps resolve against, located from the
 	 * working directory; the working directory itself by default. It is
@@ -632,7 +640,12 @@ type Hooked<C extends Context, T, S> = Pick<
 /** A spec less the hooks a run is handed to: what its helpers read. */
 type Said<C extends Context> = Omit<
 	ProgramSpec<C, unknown>,
-	'refusal' | 'refusalJson' | 'session' | 'fallback' | 'words'
+	| 'refusal'
+	| 'refusalJson'
+	| 'session'
+	| 'fallback'
+	| 'words'
+	| 'screen'
 >;
 
 /** What a program's runs share, its spec less the hooks. */
@@ -651,12 +664,12 @@ const globalsReader = <C extends Context>({
  * group its words name alone, at any depth and past any operand, with
  * no dry run and no listing asked.
  */
-const screenOf = <C extends Context>(
+const screenOf = <C extends Context, S>(
 	commands: readonly CommandParser<C>[],
 	read: ArgvReader,
 	argv: readonly string[],
 ):
-	| { readonly screen: Screen<C>; readonly words: readonly string[] }
+	| { readonly screen: Screen<C, S>; readonly words: readonly string[] }
 	| undefined => {
 	const plain = unquotedOf(commands, read, argv);
 	if (
@@ -666,7 +679,7 @@ const screenOf = <C extends Context>(
 	)
 		return undefined;
 	const words = read.landed(argv);
-	const screen = screenAt(commands, words);
+	const screen = screenAt<C, S>(commands, words);
 	return screen === undefined ? undefined : { screen, words };
 };
 
@@ -2414,7 +2427,7 @@ function reentries<C extends Context, T, S>({
 	// No parse precedes a screen, so its config is read lexically. Each
 	// operand on its words scopes its context, as a verb's run would.
 	const opening = async (
-		screen: Screen<C>,
+		screen: Screen<C, S>,
 		read: ArgvReader,
 		commands: readonly CommandParser<C>[] = [],
 		words: readonly string[] = [],
@@ -2439,6 +2452,7 @@ function reentries<C extends Context, T, S>({
 					}),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
+			run,
 		);
 	};
 
@@ -2598,7 +2612,7 @@ async function runIn<C extends Context, T, S>(
 		if (stray !== undefined) return stray;
 		const path = read.plainWords(argv);
 		const shown = onTerminal
-			? screenOf(loaded.commands, read, argv)
+			? screenOf<C, S>(loaded.commands, read, argv)
 			: undefined;
 		if (shown !== undefined)
 			return await opening(

@@ -12,6 +12,7 @@ import type { Effects, FlagOf, WriteMode, Writing } from './effects.ts';
 import type { LogLevel } from './logging.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
+import type { ProgramRun } from './run.ts';
 import { markedComputed, markedSecret, overEntries } from './marks.ts';
 import type { Streams } from './streams.ts';
 import type { Environment } from './xdg.ts';
@@ -498,11 +499,17 @@ export interface RunningProgram {
 /**
  * What a group that is a place, not a list, opens when named alone on a
  * terminal with no dry run or help, as the root does for globals alone:
- * a screen over the run's context and program, answering its exit code.
+ * a screen over the run's context, the program, and the outer run every
+ * hook is handed, answering its exit code. A key handler the screen
+ * sets up reads the run's state through `run`, after the call has
+ * returned too. A group's screen is typed over no state, so an inline
+ * group screen that reads it annotates its run, `run: ProgramRun<S>`,
+ * or is written as a kit's `Types['Screen']`.
  */
-export type Screen<C extends Context = Context> = (
+export type Screen<C extends Context = Context, S = never> = (
 	ctx: C,
 	program: RunningProgram,
+	run: ProgramRun<S>,
 ) => Awaitable<number>;
 
 /**

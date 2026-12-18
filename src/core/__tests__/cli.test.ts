@@ -224,7 +224,7 @@ export type Inferred = [
 			RunProgramOptions<KitContext, typeof config.defaults, Store>
 		>
 	>,
-	Expect<Equal<T['Screen'], Screen<KitContext>>>,
+	Expect<Equal<T['Screen'], Screen<KitContext, Store>>>,
 	Expect<Equal<T['Fallback'], Fallback<KitContext, unknown, Store>>>,
 	Expect<Equal<(typeof kit)['config'], typeof config>>,
 ];

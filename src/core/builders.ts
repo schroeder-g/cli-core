@@ -379,16 +379,17 @@ export const isTolerant = (parser: object | undefined): boolean =>
 /**
  * The screen of the group `path` names among `commands`, at any depth;
  * none when the path ends on a leaf, names nothing, or names a group
- * that is no place.
+ * that is no place. It is typed over `S`, the state of the run its
+ * caller hands it.
  */
-export function screenAt<C extends Context>(
+export function screenAt<C extends Context, S = never>(
 	commands: readonly CommandParser<C>[],
 	path: readonly string[],
-): Screen<C> | undefined {
+): Screen<C, S> | undefined {
 	const found = commandAt(commands, path);
 	return found === undefined
 		? undefined
-		: (GROUPS.get(found)?.screen as Screen<C> | undefined);
+		: (GROUPS.get(found)?.screen as Screen<C, S> | undefined);
 }
 
 /**
