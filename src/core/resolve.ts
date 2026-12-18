@@ -46,11 +46,13 @@ export type Settled<T> = 0 extends 1 & T
 export interface WordsRead {
 	/** Whether a `--` among the words ends the options. */
 	readonly ended: (words: readonly string[]) => boolean;
-	/** Where the operand of the group `name`, left out, goes. */
-	readonly operandAt: (
+	/**
+	 * Where among `words` the leaf's own words start, and where each
+	 * operand on its path stands or goes.
+	 */
+	readonly placed: (
 		words: readonly string[],
-		name: string,
-	) => number | undefined;
+	) => Pick<Invocation, 'leafAt' | 'operands'>;
 }
 
 /** What one run's invocation reports to the run that made it. */
@@ -128,21 +130,32 @@ export function invocationOf(
 ): Invocation {
 	const words = [...argv];
 	let due = completes;
-	const invocation: Invocation = {
-		program,
-		words,
-		splice: (at, more, completing) => {
-			words.splice(at, 0, ...more);
-			due ||= completing;
-		},
-	};
-	INVOKED.set(invocation, {
+	const invoked: Invoked = {
 		flush: () => {
 			if (!due) return;
 			due = false;
 			announce(words);
 		},
-	});
+	};
+
+	// Re-read from the words as they stand: no splice leaves one behind.
+	const placed = () => invoked.read?.placed(words);
+
+	const invocation: Invocation = {
+		program,
+		words,
+		get leafAt() {
+			return placed()?.leafAt ?? words.length;
+		},
+		get operands() {
+			return placed()?.operands ?? [];
+		},
+		splice: (at, more, completing) => {
+			words.splice(at, 0, ...more);
+			due ||= completing;
+		},
+	};
+	INVOKED.set(invocation, invoked);
 	return invocation;
 }
 
@@ -215,9 +228,12 @@ export function operandSpliced(
 	name: string,
 	{ word, completes }: Resolution,
 ): void {
+	const left = invocation.operands.find(
+		({ group, word: typed }) =>
+			group.at(-1) === name && typed === undefined,
+	);
 	invocation.splice(
-		INVOKED.get(invocation)?.read?.operandAt(invocation.words, name)
-			?? invocation.words.length,
+		left?.at ?? invocation.words.length,
 		quoted(word),
 		completes,
 	);

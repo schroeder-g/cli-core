@@ -124,7 +124,7 @@ import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, FAILED, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
-import { landedAt } from './landed.ts';
+import { groupNameAt, landedAt, wordAt } from './landed.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
@@ -1951,7 +1951,8 @@ async function starting<C extends Context>(
 
 /**
  * How a run over `commands` reads its words: whether a `--` ends the
- * options, quoting no operand, and where an operand left out goes.
+ * options, quoting no operand, and where the leaf's own words start
+ * and each operand on its path stands or goes.
  */
 function wordsRead<C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -1969,14 +1970,32 @@ function wordsRead<C extends Context>(
 			const quotes = landed.operands.filter(({ quoted }) => quoted);
 			return words.filter(word => word === '--').length > quotes.length;
 		},
-		operandAt: (argv, name) => {
+		placed: argv => {
 			const { at, landed } = landedIn(argv);
-			const left = landed.operands.find(
-				({ group, word }) =>
-					group.at(-1) === name && word === undefined,
+			// Each landed index mapped into the argv: a typed word past its
+			// quoting `--`, one left out after its group's name.
+			const operands = landed.operands.map(
+				({ group, word, ...site }) => ({
+					group,
+					word,
+					at:
+						word === undefined
+							? (at[groupNameAt(site)] ?? -1) + 1
+							: (at[wordAt(site)] ?? argv.length),
+				}),
 			);
-			const named = left === undefined ? undefined : at[left.at - 1];
-			return named === undefined ? undefined : named + 1;
+			// Words ending on a typed operand, a group's screen say, reached
+			// no leaf: the last name read is that operand's group's.
+			const last = landed.operands.at(-1);
+			const named =
+				last?.word !== undefined && wordAt(last) === landed.read - 1
+					? groupNameAt(last)
+					: landed.read - 1;
+			const name = at[named];
+			return {
+				leafAt: name === undefined ? argv.length : name + 1,
+				operands,
+			};
 		},
 	};
 }

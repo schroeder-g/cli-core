@@ -481,12 +481,13 @@ interface NoteContext extends Context {
  * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
  * `resolve` and the name by `name`, `show` writing what it got, and
  * `list` and `drafts`, a group with a screen, spared the note; `note`
- * a route when `routed`.
+ * a route when `routed`, its `over` handing what it gets to `heard`.
  */
 function noteProgram(
 	resolve: Resolver,
 	name: Resolver = resolve,
 	routed = false,
+	heard: (ctx: Context, note: Operand<number>) => void = () => {},
 ) {
 	const root = programs(config).over();
 	const notes = programs(config).over<NoteContext>();
@@ -548,7 +549,10 @@ function noteProgram(
 				}),
 			}),
 		],
-		over: (ctx, note) => ({ ...ctx, note }),
+		over: (ctx, note) => {
+			heard(ctx, note);
+			return { ...ctx, note };
+		},
 		alone: 'show',
 		screen: ctx => {
 			ctx.out(JSON.stringify(ctx.note));
@@ -821,6 +825,26 @@ describe('a screen past an operand', () => {
 				{ load: hermetic(config) },
 			),
 		);
+	});
+});
+
+describe('over and the invocation name one operand', () => {
+	test.each([
+		['typed', ['note', '2', 'show', 'x'], undefined],
+		['picked by its resolver', ['note', 'show', 'x'], picked('2')],
+	] as const)('%s', async (_, argv, answer) => {
+		const seen: unknown[] = [];
+		const { resolver } = answering(answer);
+		const nt = noteProgram(resolver, resolver, false, (ctx, operand) =>
+			seen.push({ operand, entry: ctx.invocation.operands[0] }),
+		);
+		expect((await runNotes(nt, [...argv])).code).toBe(0);
+		expect(seen).toEqual([
+			{
+				operand: { word: '2', value: 2 },
+				entry: { group: ['note'], word: '2', at: 1 },
+			},
+		]);
 	});
 });
 

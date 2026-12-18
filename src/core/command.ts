@@ -73,14 +73,48 @@ export interface Invocation {
 	readonly program: string;
 	readonly words: readonly string[];
 	/**
-	 * Inserts `words` at `at`; `completes` marks the run for its
-	 * completed line.
+	 * Where in `words` the first word after the leaf's name stands,
+	 * re-read on each access. Where the words reach no leaf, a group's
+	 * screen say, it is the index after the last command name read, that
+	 * group's, its typed operand's own index. It is the words' length
+	 * before the run reads its tree, and where the words name no command.
+	 * A spread copies the value it reads then.
+	 */
+	readonly leafAt: number;
+	/**
+	 * Each operand group's operand on the leaf's path, outermost first,
+	 * re-read on each access; none before the run reads its tree. A
+	 * spread copies the list it reads then.
+	 */
+	readonly operands: readonly InvokedOperand[];
+	/**
+	 * Inserts `words` at `at`, as they are given; `completes` marks the
+	 * run for its completed line. A word starting with `-` reads as an
+	 * option unless a `--` goes in ahead of it: an operand's word picked
+	 * as `-b` is spliced as `['--', '-b']`.
 	 */
 	splice(
 		at: number,
 		words: readonly string[],
 		completes: boolean,
 	): void;
+}
+
+/** An operand group's operand, as the invocation's words hold it. */
+export interface InvokedOperand {
+	/** The path to its group. */
+	readonly group: readonly string[];
+	/**
+	 * The word typed or spliced, a quoting `--` left out; none when left
+	 * out.
+	 */
+	readonly word: string | undefined;
+	/**
+	 * Where in `words` its word stands, past a quoting `--`, or where a
+	 * word for it goes: after its group's name. A word spliced there that
+	 * starts with `-` goes in behind a `--`, as `splice` says.
+	 */
+	readonly at: number;
 }
 
 /** What a resolver is asked for: the metavar it fills and the words. */
