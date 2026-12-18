@@ -13,15 +13,14 @@ import { settledOperand, spares } from './operands.ts';
 
 type AnyParser = Parser<Mode, unknown, unknown>;
 
-/** What the words read for each operand group on the way. */
 interface Read {
 	readonly operand?: unknown;
 	readonly verb?: unknown;
 }
 
 /**
- * The operand values `words` give along `path`, parsed together as a
- * run parses them, so a value derived from another's reads it.
+ * The operand values `words` give along `path`, parsed in one pass as a
+ * run parses them, so a value derived from another's sees it.
  */
 async function valuesAlong(
 	path: readonly string[],
@@ -52,7 +51,6 @@ async function valuesAlong(
 	return values;
 }
 
-/** The scope of each command on `path` among `commands`, if any. */
 const scopesOn = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	path: readonly string[],
@@ -62,8 +60,8 @@ const scopesOn = <C extends Context>(
 	);
 
 /**
- * Throws the `UsageError` a run of `words` meets where an operand's
- * value refuses the word typed for it.
+ * Throws the {@link UsageError} a run of `words` meets where an
+ * operand's value refuses the word typed for it.
  */
 export async function readOperands<C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -75,8 +73,9 @@ export async function readOperands<C extends Context>(
 }
 
 /**
- * `ctx` scoped by each operand group `words` cross or land on, in turn:
- * its operand typed, or left out and resolved, handed to its `over`.
+ * `ctx` passed in turn through the `over` of each operand group `words`
+ * cross or land on, with its operand as typed or, left out and not
+ * spared, resolved.
  */
 export async function scopedAt<C extends Context>(
 	commands: readonly CommandParser<C>[],

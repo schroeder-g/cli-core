@@ -49,7 +49,7 @@ interface Walk {
 	readonly loads?: Map<() => unknown, Promise<unknown>>;
 }
 
-/** What `load` answers, loaded once for every walk of `walk`'s run. */
+/** What `load` answers, loaded once for every walk sharing `loads`. */
 const once = <T>(
 	{ loads }: Walk,
 	load: () => Awaitable<T>,
@@ -67,7 +67,6 @@ const builtUnder = (route: Route<never>): boolean =>
 const listed = (route: Route<never>): string =>
 	listedAs(route.description, builtUnder(route));
 
-/** `route`'s manifest, its nested groups' included. */
 function manifestOf(route: Route<never>): GroupManifest | undefined {
 	if (!route.group) return undefined;
 	const { members, operand } = route.group;
@@ -94,9 +93,9 @@ function manifestOf(route: Route<never>): GroupManifest | undefined {
 }
 
 /**
- * The manifest of the group `path` names among `routes`, by names or
- * aliases, its nested groups and operand included; none for a path
- * that is empty, names nothing or ends on a leaf.
+ * The manifest of the group `path` names among `routes`, by name or
+ * alias, its nested groups and operand included; none for a path that
+ * is empty, names nothing or ends on a leaf.
  */
 export function manifestAt(
 	routes: readonly Route<never>[],
@@ -144,8 +143,8 @@ const loading = async <C extends Context>(
 	const command = walk.above.join(' ');
 	log.debug('loading {command}', { command });
 	if (!LOADS[walk.purpose].all) return once(walk, load);
-	// Such a walk loads routes its words never named, so it names each:
-	// on the error thrown, which keeps its class, its cause and its code.
+	// This walk loads routes its words never named, so the error names
+	// the command and keeps its class, its cause and its code.
 	try {
 		return await once(walk, load);
 	} catch (thrown) {
@@ -184,7 +183,7 @@ const loadedBy = <C extends Context>(route: Route<C>, walk: Walk) => {
 	return loading(walk, load);
 };
 
-/** `parser` with every route under it loaded, at any depth. */
+/** `member` with every route under it loaded, at any depth. */
 async function everything<C extends Context>(
 	member: Member<C>,
 	walk: Walk,
@@ -217,9 +216,9 @@ const remade = <C extends Context>(
 };
 
 /**
- * `members` for a run of `words`: the member they name loaded and
- * walked into, every other route a stand-in; the builder at them, and
- * a description, loads every command under them.
+ * `members` for a run of `read`: the member it names loaded and walked
+ * into, every other route a stand-in. Where `read` ends at `members`,
+ * the builder and a description load every command under them.
  */
 export function routed<C extends Context>(
 	members: readonly Member<C>[],
@@ -249,7 +248,7 @@ export function routed<C extends Context>(
 	);
 }
 
-/** `parser`, the member `words` name under it routed in turn. */
+/** `parser`, with the member `words` name under it routed in turn. */
 async function walked<C extends Context>(
 	parser: CommandParser<C>,
 	words: readonly string[],

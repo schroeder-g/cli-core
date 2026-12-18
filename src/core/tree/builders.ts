@@ -59,7 +59,7 @@ export const PARAGRAPH_BREAK = '\n\n';
 // show its group's.
 const NO_FOOTER: Message = [];
 
-/** What a group was declared with, as routing and its manifest read it. */
+/** A group's declaration, as routing and its manifest read it. */
 export interface Declared {
 	readonly members: readonly Member<never>[];
 	readonly remake: Built['remake'];
@@ -67,25 +67,26 @@ export interface Declared {
 	readonly operand?: OperandManifest;
 }
 
-// The leaves notBuilt plans, which Optique's parsers do not show.
+// Unbuilt leaves and stand-ins, which an Optique parser cannot report.
 const UNBUILT = new WeakSet<object>();
 
 const TOLERANT = new WeakSet<object>();
 
-/** What closes the description of a command that only refuses. */
+/**
+ * The suffix help and listings add to the description of an unbuilt
+ * command, as {@link isBuilt} judges it.
+ */
 export const NOT_BUILT_MARK = ' (not built)';
 
-// Each command's description as its spec or route wrote it, which a
-// marked one no longer shows.
+// Each command's description as declared, which the marked one in help
+// no longer carries.
 const DECLARED = new WeakMap<object, string>();
 
-/** `description` as a listing prints it: marked unless `built`. */
 export const listedAs = (
 	description: string,
 	built: boolean,
 ): string => (built ? description : `${description}${NOT_BUILT_MARK}`);
 
-/** `description` without the mark a listing closed it on, if any. */
 const unmarked = (description: string): string =>
 	description.endsWith(NOT_BUILT_MARK)
 		? description.slice(0, -NOT_BUILT_MARK.length)
@@ -94,17 +95,13 @@ const unmarked = (description: string): string =>
 const described = (description: string, built: boolean): Message =>
 	doc(listedAs(description, built));
 
-/**
- * The description `parser` was declared with, the mark left out; none
- * for a parser no builder here made.
- */
 export const declaredDescription = (
 	parser: object,
 ): string | undefined => DECLARED.get(parser);
 
 /**
- * `operand`, its description as text: code that is not type-checked
- * may hand a message, as a leaf's argument takes.
+ * Flattens a Message description to text: untyped code may pass one,
+ * as a leaf's argument takes.
  */
 const worded = <O extends { readonly description?: string }>(
 	operand: O,
@@ -121,7 +118,6 @@ const worded = <O extends { readonly description?: string }>(
 		: operand;
 };
 
-/** `footer` as help closes a page on it, its lines kept as laid out. */
 const footerMessage = (
 	footer: string | readonly string[] | undefined,
 ): Message =>
@@ -131,7 +127,6 @@ const footerMessage = (
 				at === 0 ? [text(line)] : [lineBreak(), text(line)],
 			);
 
-/** `parts` a paragraph apart, an empty one left out. */
 export const paragraphs = (
 	...parts: readonly (Message | undefined)[]
 ): Message =>
@@ -141,8 +136,8 @@ export const paragraphs = (
 			at === 0 ? part : [...doc(PARAGRAPH_BREAK), ...part],
 		);
 
-// Optique prints a footer the args report in place of the command's own,
-// so `head` opens that one too.
+// Optique prints the args' footer in place of the command's own, so
+// `head` opens that one too.
 const opening = <M extends Mode, T>(
 	parser: Parser<M, T, unknown>,
 	head: Message,
@@ -160,23 +155,20 @@ const opening = <M extends Mode, T>(
 		},
 	});
 
-/** One planner for every program's unbuilt leaves, so each is known. */
+/** Shared by every program, so `plan === notBuilt` marks a leaf unbuilt. */
 const notBuilt = () => {
 	throw new Refusal('not built yet');
 };
 
-/** Whether `member` is a route, not a built command. */
 export const isRoute = <C extends Context>(
 	member: Member<C>,
 ): member is Route<C> => !('parse' in member);
 
-/** Whether `word` names `member`, by its name or an alias. */
 export const names = (member: Member<never>, word: string): boolean =>
 	isRoute(member)
 		? member.name === word || (member.aliases ?? []).includes(word)
 		: namesOf(member).includes(word);
 
-/** Throws unless `route` loads something: a command, or its group. */
 export const assertLoads = (
 	route: Route<never>,
 	above: readonly string[] = [],
@@ -187,10 +179,6 @@ export const assertLoads = (
 		);
 };
 
-/**
- * What the group `parser` was declared with; none for a leaf, or a
- * parser no group() built.
- */
 export const declaredOf = (parser: object): Declared | undefined => {
 	const built = GROUPS.get(parser);
 	return built
@@ -209,36 +197,28 @@ export const declaredOf = (parser: object): Declared | undefined => {
 		: undefined;
 };
 
-/** The operand group `parser` is, as its operand is read and scoped. */
 export const scopeOf = (
 	parser: object | undefined,
 ): Scope | undefined =>
 	parser ? GROUPS.get(parser)?.scope : undefined;
 
 /**
- * Whether `parser` is built: a leaf whose planner is not `notBuilt`,
- * or a group any command under which is; a route's stand-in answers
- * for its route.
+ * Whether `parser` is built: a leaf not planned by `notBuilt`, or a
+ * group with at least one built command. A route's stand-in answers for
+ * its route.
  */
 export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
 	return members ? anyBuilt(members) : !UNBUILT.has(parser);
 };
 
-/** Whether a group of `commands` is built: any of them is. */
 function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
 	return commands.some(isBuilt);
 }
 
-/** Whether `parser` is a leaf that runs past a root or config refusal. */
 export const isTolerant = (parser: object | undefined): boolean =>
 	!!parser && TOLERANT.has(parser);
 
-/**
- * The screen of the group `path` names among `commands`, at any depth;
- * none when the path ends on a leaf, names nothing, or names a group
- * that is no place.
- */
 export function screenAt<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	path: readonly string[],
@@ -250,9 +230,10 @@ export function screenAt<C extends Context>(
 }
 
 /**
- * `parser`, its `aliases` never suggested, which Optique offers beside
- * the name with no public key to hide them. Once the name is read the
- * state is an array, so only the words naming it are held back.
+ * Hides `aliases` from completion: Optique suggests them beside the
+ * name and has no public option to stop it. Once the name is read the
+ * state is an array, so only the words naming the command are held
+ * back.
  */
 function unoffering<C extends Context>(
 	parser: CommandParser<C>,
@@ -292,9 +273,9 @@ function unoffering<C extends Context>(
 }
 
 /**
- * The command builders over one program's context, bound once so its
- * commands name the context nowhere else. Given `records`, a leaf that
- * declares any other is refused as it is built.
+ * Bound once per program, so its commands never name the context type.
+ * Given `records`, building a leaf that declares any other record
+ * throws.
  */
 export function builders<C extends Context, R extends string = string>(
 	records?: readonly R[],
@@ -340,10 +321,6 @@ export function builders<C extends Context, R extends string = string>(
 		return built;
 	}
 
-	/**
-	 * The group `spec` names, `inner` read after its name, known by
-	 * `built`.
-	 */
 	const named = (
 		{
 			name,
@@ -480,7 +457,6 @@ export function builders<C extends Context, R extends string = string>(
 	};
 }
 
-/** `members`, each route in place as its stand-in. */
 function standingIn<C extends Context>(
 	name: string,
 	members: readonly Member<C>[],
@@ -492,16 +468,18 @@ function standingIn<C extends Context>(
 	});
 }
 
-/** Plans a stand-in that ran, which routing never lets happen. */
+/**
+ * A stand-in's planner: routing loads the real command first, so a call
+ * is a bug.
+ */
 const unloaded = (name: string) => () => {
 	throw new Failure(`${name} was not loaded for this run`);
 };
 
 /**
- * The command `route` stands for, as help and completion show it: a
- * leaf that takes nothing, unbuilt where its route says so, or a group
- * of `commands`, its members' stand-ins by default, its operand read as
- * any word unless `scope` reads it.
+ * The command `route` stands for in help and completion. `commands`
+ * defaults to its members' stand-ins; without `scope`, the operand
+ * reads any word.
  */
 export function standIn<C extends Context>(
 	route: Route<C>,

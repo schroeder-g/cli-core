@@ -7,14 +7,17 @@ import type { ValueParser } from '@optique/core/valueparser';
 import { overriding } from '../../args/copy.ts';
 import { doc } from '../command.ts';
 
-/** The leaf that opens the builder, unless the program names another. */
+/**
+ * The name of the leaf that opens the builder, where a program's
+ * `builder` names none.
+ */
 export const BUILDER = 'i';
 
 const BUILDER_GROUP = 'The group to build a command at.';
 
 /**
- * A word of the builder's path, completed from the groups' names: any
- * word passes, as an operand may stand among them.
+ * Completes from `groupNames` but accepts any word, since an operand
+ * may stand among the group names on the builder's path.
  */
 function groupWord(
 	groupNames: readonly string[],
@@ -28,10 +31,8 @@ function groupWord(
 }
 
 /**
- * The leaf that opens the builder at the groups `groupNames` name. The
- * builder opens at a group, so a program of leaves alone has no builder
- * leaf: nothing for it to open at, and Optique refuses a choice over no
- * names.
+ * Empty for a program with no groups, since the builder opens at a
+ * group.
  */
 export const builderOf = (
 	builderLeaf: string,

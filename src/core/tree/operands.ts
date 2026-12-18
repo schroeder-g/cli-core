@@ -38,28 +38,27 @@ type Exec = {
 	readonly exec?: { readonly commandPath?: readonly string[] };
 };
 
-/** What the operand and the verb parse to, the word typed beside them. */
 interface Read<V, D extends Context> {
 	readonly operand: V | undefined;
 	readonly verb: Command<D>;
 	readonly word: string | undefined;
 }
 
-// The word each operand was read from, by the state its parse left.
+// The word each operand parse consumed, keyed by the state it left.
 const WORDS = new WeakMap<object, string>();
 
-// What a verb its group's operand spares parsed to.
+// The values parsed by verbs that their group's operand spares.
 const SPARED = new WeakSet<object>();
 
-// Internal to Optique, and pinned by src/args/__tests__/optique.test.ts:
-// the commands read so far, the innermost last.
+// Internal to Optique, pinned by src/args/__tests__/optique.test.ts:
+// the commands read so far, innermost last.
 const commandPathOf = (context: ParserContext<unknown>) =>
 	(context as Exec).exec?.commandPath;
 
 /**
- * What refuses an operand typed after one of its group's verbs. The
- * slot's own error never prints, an `object` putting its own in its
- * place, so the run writes this from where its words landed.
+ * The refusal of an operand typed after one of its group's verbs. The
+ * slot's own error never prints, since `object` replaces it, so the run
+ * writes this one from where its words landed.
  */
 export const goesBefore = (metavar: string): string =>
 	`${metavar} goes before the command.`;
@@ -73,7 +72,6 @@ const then = <T, U>(
 ): U | Promise<U> =>
 	value instanceof Promise ? value.then(next) : next(value);
 
-/** No suggestion, as a parser of `mode` answers one. */
 const none = (
 	mode: Mode,
 ): Iterable<Suggestion> | AsyncIterable<Suggestion> =>
@@ -85,9 +83,8 @@ const fieldOf = (state: unknown, key: string): unknown =>
 		: undefined;
 
 /**
- * The operand's parser: it reads a word only while its group's name is
- * the last command read, so never after a verb, and a `--` before the
- * word quotes that word alone.
+ * Reads a word only while its group's name is the last command read, so
+ * never after a verb. A `--` before the word quotes that word alone.
  */
 function slotOf<V, C extends Context>(
 	name: string,
@@ -144,9 +141,9 @@ function slotOf<V, C extends Context>(
 }
 
 /**
- * `verbs`, offering none while a `--` waits to quote the operand. Their
- * state is an array once a verb is read, a nested group's `--` then
- * passed on to it.
+ * `verbs`, suggesting none while a lone `--` waits to quote the
+ * operand. Their state is an array once a verb is read, and a `--` then
+ * belongs to the nested group.
  */
 const quietWhileQuoting = (verbs: AnyParser): AnyParser =>
 	overriding(verbs, {
@@ -166,9 +163,9 @@ const listsOperand = (fragment: DocFragment, metavar: string) =>
 	);
 
 /**
- * The operand and the verbs as one parser whose usage keeps the operand
- * before the verbs, where Optique's would list it after them, and whose
- * help lists the operand on the group's own page alone.
+ * The operand and the verbs as one parser. Its usage keeps the operand
+ * before the verbs, where Optique's lists it after them, and its help
+ * lists the operand on the group's own page alone.
  */
 function orderedOver(
 	slot: AnyParser,
@@ -215,16 +212,11 @@ function orderedOver(
 	});
 }
 
-/**
- * Whether `operand` spares `verb`, the name of one of its group's
- * verbs.
- */
 export const spares = (
 	{ spareFor = [] }: Pick<OperandSpec<unknown>, 'spareFor'>,
 	verb: string | undefined,
 ): boolean => verb !== undefined && spareFor.includes(verb);
 
-/** `verb`, what it parses to known as spared. */
 const spared = (verb: AnyParser): AnyParser =>
 	overriding(verb, {
 		complete: (state, exec) =>
@@ -240,13 +232,12 @@ const spared = (verb: AnyParser): AnyParser =>
 			}),
 	});
 
-/** `action`, run over `ctx` whatever context its run is handed. */
+/** `action`, run over `ctx` whatever context its `run` is handed. */
 const runOver = <D extends Context>(
 	action: Action<D>,
 	ctx: D,
 ): Action<D> => overriding(action, { run: () => action.run(ctx) });
 
-/** What a verb planned, its action bound to the context it planned over. */
 const boundTo = <D extends Context>(
 	result: Plan<D> | Action<D>,
 	ctx: D,
@@ -258,8 +249,8 @@ const boundTo = <D extends Context>(
 };
 
 /**
- * `typed`, or where it was left out, the word the operand's resolver
- * supplies, parsed by its value and spliced after the group's name.
+ * `typed`, or when left out, the word `resolve` supplies, parsed by
+ * `value` and spliced into the invocation after the group's name.
  */
 export async function settledOperand<C extends Context, V>(
 	ctx: C,
@@ -274,9 +265,8 @@ export async function settledOperand<C extends Context, V>(
 }
 
 /**
- * Plans `verb` over the context `over` gives for `operand`. An operand
- * left out with no resolver reaches `over` as typed, neither a word nor
- * a value.
+ * A spared verb, or an operand with no resolver, hands `over` the
+ * operand as typed: if left out, neither a word nor a value.
  */
 function plannedOver<C extends Context, V, D extends C>(
 	{ name, operand: spec, over }: OperandGroupSpec<C, V, D>,
@@ -295,9 +285,8 @@ function plannedOver<C extends Context, V, D extends C>(
 }
 
 /**
- * What an operand group parses after its name, its operand then one of
- * its verbs, which plans over the context its `over` gives; and its
- * operand's own parser.
+ * The parser of what follows an operand group's name, its operand then
+ * one verb, and `slot`, the operand's own parser.
  */
 export function operandsOf<C extends Context, V, D extends C>(
 	spec: OperandGroupSpec<C, V, D> & {

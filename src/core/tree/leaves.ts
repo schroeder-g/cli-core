@@ -29,7 +29,6 @@ export interface Leaf {
 
 type Sites = Leaf['operands'];
 
-// What a parser no builder here made lists itself as.
 const listed = (
 	parser: Exclude<Member<never>, Route<never>>,
 ): string => {
@@ -89,8 +88,8 @@ const routed = (route: Route<never>, above: Above): Leaf[] => {
 const under = (member: Member<never>, above: Above): Leaf[] => {
 	if (isRoute(member)) return routed(member, above);
 	const names = namesOf(member);
-	// A parser that names no command, a root's hidden argument say, is
-	// reached by no words: nothing spells it.
+	// A parser that names no command, such as a root's hidden argument,
+	// is reached by no words.
 	if (names.length === 0) return [];
 	const declared = declaredOf(member);
 	if (!declared)
@@ -109,7 +108,7 @@ const under = (member: Member<never>, above: Above): Leaf[] => {
 };
 
 /**
- * Every leaf under `members`, in the tree's order, a member that names
+ * Every leaf under `members`, in declared order, a member that names
  * no command left out; loads no route.
  */
 export function leavesOf<C extends Context>(
@@ -119,8 +118,9 @@ export function leavesOf<C extends Context>(
 }
 
 /**
- * A leaf's command line after `program`. An operand is its fill, keyed
- * by its group's path joined by a space, else an unquoted `<METAVAR>`.
+ * A leaf's command line after `program`, `rest` appended. An operand is
+ * its fill, looked up by its group's path joined by a space and quoted
+ * for the shell, else an unquoted `<METAVAR>`.
  */
 export function spelled(
 	program: string,

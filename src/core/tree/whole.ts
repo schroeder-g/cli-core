@@ -24,7 +24,6 @@ export interface Loaded<C extends Context> {
 	readonly commands: readonly CommandParser<C>[];
 }
 
-/** Loads the tree a run parses at `argv`. */
 export type TreeLoader<C extends Context> = (
 	argv: readonly string[],
 ) => Promise<Loaded<C>>;
@@ -37,7 +36,7 @@ export interface Whole {
 	readonly core: readonly string[];
 	readonly exits: readonly ExitMeaning[];
 	readonly variables: readonly VariableDescription[];
-	/** The records the program was configured with, if any. */
+	/** The records the program was configured with. */
 	readonly records?: readonly string[];
 	readonly program: AnyParser;
 	readonly commands: readonly CommandParser<never>[];
@@ -67,10 +66,7 @@ export interface ProgramTree<C extends Context> {
 	) => Program<C>;
 	/** The program over `members`, the builder's leaf added. */
 	readonly over: (members: readonly CommandParser<C>[]) => Program<C>;
-	/**
-	 * What `argv`'s words ask of the commands they name, and the words,
-	 * read by `read`.
-	 */
+	/** The purpose `argv` asks for and its command words, read by `read`. */
 	readonly routing: (
 		argv: readonly string[],
 		onTerminal: boolean,
@@ -107,8 +103,8 @@ export async function load<C extends Context>(
 
 	const found = await walked(purpose, words);
 	if (purpose !== 'help') return found;
-	// A help flag an option the walk loaded takes as its value asks
-	// for none: the run loads what a run of its words loads.
+	// A help flag taken as the value of an option the walk loaded asks for
+	// no help: load what a run of the words loads.
 	const again = routing(
 		argv,
 		onTerminal,
@@ -153,8 +149,8 @@ function wholeOf<C extends Context>(
 }
 
 /**
- * The tree a description reads: every route under `words` loaded,
- * once, so what `load` answered for the same `argv` is read again.
+ * The tree a description reads, every route under `words` loaded; what
+ * {@link load} loaded for the same `argv` is reused, not loaded again.
  */
 export async function whole<C extends Context>(
 	programTree: ProgramTree<C>,
@@ -184,7 +180,7 @@ export async function searched<C extends Context>(
 			const walk = (purpose: Purpose) =>
 				routed([member], [], { purpose, above: [] });
 
-			// One route that fails takes no other command's answer with it.
+			// A route that fails to load costs no other command its answer.
 			return walk('describe').catch(() => {
 				unloaded.push(isRoute(member) ? member.name : nameOf(member));
 				return walk('help');

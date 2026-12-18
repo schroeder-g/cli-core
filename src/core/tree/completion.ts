@@ -21,8 +21,7 @@ import { askingFlags, requestDeadline } from '../surroundings.ts';
 const LONG = '--';
 
 // Optique builds its completion command inside a run and exports none
-// of it: these are its shells and its page's words, held to that page
-// by a test.
+// of it: these copy its shells and page words, and a test checks both.
 const COMPLETION_SHELLS = [bash, fish, nu, pwsh, zsh].map(
 	({ name }) => name,
 );
@@ -45,10 +44,9 @@ const offered = (
 	);
 
 /**
- * Whether `prefix` completes to every flag: a lone dash, which Optique
- * answers with the short names alone, or nothing at all where no
- * command, argument or value is offered, which it answers with none.
- * Words left unparsed mean an option waits for its value.
+ * Optique completes a lone dash to the short names alone, and an empty
+ * word to no flag where nothing else is offered. Words left unparsed
+ * mean an option waits for its value.
  */
 const wantsFlags = <S>(
 	context: ParserContext<S>,
@@ -69,8 +67,8 @@ const unseen = (
 };
 
 /**
- * `suggestions` as far as they come by the completion request's
- * deadline, those yielded by then kept; all of them outside a request.
+ * `suggestions` yielded by the completion request's deadline; all of
+ * them outside a request or from a sync iterable.
  */
 async function* bounded(
 	suggestions: AsyncIterable<Suggestion> | Iterable<Suggestion>,
@@ -85,7 +83,7 @@ async function* bounded(
 	}
 	const iterator = suggestions[Symbol.asyncIterator]();
 	let timer: Timer | undefined;
-	// A timer even past the deadline, so what is ready by then still comes.
+	// Zero delay once past the deadline, so what is ready still comes.
 	const late = new Promise<undefined>(resolve => {
 		timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
 	});

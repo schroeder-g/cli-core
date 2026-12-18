@@ -25,9 +25,8 @@ const SECRET_WORDS: ReadonlySet<string> = new Set([
 const WORD_BREAK = /[^a-z0-9]+/;
 
 /**
- * Whether a field so named holds a secret, where its author marked
- * none: the one rule of names help, a description, the builder and a
- * spelling read.
+ * Whether a field so named holds a secret its author left unmarked: the
+ * one naming rule help, descriptions, the builder and spelling read.
  */
 export const namesSecret = (
 	names: readonly string[],
@@ -51,16 +50,16 @@ const takesValue = (term: UsageTerm): boolean =>
 	|| (term.type === 'option' && term.metavar !== undefined);
 
 /**
- * Whether `term` takes a value never shown: its author marked it, or
- * its names say so. A switch has no value, and is none.
+ * Whether `term` takes a value never shown, by its author's mark or its
+ * names. A switch takes no value, so is never secret.
  */
 export const isSecretTerm = (term: UsageTerm): boolean =>
 	takesValue(term) && (isMarkedSecret(term) || termNamesSecret(term));
 
 /**
- * `isSecretTerm` for a term help lists: one that takes a choice is a
- * secret by no name either. The builder, a description and a help page
- * read this; a `Try:` line reads terms alone, and masks such a choice.
+ * {@link isSecretTerm} for a listed entry, except that one with choices
+ * is secret only when marked, never by its names. A `Try:` line reads
+ * the bare term, so it still masks such a choice.
  */
 export const isSecretEntry = ({
 	term,
@@ -75,11 +74,10 @@ const termsOf = (usage: Usage): UsageTerm[] =>
 		...('terms' in term ? termsOf([term.terms].flat(2)) : []),
 	]);
 
-/** The options a command reads, its own with the globals. */
 export interface Options {
-	/** Every name, an alias too, in the order read. */
+	/** In the order read, aliases included. */
 	readonly names: ReadonlySet<string>;
-	/** Each name of an option that takes a value, to its metavar. */
+	/** Each value-taking option's name, to its metavar. */
 	readonly valued: ReadonlyMap<string, string>;
 	/** The names in `valued` whose value is a secret. */
 	readonly secrets: ReadonlySet<string>;
@@ -116,9 +114,8 @@ export function optionsOf(
 }
 
 /**
- * The most words `usage` reads: one per argument, the most of its
- * alternatives, and no end of them for one that repeats or passes
- * through.
+ * The most positional words `usage` reads: `Infinity` once a
+ * word-taking term repeats or a passthrough appears.
  */
 export const wordsTaken = (usage: Usage): number => {
 	let most = 0;

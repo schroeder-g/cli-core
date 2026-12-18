@@ -4,18 +4,13 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 
 /** The section the commands of a program or a group are listed under. */
 export const COMMANDS_SECTION = 'Commands';
-/** The section the flags beside those commands are listed under. */
+/** The section listing a command's own flags and the globals. */
 export const FLAGS_SECTION = 'Flags';
-/** The section an operand group's operand is listed under, on its page. */
 export const OPERAND_SECTION = 'Operand';
-/**
- * The section a program's config variables are listed under, on its
- * root page.
- */
 export const VARIABLES_SECTION = 'Variables';
 
 // Optique's group() leaves this marker off the parser it wraps, so a
-// config-bound option under one never sees the loaded config.
+// config-bound option under it would never see the loaded config.
 const INHERITS_ANNOTATIONS = Symbol.for(
 	'@optique/core/inheritParentAnnotations',
 );
@@ -37,7 +32,10 @@ const COMMAND_SLOT = {
 	],
 } as const satisfies UsageTerm;
 
-/** `parser`, its entries listed under `label` in help. */
+/**
+ * `parser`, its entries listed under `label` in help. Unlike Optique's
+ * `group()`, a config-bound option inside still sees the loaded config.
+ */
 export function section<M extends Mode, T, S>(
 	label: string,
 	parser: Parser<M, T, S>,
@@ -52,7 +50,6 @@ export function section<M extends Mode, T, S>(
 	return titled;
 }
 
-/** `[flags] COMMAND [ARG...]`: the synopsis of a program over `flags`. */
 export const synopsisOver = (flags: Usage): Usage => [
 	...flags,
 	COMMAND_SLOT,
@@ -69,8 +66,8 @@ const holdsCommands = (term: UsageTerm): boolean =>
 
 /**
  * A group's usage with its commands folded into `COMMAND [ARG...]`
- * after the flags, an operand sequenced before them kept before it; a
- * usage naming no commands is returned as it is.
+ * after the flags, an operand sequenced before the commands kept before
+ * `COMMAND`. A usage naming no commands is returned as it is.
  */
 export function synopsis(usage: Usage): Usage {
 	const flags = usage.filter(

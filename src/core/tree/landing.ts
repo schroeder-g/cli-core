@@ -10,27 +10,23 @@ import type {
 	Screen,
 } from '../command.ts';
 
-/**
- * What group() knows of a group it built: its commands, its screen, and
- * an operand group's metavar.
- */
+/** What group() records of each group it builds. */
 export interface Built {
 	readonly commands: readonly CommandParser<never>[];
 	readonly screen?: Screen<never, never, never>;
 	readonly operand?: NonEmptyString;
 	/** Its commands as declared, each route in place of its stand-in. */
 	readonly declared: readonly Member<never>[];
-	/** The same group over other commands, a route's loaded say. */
+	/** The same group over other commands, such as its routes loaded. */
 	readonly remake: (
 		commands: readonly CommandParser<never>[],
 	) => CommandParser<never>;
 	readonly footer?: string | readonly string[];
 	readonly operandDescription?: string;
-	/** An operand group's spec, and the parser of its operand alone. */
 	readonly scope?: Scope;
 }
 
-/** What an operand group reads its operand by and scopes it over. */
+/** An operand group's spec, and `slot`, the parser of its operand alone. */
 export interface Scope {
 	readonly spec: OperandGroupSpec<Context, unknown, Context>;
 	readonly slot: Parser<Mode, unknown, unknown>;
@@ -39,7 +35,10 @@ export interface Scope {
 /** Where words land among a program's commands. */
 export interface Landing<C extends Context> {
 	readonly command: CommandParser<C> | undefined;
-	/** The names of the commands landed through, the operands left out. */
+	/**
+	 * The commands landed through, each by its name rather than an alias
+	 * typed; the operands left out.
+	 */
 	readonly path: readonly string[];
 	/** Each operand group's operand on the way, typed or not. */
 	readonly operands: readonly LandedOperand[];
@@ -60,12 +59,11 @@ export interface LandedOperand {
 	readonly at: number;
 }
 
-// The parsers group() built, so a program can tell a group among its
-// commands from a leaf, and find its screen, without reaching into
-// Optique's parsers, which carry neither.
+// The parsers group() built, so a group can be told from a leaf and its
+// screen found: Optique's parsers carry neither.
 export const GROUPS = new WeakMap<object, Built>();
 
-/** Every word that names `parser`: its name, then its aliases. */
+/** `parser`'s name, then its aliases; none for a non-command. */
 export const namesOf = (parser: CommandParser<never>) => {
 	const [term] = parser.usage;
 	return term?.type === 'command'
@@ -73,7 +71,7 @@ export const namesOf = (parser: CommandParser<never>) => {
 		: [];
 };
 
-/** Whether `parser` is a group, which the builder can open at. */
+/** Whether group() built `parser`: a group the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);
 
 export const isLeaf = <C extends Context>(
@@ -92,7 +90,7 @@ export const leafOf = <C extends Context>({
 export const membersOf = <C extends Context>(
 	parser: CommandParser<C>,
 ): readonly CommandParser<C>[] | undefined =>
-	// Built over the context of the program whose commands led to it.
+	// A group is built over the context of the program that holds it.
 	GROUPS.get(parser)?.commands as
 		| readonly CommandParser<C>[]
 		| undefined;

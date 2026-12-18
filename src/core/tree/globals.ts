@@ -31,7 +31,7 @@ import { doc } from '../command.ts';
 import type { Command, Context } from '../command.ts';
 import { CONFIG_FILE_DESCRIPTION } from '../config.ts';
 
-/** The flag `name` where the program declares it, else always false. */
+/** Undeclared, the flag is not parsed and always reads false. */
 const optIn = (
 	takes: boolean | undefined,
 	name: `--${string}`,
@@ -72,9 +72,10 @@ const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
 	});
 
 /**
- * The globals over a tree of leaves: the shape every program has. Help
- * lists the tree under Commands and the globals under Flags, after the
- * flags of the leaf it opened on.
+ * Adds the global flags to a tree of commands, the shape every program
+ * has. Help lists the tree under Commands and the globals under Flags,
+ * after the flags of the leaf it opened on. `declared` opts in to
+ * `--json` and `--yes`; one not set true is not parsed and reads false.
  *
  * @public
  */
@@ -91,8 +92,8 @@ export function withGlobals<C extends Context>(
 }
 
 /**
- * The globals a spec declares, read once: their usage, and the reader
- * of an argv that knows their options alone.
+ * The declared globals' usage, and an argv reader that knows only their
+ * options.
  */
 export interface GlobalsReading extends Reading {
 	readonly usage: Usage;
