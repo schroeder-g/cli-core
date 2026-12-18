@@ -50,13 +50,17 @@ export interface Context extends Streams {
 	readonly yes: boolean;
 	/**
 	 * The level the run logs at when the context is built: `error` under
-	 * `-q`, `info` by default, lower for each `-v`.
+	 * `-q`, `info` by default, `debug` under `-v` and `trace` under `-vv`
+	 * or more.
 	 */
 	readonly level: LogLevel;
 	/**
 	 * The absolute path of the config file the run names, whether or not
 	 * it exists: `--config`'s, else the program's config variable's, else
-	 * the default location.
+	 * the default location. A relative path resolves against the
+	 * process's directory, not `cwd`, as the load resolves it. Under a
+	 * caller's `RunProgramOptions.load` it is the file the program's
+	 * config would read, whatever that load read.
 	 */
 	readonly configFile: string;
 	/** Writes one line to stdout, the stream the run was given. */
