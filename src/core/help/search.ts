@@ -6,7 +6,6 @@ import { HELP_ASIDES } from './words.ts';
 import { flagsAll, flagsJson, leafOf } from '../routing/json.ts';
 import { helpWords } from '../routing/purpose.ts';
 import { ALL_OPTION, flagsHelp, HELP } from '../argv.ts';
-import type { Reading } from '../argv.ts';
 import { landing } from '../tree/landing.ts';
 import type { CommandParser, Context } from '../command.ts';
 import {
@@ -20,8 +19,8 @@ import { leavesOf, spelled, isWithin } from '../tree/leaves.ts';
 import type { Leaf } from '../tree/leaves.ts';
 import { commandsNear, siteKey } from './spelling.ts';
 import { isRootWord } from '../routing/fallback.ts';
-import { unquotedOf } from '../routing/routed.ts';
-import type { Loaded, Whole } from '../tree/whole.ts';
+import type { ReadArgv } from '../routing/routed.ts';
+import type { Whole } from '../tree/whole.ts';
 
 const leavesUnder = (
 	{ commands }: Whole,
@@ -128,19 +127,20 @@ async function found<C extends Context, S>(
  */
 export async function helped<C extends Context, S>(
 	compiled: Helping<C, S>,
-	argv: readonly string[],
-	{ commands }: Loaded<C>,
-	{ read, valued }: Reading,
+	{
+		argv,
+		reading: { read, valued },
+		landed: stood,
+		unquoted: options,
+	}: ReadArgv<C>,
 	write: LineWriters,
 ): Promise<number | undefined> {
 	const { spec, whole } = compiled;
 	// A `--` that quotes an operand ends no options: one past it counts.
-	const options = unquotedOf(commands, read, argv);
 	const json = flagsJson(options, valued);
 	const words = helpWords(read, argv, HELP_ASIDES);
 	if (words === undefined) {
 		if (!json || !flagsHelp(options, valued)) return undefined;
-		const stood = read.landed(argv);
 		const tree = await whole(stood);
 		const landed = landing(tree.commands, stood);
 		if (landed.read < stood.length && leafOf(landed) === undefined)

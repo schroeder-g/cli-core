@@ -1,10 +1,10 @@
 import type { Place } from '../../builder/fields.ts';
-import type { ArgvReader } from '../argv.ts';
 import { scopeOf, screenAt } from '../tree/builders.ts';
 import { landing, membersOf } from '../tree/landing.ts';
 import type { CommandParser, Context, Screen } from '../command.ts';
 import { landedAt } from '../landed.ts';
-import { asksDryRun, unquotedOf } from './routed.ts';
+import { asksDryRun } from './routed.ts';
+import type { ReadArgv } from './routed.ts';
 
 /**
  * Whether `path`'s words name a group and nothing more: as its help
@@ -34,21 +34,20 @@ export const namesGroup = <C extends Context>(
  * group its words name alone, at any depth and past any operand, with
  * no dry run and no listing asked.
  */
-export const screenOf = <C extends Context>(
-	commands: readonly CommandParser<C>[],
-	read: ArgvReader,
-	argv: readonly string[],
-):
+export const screenOf = <C extends Context>({
+	commands,
+	reading: { read },
+	landed: words,
+	unquoted: plain,
+}: ReadArgv<C>):
 	| { readonly screen: Screen<C>; readonly words: readonly string[] }
 	| undefined => {
-	const plain = unquotedOf(commands, read, argv);
 	if (
 		read.plainWords(plain).length === 0
 		|| asksDryRun(read.optionTokens(plain))
 		|| read.wantsHelp(plain)
 	)
 		return undefined;
-	const words = read.landed(argv);
 	const screen = screenAt(commands, words);
 	return screen === undefined ? undefined : { screen, words };
 };
@@ -58,14 +57,13 @@ export const screenOf = <C extends Context>(
  * after the operand typed, which is all they hold past the group's
  * name; none for any other argv.
  */
-export function aloneOf<C extends Context>(
-	commands: readonly CommandParser<C>[],
-	valued: ReadonlySet<string>,
-	argv: readonly string[],
-): string[] | undefined {
+export function aloneOf<C extends Context>({
+	argv,
+	reading: { valued },
+	landed: words,
+	landing: { command, path, operands, read },
+}: ReadArgv<C>): string[] | undefined {
 	const at = landedAt(argv, valued);
-	const words = at.map(index => argv[index] ?? '');
-	const { command, path, operands, read } = landing(commands, words);
 	const alone = scopeOf(command)?.spec.alone;
 	const typed = operands.at(-1);
 	if (

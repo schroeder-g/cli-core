@@ -7,6 +7,7 @@ import {
 } from '../argv.ts';
 import type { ArgvReader, Reading } from '../argv.ts';
 import { landing } from '../tree/landing.ts';
+import type { Landing } from '../tree/landing.ts';
 import type { CommandParser, Context } from '../command.ts';
 import { landedAt, OPTIONS_END } from '../landed.ts';
 import type { Purpose, LandedWord, Routed } from '../spec.ts';
@@ -44,6 +45,41 @@ export const unquotedOf = <C extends Context>(
 			({ quoted }) => quoted,
 		).length,
 	);
+
+/**
+ * An argv as a run reads it over one loaded tree, each reading taken
+ * once: the words it lands on, where they land, and the argv less each
+ * `--` that quotes an operand.
+ */
+export interface ReadArgv<C extends Context> {
+	readonly argv: readonly string[];
+	readonly commands: readonly CommandParser<C>[];
+	readonly reading: Reading;
+	readonly landed: readonly string[];
+	readonly landing: Landing<C>;
+	/** As `unquotedOf` reads it. */
+	readonly unquoted: readonly string[];
+}
+
+export function readArgv<C extends Context>(
+	commands: readonly CommandParser<C>[],
+	reading: Reading,
+	argv: readonly string[],
+): ReadArgv<C> {
+	const landed = reading.read.landed(argv);
+	const at = landing(commands, landed);
+	return {
+		argv,
+		commands,
+		reading,
+		landed,
+		landing: at,
+		unquoted: unquoted(
+			argv,
+			at.operands.filter(({ quoted }) => quoted).length,
+		),
+	};
+}
 
 /**
  * Whether `options` ask a dry run, which no screen and no builder opens

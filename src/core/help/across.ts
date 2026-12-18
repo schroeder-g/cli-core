@@ -9,14 +9,14 @@ import type { Misused } from './usage.ts';
 import { helpWords } from '../routing/purpose.ts';
 import { withGlobals } from '../tree/globals.ts';
 import { HELP } from '../argv.ts';
-import type { DeclaredGlobals, Reading } from '../argv.ts';
+import type { DeclaredGlobals } from '../argv.ts';
 import { landing, membersOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import { nameOf } from '../command.ts';
 import type { CommandParser, Context } from '../command.ts';
 import { Exit, REFUSED } from '../exit.ts';
 import { landedAt } from '../landed.ts';
-import { unquotedOf } from '../routing/routed.ts';
+import type { ReadArgv } from '../routing/routed.ts';
 import type { Loaded } from '../tree/whole.ts';
 
 /**
@@ -35,14 +35,14 @@ interface HelpAcross<C extends Context> {
  * The help `argv` asks past an operand group, a help flag after a `--`
  * that quotes an operand asking it too; none for any other argv.
  */
-export function helpPastOperands<C extends Context>(
-	commands: readonly CommandParser<C>[],
-	{ read, valued }: Reading,
-	argv: readonly string[],
-): HelpAcross<C> | undefined {
-	const words = read.landed(argv);
-	if (!read.wantsHelp(unquotedOf(commands, read, argv)))
-		return undefined;
+export function helpPastOperands<C extends Context>({
+	argv,
+	commands,
+	reading: { read, valued },
+	landed: words,
+	unquoted,
+}: ReadArgv<C>): HelpAcross<C> | undefined {
+	if (!read.wantsHelp(unquoted)) return undefined;
 	const named = helpWords(read, argv);
 	const asked = named ?? words;
 	const at = landing(commands, asked);

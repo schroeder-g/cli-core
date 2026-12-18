@@ -34,7 +34,7 @@ import type {
 import { argvReader, levelFromArgv, valuedOptions } from '../argv.ts';
 import type { ArgvReader } from '../argv.ts';
 import { isTolerant } from '../tree/builders.ts';
-import { commandAt, landing } from '../tree/landing.ts';
+import { commandAt } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import type {
 	CommandParser,
@@ -45,7 +45,7 @@ import type {
 import { REFUSED } from '../exit.ts';
 import { lineReader } from '../prompt.ts';
 import { readOperands, scopedAt } from '../tree/scopes.ts';
-import { unquotedOf } from '../routing/routed.ts';
+import { readArgv, unquotedOf } from '../routing/routed.ts';
 import {
 	asksCompletion,
 	COMPLETION_BUDGET,
@@ -230,7 +230,11 @@ async function runIn<C extends Context, T, S>(
 	// The lexical level serves what is logged before the parse. Ahead of
 	// the load each route is a stand-in, which knows its operand and none
 	// of its options; `typed` is read again over the tree loaded.
-	let typed = unquotedOf(commands, running.globals.read, argv);
+	let typed: readonly string[] = unquotedOf(
+		commands,
+		running.globals.read,
+		argv,
+	);
 	const started = await starting(spec, argv, run, reentered, typed);
 	const { invocation, writers, logging } = started;
 	const { out: writeOut, err: writeErr } = writers;
@@ -323,9 +327,11 @@ async function runIn<C extends Context, T, S>(
 		const program = closedFor(running, loaded.program, argv, read);
 		const closed = { ...loaded, program };
 		reading(invocation, wordsRead(loaded.commands, valued));
+		const reader = { read, valued };
+		const argvRead = readArgv(loaded.commands, reader, argv);
 		// A `--` that quotes an operand ends no options: the globals typed
 		// past it are the run's, as its parse would read them.
-		typed = unquotedOf(loaded.commands, read, argv);
+		typed = argvRead.unquoted;
 		await logging.at(levelFromArgv(typed));
 		const fallen = await fellBack(running, argv, notes, {
 			commands: loaded.commands,
@@ -336,8 +342,7 @@ async function runIn<C extends Context, T, S>(
 		});
 		if (fallen !== undefined)
 			return await runIn(running, fallen, opts, reentered, notes);
-		const reader = { read, valued };
-		const told = await helped(running, argv, loaded, reader, writers);
+		const told = await helped(running, argvRead, writers);
 		if (told !== undefined) return told;
 		if (read.bare(argv)) {
 			if (!opensBuilder(read, argv, onTerminal))
@@ -346,14 +351,14 @@ async function runIn<C extends Context, T, S>(
 				? await reenter(loaded, read, [])
 				: await opening(spec.screen, read);
 		}
-		const helping = helpPastOperands(loaded.commands, reader, argv);
+		const helping = helpPastOperands(argvRead);
 		if (helping !== undefined)
 			return await helpAcross(options, closed, helping, {
 				...writers,
 				misused,
 				globals: spec.globals,
 			});
-		const landed = landing(loaded.commands, read.landed(argv));
+		const landed = argvRead.landing;
 		json = asksJson(spec, argv, { valued, landed });
 		// Optique's page past an operand group would parse the operand.
 		const placed =
@@ -368,9 +373,7 @@ async function runIn<C extends Context, T, S>(
 		const stray = await displaced(closed, opened, landed);
 		if (stray !== undefined) return stray;
 		const path = read.plainWords(argv);
-		const shown = onTerminal
-			? screenOf(loaded.commands, read, argv)
-			: undefined;
+		const shown = onTerminal ? screenOf(argvRead) : undefined;
 		if (shown !== undefined)
 			return await opening(
 				shown.screen,
@@ -378,7 +381,7 @@ async function runIn<C extends Context, T, S>(
 				loaded.commands,
 				shown.words,
 			).catch(refusedUsage(closed, opened));
-		const alone = aloneOf(loaded.commands, valued, argv);
+		const alone = aloneOf(argvRead);
 		if (alone !== undefined)
 			return await runIn(running, alone, opts, reentered, notes);
 		// The operand a screen would refuse is refused off a terminal too.
@@ -392,7 +395,7 @@ async function runIn<C extends Context, T, S>(
 		await logging.at(value.level);
 		// The words past the leaf, each `--` that quotes an operand kept.
 		if ('builder' in value)
-			return await reenter(loaded, read, read.landed(argv).slice(1));
+			return await reenter(loaded, read, argvRead.landed.slice(1));
 		return await performed(value, contextOf(value), {
 			write: writeOut,
 			invocation,
