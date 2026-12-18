@@ -13,6 +13,12 @@ import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
 
 /** The routed group's manifest, as help shows it until the group loads. */
+/** Whether `A` and `B` are one type, as the compiler judges it. */
+export type Equal<A, B> =
+	(<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2
+		? true
+		: false;
+
 export const LAZY = {
 	name: 'infra',
 	description: 'A group loaded on demand.',

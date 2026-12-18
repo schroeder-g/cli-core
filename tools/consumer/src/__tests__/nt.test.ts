@@ -54,6 +54,21 @@ describe("the README's program", () => {
 		});
 	});
 
+	test('`+` adds a note, as its words rewrite it', () => {
+		expect(nt(['+', 'buy milk']).code).toBe(0);
+		expect(nt(['notes', 'list'])).toEqual({
+			code: 0,
+			stdout: 'buy milk\n',
+		});
+	});
+
+	test('`+` past a global is rewritten too', () => {
+		const planned = nt(['--dry-run', '+', 'buy milk']);
+		expect(planned.code).toBe(0);
+		expect(planned.stdout).toContain('# Append the note');
+		expect(existsSync(join(home, 'notes.txt'))).toBe(false);
+	});
+
 	test('a dry run prints the step and adds nothing', () => {
 		const planned = nt(['--dry-run', 'notes', 'add', 'buy milk']);
 		expect(planned.code).toBe(0);

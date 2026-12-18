@@ -310,6 +310,8 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	/**
 	 * Sets up a run over `config`, which answers the config loaded so
 	 * far, and the outer run it serves.
+	 *
+	 * @deprecated Use `cli`, removed before `0.2.0`.
 	 */
 	readonly session: SessionFactory<C, T, S>;
 	/** How its completion requests run: their budget and warm work. */
@@ -2834,6 +2836,8 @@ export interface ConfiguredCommands<
 	 * `over` of one program names the same records. Named here alone,
 	 * with no list given to `commands`, the records are a type and no
 	 * value: nothing lists them and no leaf is refused as it is built.
+	 *
+	 * @deprecated Use `cli`, removed before `0.2.0`.
 	 */
 	over<C extends Context = Context, O extends R = R>(): Commands<
 		C,
@@ -2845,9 +2849,10 @@ export interface ConfiguredCommands<
 
 /**
  * The command builders, the program and `present` over `config` and
- * the views a program registers: the config's type and the views' come
- * from them, and `over` names the context once, so none is named
- * again.
+ * the views a program registers, once `over` names the context: the
+ * config's type and the views' come from them.
+ *
+ * @deprecated Use `cli`, removed before `0.2.0`.
  */
 export function commands<
 	T,
