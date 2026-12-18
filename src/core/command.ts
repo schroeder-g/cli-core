@@ -9,6 +9,7 @@ import type { ValueParser } from '@optique/core/valueparser';
 
 import { copyOf, overriding } from '../args/copy.ts';
 import type { Effects, FlagOf, WriteMode, Writing } from './effects.ts';
+import type { LogLevel } from './logging.ts';
 import type { Plan } from './plan.ts';
 import type { Settled } from './resolve.ts';
 import { markedComputed, markedSecret, overEntries } from './marks.ts';
@@ -47,6 +48,21 @@ export interface Context extends Streams {
 	 * the program declares `--yes`.
 	 */
 	readonly yes: boolean;
+	/**
+	 * The level the run logs at when the context is built: `error` under
+	 * `-q`, `info` by default, `debug` under `-v` and `trace` under `-vv`
+	 * or more.
+	 */
+	readonly level: LogLevel;
+	/**
+	 * The absolute path of the config file the run names, whether or not
+	 * it exists: `--config`'s, else the program's config variable's, else
+	 * the default location. A relative path resolves against the
+	 * process's directory, not `cwd`, as the load resolves it. Under a
+	 * caller's `RunProgramOptions.load` it is the file the program's
+	 * config would read, whatever that load read.
+	 */
+	readonly configFile: string;
 	/** Writes one line to stdout, the stream the run was given. */
 	readonly out: (line: string) => void;
 	/** Writes one line to stderr, the stream the run was given. */
