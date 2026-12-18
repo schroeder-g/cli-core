@@ -4,9 +4,10 @@ import { commandAt, landing, membersOf, namesOf } from './builders.ts';
 import { nameOf } from './command.ts';
 import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
-import { landedAt, OPTIONS_END } from './landed.ts';
+import { landedAt } from './landed.ts';
 import { leavesOf } from './leaves.ts';
 import { routedOf } from './routed.ts';
+import type { LandedWord } from './routed.ts';
 import type { Purpose } from './routes.ts';
 import type { ProgramRun } from './run.ts';
 import { isUnder } from './spelling.ts';
@@ -15,7 +16,10 @@ import type { Surroundings } from './surroundings.ts';
 
 /** Where a word a fallback looks up stands in its run. */
 export interface OperandSite {
-	/** The word after it, if any. */
+	/**
+	 * The landed word after it, if any: a word a `--` quotes without its
+	 * `--`, and none for a trailing `--`.
+	 */
 	readonly next: string | undefined;
 	/** What the run asks of its words: a description reaches no fallback. */
 	readonly purpose: Exclude<Purpose, 'describe'>;
@@ -28,21 +32,23 @@ export interface OperandSite {
 }
 
 /**
- * What a fallback's lookup answers: the words after the group's name
- * the word stands for, none, or why it was not looked up. Under
- * `consumesNext` the words stand in place of the word and the landed
- * word after it, a `--` that quotes it included.
+ * The words after the group's name a hook answers for the looked-up
+ * word. Under `consumesNext` they stand in place of the word and the
+ * landed word after it, a `--` that quotes that word included.
+ */
+interface Rewrite {
+	readonly words: readonly string[];
+	readonly consumesNext?: boolean;
+}
+
+/**
+ * What a fallback's lookup answers: the words the word stands for,
+ * none, or why it was not looked up.
  */
 export type Looked<U> =
-	| {
-			readonly words: readonly string[];
-			readonly consumesNext?: boolean;
-	  }
+	| Rewrite
 	| { readonly none: true }
 	| { readonly unread: U };
-
-/** The words a hook's answer puts in place of the looked-up word. */
-type Rewrite = Extract<Looked<never>, { readonly words: unknown }>;
 
 /** What a fallback's note after a usage error explains. */
 export type FallbackNote<U> =
@@ -96,14 +102,7 @@ export interface Fallback<
 		around: Surroundings,
 		run: ProgramRun<S>,
 		next: string | undefined,
-	) => Awaitable<
-		| readonly string[]
-		| {
-				readonly words: readonly string[];
-				readonly consumesNext?: boolean;
-		  }
-		| undefined
-	>;
+	) => Awaitable<readonly string[] | Rewrite | undefined>;
 }
 
 /** A run's argv in another's place, or the note its refusal ends on. */
@@ -125,16 +124,15 @@ export interface FallbackRun<C extends Context, S = undefined> {
 	readonly run: ProgramRun<S>;
 }
 
-/** Where in an argv a looked-up word stands, and the entry after it. */
+/** Where in an argv a looked-up word stands, and the word after it. */
 interface Span {
 	/** The word's index. */
 	readonly at: number;
 	/**
-	 * The indexes of the landed entry after it: its word, or a `--` and
-	 * the word it keeps; none where no entry follows, or where it holds
+	 * The landed word after it, none where no word follows or where it is
 	 * the word being completed.
 	 */
-	readonly next: readonly number[];
+	readonly next: LandedWord | undefined;
 }
 
 /** The word a fallback looks up in `argv`, where it stands and why. */
@@ -179,24 +177,6 @@ function taken<C extends Context, S>(
 	);
 }
 
-/**
- * The indexes in `argv` of the landed entry at `at[from]`, a `--` with
- * the token it keeps, or none where the run completes a word among
- * them.
- */
-function entryAt(
-	argv: readonly string[],
-	at: readonly number[],
-	from: number,
-	completing: boolean,
-): number[] {
-	const first = at[from];
-	if (first === undefined) return [];
-	const entry =
-		argv[first] === OPTIONS_END ? at.slice(from, from + 2) : [first];
-	return completing && entry.includes(argv.length - 1) ? [] : entry;
-}
-
 function reachedAt<C extends Context, S>(
 	fallback: Pick<Fallback<C>, 'group'>,
 	run: FallbackRun<C, S>,
@@ -225,7 +205,7 @@ function reachedAt<C extends Context, S>(
 				? 'help'
 				: 'run';
 	// One computation with the routed view's, so the two never disagree.
-	const { screens } = routedOf({
+	const { screens, landed } = routedOf({
 		argv,
 		commands: run.commands,
 		reader: { read: run.read, valued: run.valued },
@@ -233,11 +213,14 @@ function reachedAt<C extends Context, S>(
 		purpose,
 		onTerminal: run.onTerminal,
 	});
+	const after = landed.find(landedWord => landedWord.at > index);
+	const next =
+		completing && after?.at === argv.length - 1 ? undefined : after;
 	return {
 		word,
-		span: { at: index, next: entryAt(argv, at, lead + 1, completing) },
+		span: { at: index, next },
 		site: {
-			next: words[lead + 1],
+			next: next?.word,
 			purpose,
 			onTerminal: run.onTerminal,
 			screens,
@@ -280,7 +263,14 @@ function rewritten<C extends Context>(
 	{ words, consumesNext }: Rewrite,
 ): string[] {
 	const quoted = wordsBelow(commands, [group]);
-	const dropped = consumesNext === true ? span.next : [];
+	const { next } = span;
+	// The next word's indexes, a `--` that quotes it among them.
+	const dropped =
+		consumesNext !== true || next === undefined
+			? []
+			: next.quoted
+				? [next.at - 1, next.at]
+				: [next.at];
 	const [first, ...rest] = words;
 	const operand =
 		first === undefined
@@ -370,15 +360,14 @@ export async function fallenBack<C extends Context, S>(
 
 	// A rewrite that consumes the next word where there is none.
 	const short = ({ consumesNext }: Rewrite) =>
-		consumesNext === true && span.next.length === 0;
+		consumesNext === true && span.next === undefined;
 
 	if (site.purpose === 'complete') {
-		const [after] = span.next;
 		const rewrite = await completedPast(
 			fallback,
 			word,
 			reading.run,
-			after === undefined ? undefined : argv[after],
+			site.next,
 		);
 		return rewrite === undefined || short(rewrite)
 			? undefined
