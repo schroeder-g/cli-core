@@ -189,6 +189,10 @@ export interface RunProgramOptions<
 	readonly load?: (path: string | undefined) => LoadedConfig<T>;
 	/** The tree the run parses, over the spec's, as a test fixture sets. */
 	readonly program?: Program<C>;
+	/**
+	 * The session each inner run of this call sets up with, over the
+	 * program's, a kit's included: how a suite builds its own context.
+	 */
 	readonly session?: SessionFactory<C, T, S>;
 	/** The directory the root is located from, the process's by default. */
 	readonly cwd?: string;
