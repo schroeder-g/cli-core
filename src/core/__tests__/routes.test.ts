@@ -13,7 +13,7 @@ import {
 import type { KitContext } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Route } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { manifestAt } from '../routes.ts';
 import { config } from './fixture.ts';
 import {
@@ -22,7 +22,7 @@ import {
 	runOf as runOperands,
 } from './operands.ts';
 
-const { program } = commands(config).over<KitContext>();
+const { program } = programs(config).over<KitContext>();
 
 /** `routes`, each loader recording its command's words as it is called. */
 const recorded = (
@@ -367,7 +367,7 @@ describe('a program over routes', () => {
 
 test('an operand group past its operand reads it by its scope, a nested operand deriving from it, as the eager tree does', async () => {
 	const fx = operandProgram();
-	const routed = commands(config)
+	const routed = programs(config)
 		.over()
 		.program({
 			name: 'fx',
@@ -413,7 +413,7 @@ describe('the running program over routes', () => {
 			leaf: own,
 			group: held,
 			notBuilt,
-		} = commands(config).over<KitContext>();
+		} = programs(config).over<KitContext>();
 		const seen: boolean[] = [];
 		const later = program({
 			name: 'lt',

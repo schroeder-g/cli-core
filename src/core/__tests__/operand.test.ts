@@ -20,7 +20,7 @@ import type {
 	Resolution,
 	Resolver,
 } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 import { operandProgram, parsed, runOf } from './operands.ts';
 
@@ -488,8 +488,8 @@ function noteProgram(
 	name: Resolver = resolve,
 	routed = false,
 ) {
-	const root = commands(config).over();
-	const notes = commands(config).over<NoteContext>();
+	const root = programs(config).over();
+	const notes = programs(config).over<NoteContext>();
 	const note = root.operandGroup({
 		name: 'note',
 		description: 'Read one note.',
@@ -721,8 +721,8 @@ describe('an operand left out, with a resolver', () => {
 	});
 
 	test('nested, each is resolved in turn and spliced after its own group, the run writing one completed line', async () => {
-		const root = commands(config).over();
-		const inner = commands(config).over();
+		const root = programs(config).over();
+		const inner = programs(config).over();
 		const { resolver } = answering(picked('a'), picked('b'));
 		const nt = root.program({
 			name: 'nt',
@@ -825,7 +825,7 @@ describe('a screen past an operand', () => {
 });
 
 test('an operand group throws as it is built when a verb it spares is none of its commands', () => {
-	const { leaf, operandGroup } = commands(config).over();
+	const { leaf, operandGroup } = programs(config).over();
 	expect(() =>
 		operandGroup({
 			name: 'note',
@@ -848,7 +848,7 @@ test('an operand group throws as it is built when a verb it spares is none of it
 });
 
 test('an operand group throws as it is built when its alone verb names none of its commands', () => {
-	const { leaf, operandGroup } = commands(config).over();
+	const { leaf, operandGroup } = programs(config).over();
 	expect(() =>
 		operandGroup({
 			name: 'note',

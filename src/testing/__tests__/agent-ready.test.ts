@@ -13,7 +13,7 @@ import {
 } from '../../core/__tests__/fixture.ts';
 import { doc } from '../../core/command.ts';
 import type { Context, Operand } from '../../core/command.ts';
-import { commands } from '../../core/program.ts';
+import { programs } from '../../core/__tests__/programs.ts';
 import type { DefinedProgram } from '../../core/program.ts';
 import { assertAgentReady } from '../index.ts';
 
@@ -25,16 +25,16 @@ const NO_EFFECTS =
 	'declares no effects: `effects: {}` declares that it has none';
 
 const NO_RECORDS =
-	'its leaves declare effects and it was given no records: `commands(config, { records })` names them';
+	'its leaves declare effects and it was given no records: `cli({ config, records })` names them';
 
-const { leaf, group, operandGroup, program } = commands(config).over<
+const { leaf, group, operandGroup, program } = programs(config).over<
 	Context,
 	string
 >();
 
-const kept = commands(config, { records: ['ledger'] }).over<Context>();
+const kept = programs(config, { records: ['ledger'] }).over<Context>();
 
-const staged = commands(config).over<StageContext, string>();
+const staged = programs(config).over<StageContext, string>();
 
 const told = { description: doc('Told.') };
 
@@ -151,7 +151,7 @@ const ledger = (
 		session,
 	});
 
-const none = commands(config, { records: [] }).over<Context>();
+const none = programs(config, { records: [] }).over<Context>();
 
 const emptyAlone = none.program({
 	name: 'ea',

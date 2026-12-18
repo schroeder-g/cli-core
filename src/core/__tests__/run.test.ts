@@ -16,20 +16,9 @@ import {
 } from '../../testing/index.ts';
 import type { Run } from '../../testing/index.ts';
 import { Refusal } from '../errors.ts';
-import type { RunProgramOptions } from '../program.ts';
 import type { ProgramRun, StateFactory } from '../run.ts';
 import { config } from './fixture.ts';
-import type { FixtureConfig } from './fixture.ts';
-import {
-	colours,
-	forget,
-	hooked,
-	recorder,
-	recording,
-	root,
-	seen,
-} from './hooked.ts';
-import type { RunContext } from './hooked.ts';
+import { colours, forget, hooked, recording, seen } from './hooked.ts';
 
 /**
  * The runs that reach every hook: a refusal the fallback explains, one
@@ -452,70 +441,5 @@ describe('a program keeps its run without an ambient store', () => {
 				`error: nothing left to open (fallback ${word}, show ${word})\n`,
 			);
 		}
-	});
-});
-
-describe('the old forms still run', () => {
-	const saw = recorder(true);
-
-	const old = root.program({
-		name: 'fx',
-		commands: [
-			root.leaf({
-				name: 'end',
-				description: 'End.',
-				plan: () => ({
-					readOnly: true,
-					run: ctx => {
-						saw('end', ctx.kept);
-						throw new Refusal('refused by the leaf');
-					},
-				}),
-			}),
-		],
-		refusal: (report, write, run) => {
-			saw('refusal', run);
-			write(`error: ${report.message}`);
-		},
-		session: ({ config: read, run }) => {
-			saw('session', run);
-			read();
-			return { context: base => ({ ...base, kept: run }) };
-		},
-	});
-
-	test('the old forms still run: over<C>() and ProgramSpec.session, each hook and the factory handed a run whose state is undefined', async () => {
-		const ran = await runCaptured(old.run, ['end'], { load });
-		expect(ran).toEqual({
-			code: 2,
-			stdout: '',
-			stderr: 'error: refused by the leaf\n',
-		});
-		expect(seen.map(({ hook }) => hook)).toEqual([
-			'session',
-			'end',
-			'refusal',
-		]);
-		for (const entry of seen) {
-			expect(entry).toHaveProperty('state');
-			expect(entry.state).toBeUndefined();
-		}
-	});
-
-	test("the old forms still run: a caller's RunProgramOptions.session replaces the program's", async () => {
-		const opts: RunProgramOptions<RunContext, FixtureConfig> = {
-			load,
-			session: ({ run }) => {
-				saw('caller', run);
-				return { context: base => ({ ...base, kept: run }) };
-			},
-		};
-		const ran = await runCaptured(old.run, ['end'], opts);
-		expect(ran.code).toBe(2);
-		expect(seen.map(({ hook }) => hook)).toEqual([
-			'caller',
-			'end',
-			'refusal',
-		]);
 	});
 });

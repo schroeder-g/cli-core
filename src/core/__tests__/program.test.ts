@@ -14,7 +14,7 @@ import { builders } from '../builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { Session } from '../program.ts';
 import { config, fixture, LOADS, run } from './fixture.ts';
 
@@ -353,7 +353,7 @@ describe('the program run', () => {
 	});
 
 	test("reads a help flag as the value of a routed leaf's option once it loads, and loads the config", async () => {
-		const { leaf: own, group, program } = commands(config).over();
+		const { leaf: own, group, program } = programs(config).over();
 		const titled = program({
 			name: 'tt',
 			commands: [

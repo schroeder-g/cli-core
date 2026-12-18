@@ -25,7 +25,7 @@ import type {
 	Route,
 	RunningProgram,
 } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { DefinedProgram, RunProgramOptions } from '../program.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
@@ -123,9 +123,9 @@ const screenOf =
  * `dev` and `doctor`, which cross no operand.
  */
 export function operandProgram(mode: Mode = 'sync') {
-	const root = commands(config).over();
-	const specs = commands(config).over<SpecContext>();
-	const tasks = commands(config).over<TaskContext>();
+	const root = programs(config).over();
+	const specs = programs(config).over<SpecContext>();
+	const tasks = programs(config).over<TaskContext>();
 	const spec = specValue(mode);
 	const task = specs.operandGroup({
 		name: 'task',

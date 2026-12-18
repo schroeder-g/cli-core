@@ -9,7 +9,7 @@ import type { CapturedRunOptions, Run } from '../../testing/index.ts';
 import { doc } from '../command.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { RunProgramOptions } from '../program.ts';
 
 /** The routed group's manifest, as help shows it until the group loads. */
@@ -66,7 +66,7 @@ export const config = defineConfig({
 /** The records the fixture's leaves read and write. */
 export type FixtureRecord = (typeof FIXTURE_RECORDS)[number];
 
-const { leaf, group, program } = commands(config, {
+const { leaf, group, program } = programs(config, {
 	records: FIXTURE_RECORDS,
 }).over<Context>();
 

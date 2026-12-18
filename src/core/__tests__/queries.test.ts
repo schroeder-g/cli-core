@@ -11,11 +11,11 @@ import {
 	leavesTouching,
 } from '../describe.ts';
 import type { ProgramDescription } from '../describe.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 
 const { leaf, group, operandGroup, program, replaces, appends } =
-	commands(config, {
+	programs(config, {
 		records: ['plot', 'seed', 'shed'],
 	}).over<Context>();
 
@@ -70,7 +70,7 @@ const garden = program({
 	session,
 });
 
-const orchardBuilders = commands(config, {
+const orchardBuilders = programs(config, {
 	records: ['tree', 'fruit'],
 }).over<Context>();
 

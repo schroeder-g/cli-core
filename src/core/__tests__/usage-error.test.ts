@@ -7,12 +7,12 @@ import {
 	usageError,
 } from '../../testing/index.ts';
 import { UsageError } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
 const REASON = 'name the databases to drop, or pass --orphans';
 
-const { leaf, group, program } = commands(config).over();
+const { leaf, group, program } = programs(config).over();
 
 const dropping = program({
 	name: 'ue',

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { config } from '../../core/__tests__/fixture.ts';
 import type { Context } from '../../core/command.ts';
 import { Refusal } from '../../core/errors.ts';
-import { commands } from '../../core/program.ts';
+import { programs } from '../../core/__tests__/programs.ts';
 import type { Environment } from '../../core/xdg.ts';
 import {
 	hermetic,
@@ -225,7 +225,7 @@ describe('optionalTextOption', () => {
 });
 
 describe('a text option, absent, in a run', () => {
-	const { leaf, program } = commands(config).over();
+	const { leaf, program } = programs(config).over();
 
 	const printing = (
 		name: string,
@@ -455,7 +455,7 @@ describe('textArgument', () => {
 });
 
 describe('textArgument in a run', () => {
-	const { leaf, program } = commands(config).over();
+	const { leaf, program } = programs(config).over();
 
 	const nt = program({
 		name: 'nt',

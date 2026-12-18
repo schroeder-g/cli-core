@@ -10,7 +10,7 @@ import { choice, string } from '@optique/core/valueparser';
 import { LOADED } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Action, Context, Operand } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 import { routeOf } from './operands.ts';
 
@@ -38,7 +38,7 @@ interface PxContext extends Context {
 }
 
 const { leaf, group, operandGroup, program } =
-	commands(config).over<PxContext>();
+	programs(config).over<PxContext>();
 
 /** What a leaf's run saw: its context's operands, and its own values. */
 const seen = (own: object = {}): Action<PxContext> => ({

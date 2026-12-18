@@ -5,7 +5,7 @@ import { isBuilt } from '../builders.ts';
 import type { Context, GroupManifest } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { Refusal } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 
 const SHED: GroupManifest = {
@@ -22,7 +22,7 @@ const SHED: GroupManifest = {
 	},
 };
 
-const { leaf, program, refusingGroup, notBuilt } = commands(config, {
+const { leaf, program, refusingGroup, notBuilt } = programs(config, {
 	records: ['plot'],
 }).over<Context>();
 

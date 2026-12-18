@@ -7,12 +7,6 @@ import { painted } from './writers.ts';
 import type { Environment } from './xdg.ts';
 
 /**
- * Where a program's spec holds its state's factory: set by cli-core's
- * definer, never a program's own key.
- */
-export const STATE: unique symbol = Symbol('cli-core.state');
-
-/**
  * One call of a program's `run`: its streams, environment, working
  * directory and colour, as the caller passed them or the process's,
  * and the program's state. Every inner run the call starts shares it.

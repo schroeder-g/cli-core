@@ -31,6 +31,7 @@ import { describeProgram } from '../describe.ts';
 import type { Effects } from '../effects.ts';
 import type { Fallback } from '../fallback.ts';
 import type { Plan } from '../plan.ts';
+import { commands } from '../program.ts';
 import type {
 	RunProgramOptions,
 	Session,
@@ -278,6 +279,21 @@ export const outOfOrder = () => [
 	}),
 ];
 
+/**
+ * A state other than `undefined` comes with its factory: a kit that
+ * names one and builds none fails to type-check. `over()` answers the
+ * builders and no program: `cli` alone defines one.
+ */
+export const unbuilt = () => [
+	// @ts-expect-error a state named and never built
+	cli<Types<typeof bare>['Config'], string, Store>({
+		config,
+		session: () => ({ context: base => base }),
+	}),
+	// @ts-expect-error over() builds no program
+	commands(config).over().program,
+];
+
 interface ProbeProps {
 	readonly label: string;
 	readonly onKey: (key: string) => void;
@@ -412,8 +428,17 @@ describe('the kit builds the context per run', () => {
 	});
 });
 
-describe('the old forms still run', () => {
-	test("the old forms still run: a caller's RunProgramOptions.session replaces a kit program's", async () => {
+describe('cli alone defines a program', () => {
+	test('cli alone defines a program: over() answers the builders and present, and no program', () => {
+		const built = commands(config).over();
+		expect('program' in built).toBe(false);
+		expect(built.leaf).toBeFunction();
+		expect(built.present).toBeFunction();
+	});
+});
+
+describe("a caller's session replaces the program's", () => {
+	test("a caller's session replaces the program's: RunProgramOptions.session over a kit program's", async () => {
 		const ran = await runCaptured(program.run, ['board', 'show'], {
 			load,
 			session: () => ({

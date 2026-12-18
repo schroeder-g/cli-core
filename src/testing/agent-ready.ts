@@ -7,7 +7,7 @@ import type {
 import type { DefinedProgram } from '../core/program.ts';
 
 const NO_RECORDS =
-	'its leaves declare effects and it was given no records: `commands(config, { records })` names them';
+	'its leaves declare effects and it was given no records: `cli({ config, records })` names them';
 
 const nameOf = (field: FieldDescription): string =>
 	field.kind === 'passthrough'

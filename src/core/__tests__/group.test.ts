@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import { membersOf } from '../builders.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
-const { leaf, group, program } = commands(config).over();
+const { leaf, group, program } = programs(config).over();
 
 const only = leaf({
 	name: 'only',

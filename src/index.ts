@@ -66,7 +66,26 @@ export type {
 } from './core/fallback.ts';
 export * from './core/logging.ts';
 export * from './core/plan.ts';
-export * from './core/program.ts';
+export {
+	BUILDER,
+	commands,
+	findCommandLine,
+	tryLines,
+	withGlobals,
+} from './core/program.ts';
+export type {
+	Commands,
+	CommandsOptions,
+	ConfiguredCommands,
+	DefinedProgram,
+	Program,
+	ProgramSpec,
+	RefusalReport,
+	RunProgramOptions,
+	Session,
+	SessionFactory,
+	VersionReport,
+} from './core/program.ts';
 export * from './core/prompt.ts';
 export { manifestAt } from './core/routes.ts';
 export type { Purpose } from './core/routes.ts';

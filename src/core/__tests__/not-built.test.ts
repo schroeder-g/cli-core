@@ -18,14 +18,14 @@ import {
 } from '../../testing/index.ts';
 import { isBuilt, NOT_BUILT_MARK, standIn } from '../builders.ts';
 import type { Context, Member } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
 /** Each loader a route called, by its command's words. */
 const LOADED: string[] = [];
 
 const { leaf, group, operandGroup, notBuilt, program } =
-	commands(config).over();
+	programs(config).over();
 
 const nothing = () => ({ steps: [] });
 

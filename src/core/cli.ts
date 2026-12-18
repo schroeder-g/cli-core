@@ -10,17 +10,17 @@ import type { Config } from './config.ts';
 import type { Effects } from './effects.ts';
 import type { Fallback } from './fallback.ts';
 import type { Plan } from './plan.ts';
-import { commands } from './program.ts';
+import { commands, defineProgram } from './program.ts';
 import type {
 	Commands,
 	CommandsOptions,
 	DefinedProgram,
+	NoViews,
 	ProgramSpec,
 	RunProgramOptions,
 	Session,
 	SessionFactory,
 } from './program.ts';
-import { STATE } from './run.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 
 /** Where a kit's type holds what it was built over; never a value. */
@@ -39,9 +39,6 @@ export interface KitTypes {
 	readonly Views: Views;
 	readonly ConfigDefinition: object;
 }
-
-/** No views of a program's own: cli-core's alone. */
-type NoViews = Readonly<Record<never, never>>;
 
 /**
  * A program's context, declared once: its config, its records, the
@@ -74,10 +71,18 @@ export interface KitSpec<
 	readonly session: SessionFactory<C, T, S>;
 }
 
+/**
+ * A state other than `undefined` comes with its factory, so no hook
+ * reads a state nothing built.
+ */
+type Stated<S> = undefined extends S
+	? unknown
+	: { readonly state: StateFactory<S> };
+
 /** What a kit's program takes: a spec with no session of its own. */
 type KitProgramSpec<P extends KitTypes> = Omit<
 	ProgramSpec<P['Context'], P['Config'], P['State']>,
-	'commands' | 'session' | typeof STATE
+	'commands' | 'session'
 > & {
 	readonly commands: readonly Member<P['Context'], P['Record']>[];
 };
@@ -86,9 +91,11 @@ type KitProgramSpec<P extends KitTypes> = Omit<
  * The builders over a kit's context and records, `present`, its config,
  * and the program over them, which carries the kit's session and state.
  */
-export interface Kit<P extends KitTypes> extends Omit<
-	Commands<P['Context'], P['Config'], P['Views'], P['Record']>,
-	'program'
+export interface Kit<P extends KitTypes> extends Commands<
+	P['Context'],
+	P['Config'],
+	P['Views'],
+	P['Record']
 > {
 	/** The config's definition, as it was given to `cli`. */
 	readonly config: P['ConfigDefinition'];
@@ -180,7 +187,7 @@ export function cli<
 	views,
 	state,
 	session,
-}: KitSpec<C, T, R, S, V, D>): Kit<{
+}: KitSpec<C, T, R, S, V, D> & Stated<S>): Kit<{
 	Context: C;
 	Config: T;
 	Record: R;
@@ -192,23 +199,16 @@ export function cli<
 		C,
 		R
 	>();
+	const held = records === undefined ? undefined : [...records];
 	return {
 		...built,
 		config,
-		// The builders' program states no run's state: the spec carries
-		// the kit's under STATE, and the program it answers runs over it.
-		program: spec => {
-			const taken = {
-				...spec,
-				session,
-				...(state === undefined ? {} : { [STATE]: state }),
-			} as unknown as Parameters<typeof built.program>[0];
-			return built.program(taken) as unknown as DefinedProgram<
-				C,
-				T,
-				R,
-				S
-			>;
-		},
+		program: spec =>
+			defineProgram<C, T, R, S>(
+				config,
+				{ ...spec, session },
+				held,
+				state,
+			),
 	};
 }

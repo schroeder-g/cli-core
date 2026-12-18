@@ -8,14 +8,14 @@ import type {
 	LeafDescription,
 	ProgramDescription,
 } from '../describe.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 
 const RECORDS = ['plot', 'seed'] as const;
 
 type Kept = (typeof RECORDS)[number];
 
-const kept = commands(config, { records: RECORDS }).over<Context>();
+const kept = programs(config, { records: RECORDS }).over<Context>();
 
 const { leaf, group, program } = kept;
 
@@ -51,12 +51,12 @@ const garden = program({
 	session,
 });
 
-const unnamed = commands(config)
+const unnamed = programs(config)
 	.over<Context, Kept>()
 	.program({
 		name: 'un',
 		commands: [
-			commands(config)
+			programs(config)
 				.over<Context, Kept>()
 				.leaf({
 					name: 'sow',
@@ -94,7 +94,7 @@ describe("a program's records, given as a value where its commands are configure
 	});
 
 	test('are inferred from a list given in place, with no `as const`', () => {
-		const inferred = commands(config, {
+		const inferred = programs(config, {
 			records: ['bed', 'hose'],
 		}).over<Context>();
 		const water = inferred.leaf({
@@ -117,7 +117,7 @@ describe("a program's records, given as a value where its commands are configure
 
 	test('are named by none where the list is empty: a leaf that declares one is refused in those words', () => {
 		expect(() =>
-			untypedOf(commands(config, { records: [] }).over<Context>().leaf)(
+			untypedOf(programs(config, { records: [] }).over<Context>().leaf)(
 				{
 					name: 'reap',
 					description: 'Reads a record of a program that keeps none.',
@@ -131,7 +131,7 @@ describe("a program's records, given as a value where its commands are configure
 	});
 
 	test('hold a leaf built without the list: the program refuses it as it is defined, and a routed one as it loads', async () => {
-		const loose = commands(config).over<Context, Kept>();
+		const loose = programs(config).over<Context, Kept>();
 		const stray = untypedOf(loose.leaf)({
 			name: 'raze',
 			description: 'Reads a record the program does not keep.',
@@ -172,13 +172,13 @@ describe("a program's records, given as a value where its commands are configure
 
 	test('are refused where the list names one twice', () => {
 		expect(() =>
-			commands(config, { records: ['plot', 'seed', 'plot'] }),
+			programs(config, { records: ['plot', 'seed', 'plot'] }),
 		).toThrow('records names plot twice');
 	});
 
 	test('may be narrowed by over, and never widened', () => {
 		const fewer = kept.leaf;
-		const narrowed = commands(config, { records: RECORDS }).over<
+		const narrowed = programs(config, { records: RECORDS }).over<
 			Context,
 			'seed'
 		>();
@@ -189,7 +189,7 @@ describe("a program's records, given as a value where its commands are configure
 			plan: nothing,
 		});
 		// @ts-expect-error 'shed' is no record the list holds
-		commands(config, { records: RECORDS }).over<Context, 'shed'>();
+		programs(config, { records: RECORDS }).over<Context, 'shed'>();
 		expect([nameOf(read), typeof fewer]).toEqual(['count', 'function']);
 	});
 

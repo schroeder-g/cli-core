@@ -12,4 +12,4 @@ Compile break for code that calls a hook itself: the hooks that serve a run are 
 
 `describeProgram` and `assertAgentReady` take a program whatever state its runs hold.
 
-`commands(config).over()` and `ProgramSpec.session` still build and run a program, its hooks and its session handed a run whose `state` is `undefined`. They are deprecated in favour of `cli`, and go before `0.2.0`. A caller's `RunProgramOptions.session` still replaces the program's session, a kit's included, and is not deprecated.
+Compile break: `over().program` is removed, use `cli({ config, records, views, state, session })` and its kit's `program`. `cli` alone defines a program. `commands(config, { views, records }).over<C>()` still answers the builders and `present` over a context the caller names, the one an operand group's `over` gives its verbs say, and is not deprecated. A kit that names a state other than `undefined` and builds none, `cli<Config, string, Store>({ config, session })`, fails to type-check. A caller's `RunProgramOptions.session` still replaces the program's session, a kit's included.

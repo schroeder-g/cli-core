@@ -23,7 +23,7 @@ import type {
 } from '../describe.ts';
 import { Failure, Refusal, UsageError } from '../errors.ts';
 import { EXIT_CODES } from '../exit.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { fixture, LOADS, nothing, run, session } from './fixture.ts';
 import { operandProgram, runOf } from './operands.ts';
 
@@ -169,11 +169,11 @@ const prConfig = defineConfig({
 	},
 });
 
-const { leaf, group, operandGroup, notBuilt, program } = commands(
+const { leaf, group, operandGroup, notBuilt, program } = programs(
 	prConfig,
 ).over<Context, 'branch'>();
 
-const envs = commands(prConfig).over<StageContext, 'branch'>();
+const envs = programs(prConfig).over<StageContext, 'branch'>();
 
 const members = [
 	leaf({
@@ -1049,7 +1049,7 @@ describe('the variables', () => {
 
 	test('the variables a program reads are none over a config built by hand that lists none', async () => {
 		const { variables: _, ...bare } = prConfig;
-		const built = commands(bare).over();
+		const built = programs(bare).over();
 		const plain = built.program({
 			name: 'pr',
 			commands: [

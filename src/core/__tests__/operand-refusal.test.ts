@@ -14,7 +14,7 @@ import {
 import type { CapturedRunOptions } from '../../testing/index.ts';
 import type { Awaitable, Context, Operand, Route } from '../command.ts';
 import { Refusal } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { ProgramSpec } from '../program.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
@@ -38,9 +38,9 @@ interface Shape {
 	readonly alone?: boolean;
 }
 
-const root = commands(config).over();
+const root = programs(config).over();
 
-const specs = commands(config).over<SpecContext>();
+const specs = programs(config).over<SpecContext>();
 
 const resolved: string[] = [];
 

@@ -14,10 +14,10 @@ import {
 import type { CommandParser } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { leavesOf } from '../leaves.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 
-const { leaf, program } = commands(config).over();
+const { leaf, program } = programs(config).over();
 
 const word = overriding(string({ metavar: 'WORD' }), {
 	*suggest(prefix: string) {

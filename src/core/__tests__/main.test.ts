@@ -49,11 +49,11 @@ const entry = (
  * that aborts at the deadline.
  */
 const asking = (port: number) =>
-	`import { commands } from ${JSON.stringify(join(SRC, 'index.ts'))};
+	`import { cli } from ${JSON.stringify(join(SRC, 'index.ts'))};
 import { argument, choiceWord, object } from ${JSON.stringify(join(SRC, 'args', 'index.ts'))};
 import { defineConfig, z } from ${JSON.stringify(join(SRC, 'core', 'config.ts'))};
 const config = defineConfig({ name: 'nt', envPrefix: 'NT_', schema: z.strictObject({}).prefault({}), variables: {} });
-const { leaf, program } = commands(config).over();
+const { leaf, program } = cli({ config, session: () => ({ context: base => base }) });
 const nothing = () => ({ steps: [] });
 const ids = async () => [await (await fetch('http://127.0.0.1:${port}/')).text()];
 const nt = program({
@@ -63,7 +63,6 @@ const nt = program({
 		leaf({ name: 'pick', description: 'Pick one.', args: object({ id: argument(choiceWord(ids)) }), plan: nothing }),
 		leaf({ name: 'other', description: 'Other.', plan: nothing }),
 	],
-	session: () => ({ context: base => base }),
 });`;
 
 /** The entry's exit code, or undefined once it has run too long. */

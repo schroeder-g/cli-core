@@ -14,7 +14,7 @@ import type { Context } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { effectsOf } from '../effects.ts';
 import type { Effects, FlagOf, Write } from '../effects.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, run } from './fixture.ts';
 
 type Kept = (typeof RECORDS)[number];
@@ -53,7 +53,7 @@ const FIXING = object({
 const RECORDS = ['spec', 'task', 'handoff', 'board'] as const;
 
 const { leaf, group, program, writing, replaces, appends, removes } =
-	commands(config, { records: RECORDS }).over<Context>();
+	programs(config, { records: RECORDS }).over<Context>();
 
 const nothing = () => ({ steps: [] });
 
@@ -362,7 +362,7 @@ describe("the writes of a leaf's effects, built by their mode", () => {
 
 describe("a program's records, named once as over's second type", () => {
 	test('are the only ones a leaf reads or writes: any other fails to type-check', () => {
-		const typed = commands(config).over<Context, Kept>();
+		const typed = programs(config).over<Context, Kept>();
 		const strays = [
 			typed.leaf({
 				name: 'reads',
@@ -383,7 +383,7 @@ describe("a program's records, named once as over's second type", () => {
 	});
 
 	test('hold across builder sets: a command built over other records joins neither a group nor the program, which refuses it where the type is cast away, and one built over fewer joins both', () => {
-		const unnamed = commands(config)
+		const unnamed = programs(config)
 			.over()
 			.leaf({
 				name: 'unnamed',
@@ -391,7 +391,7 @@ describe("a program's records, named once as over's second type", () => {
 				effects: { reads: ['ledger'] },
 				plan: nothing,
 			});
-		const fewer = commands(config)
+		const fewer = programs(config)
 			.over<Context, 'spec'>()
 			.leaf({
 				name: 'fewer',

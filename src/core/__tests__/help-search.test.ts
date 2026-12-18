@@ -7,8 +7,9 @@ import { string } from '@optique/core/valueparser';
 
 import type { Context, Member } from '../command.ts';
 import { describeProgram } from '../describe.ts';
-import { commands, findCommandLine } from '../program.ts';
+import { findCommandLine } from '../program.ts';
 import type { ProgramSpec } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, LOADS, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 import { runOf } from './operands.ts';
@@ -30,7 +31,7 @@ const EVERY_LEAF = [
 	`pr completion                     Generate shell completion script or provide completions.`,
 ];
 
-const { leaf, group, operandGroup, notBuilt, program } = commands(
+const { leaf, group, operandGroup, notBuilt, program } = programs(
 	config,
 ).over<Context, PrRecord>();
 

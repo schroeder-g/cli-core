@@ -11,7 +11,7 @@ import type { Context, Operand } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
 import type { Fallback, Looked, OperandSite } from '../fallback.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { RunProgramOptions } from '../program.ts';
 import type { Surroundings } from '../surroundings.ts';
 import { config } from './fixture.ts';
@@ -78,8 +78,8 @@ beforeEach(() => {
  * fallback over it unless `bare`.
  */
 function fallbackProgram(routed: boolean, bare = false) {
-	const root = commands(config).over<RunContext>();
-	const specs = commands(config).over<SpecContext>();
+	const root = programs(config).over<RunContext>();
+	const specs = programs(config).over<SpecContext>();
 
 	// Under FX_LOGS, what tells the level and the config a run read.
 	const logged = (ctx: RunContext) => {
@@ -566,7 +566,7 @@ describe.each([false, true])(
 );
 
 test('a program throws as it is defined when its fallback names none of its operand groups', () => {
-	const root = commands(config).over<RunContext>();
+	const root = programs(config).over<RunContext>();
 	for (const group of ['other', 'nope'])
 		expect(() =>
 			root.program({

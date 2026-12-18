@@ -15,7 +15,8 @@ import { candidates } from '../../testing/index.ts';
 import { builders } from '../builders.ts';
 import type { Context } from '../command.ts';
 import { offeringFlags } from '../completion.ts';
-import { commands, withGlobals } from '../program.ts';
+import { withGlobals } from '../program.ts';
+import { programs } from './programs.ts';
 import { surroundedBy } from '../surroundings.ts';
 import type { Surroundings } from '../surroundings.ts';
 import { completing, config, pickLeaf, picking } from './picking.ts';
@@ -86,7 +87,7 @@ describe('a completion request', () => {
 	test('gives every suggester one deadline, its start plus the budget', async () => {
 		const { asked, source } = recording();
 		const startedAt = Date.now() - 20;
-		const { program } = commands(config).over();
+		const { program } = programs(config).over();
 		const pair = program({
 			name: 'nt',
 			completion: { budget: BUDGET },
@@ -155,7 +156,7 @@ describe('a completion request', () => {
 			return 'placed';
 		};
 
-		const { group, program } = commands(config).over();
+		const { group, program } = programs(config).over();
 
 		const placing: OfferSource = async (_, around) => [
 			await around.shared(place),
@@ -233,11 +234,11 @@ describe('a completion request', () => {
 		const script = join(dir, 'quick.ts');
 		writeFileSync(
 			script,
-			`import { commands } from ${JSON.stringify(join(SRC, 'index.ts'))};
+			`import { cli } from ${JSON.stringify(join(SRC, 'index.ts'))};
 import { argument, choiceWord, object } from ${JSON.stringify(join(SRC, 'args', 'index.ts'))};
 import { defineConfig, z } from ${JSON.stringify(join(SRC, 'core', 'config.ts'))};
 const config = defineConfig({ name: 'nt', envPrefix: 'NT_', schema: z.strictObject({}).prefault({}), variables: {} });
-const { leaf, program } = commands(config).over();
+const { leaf, program } = cli({ config, session: () => ({ context: base => base }) });
 const nothing = () => ({ steps: [] });
 const nt = program({
 	name: 'nt',
@@ -246,7 +247,6 @@ const nt = program({
 		leaf({ name: 'pick', description: 'Pick one.', args: object({ id: argument(choiceWord(() => ['T05'])) }), plan: nothing }),
 		leaf({ name: 'other', description: 'Other.', plan: nothing }),
 	],
-	session: () => ({ context: base => base }),
 });
 process.exitCode = await nt.run(process.argv.slice(2));
 `,

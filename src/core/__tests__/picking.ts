@@ -8,7 +8,7 @@ import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Run } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import { defineConfig } from '../config.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { ProgramSpec, RunProgramOptions } from '../program.ts';
 
 export const config = defineConfig({
@@ -20,7 +20,7 @@ export const config = defineConfig({
 
 type Config = typeof config.defaults;
 
-const { leaf, program } = commands(config).over();
+const { leaf, program } = programs(config).over();
 
 const nothing = () => ({ steps: [] });
 

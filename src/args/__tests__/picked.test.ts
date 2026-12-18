@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { config } from '../../core/__tests__/fixture.ts';
-import { commands } from '../../core/program.ts';
+import { programs } from '../../core/__tests__/programs.ts';
 import type { OfferRequest } from '../index.ts';
 import {
 	candidates,
@@ -25,7 +25,7 @@ const ENTER = '\r';
 
 const ESCAPE = '\u001b';
 
-const { leaf, program } = commands(config).over();
+const { leaf, program } = programs(config).over();
 
 const opts = { load: hermetic(config) };
 

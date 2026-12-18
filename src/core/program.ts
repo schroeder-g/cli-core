@@ -159,7 +159,7 @@ import {
 import type { CompletionSpec } from './surroundings.ts';
 import { flushCompleted, invocationOf, reading } from './resolve.ts';
 import type { WordsRead } from './resolve.ts';
-import { disposeState, programRun, STATE } from './run.ts';
+import { disposeState, programRun } from './run.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 import { interactive, streamsContext } from './terminal.ts';
 import { visibleText } from './text.ts';
@@ -355,8 +355,6 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 * config. A program with none refuses `--version`.
 	 */
 	readonly version?: () => Awaitable<VersionReport>;
-	/** Builds the state each run holds: cli-core's definer sets it. */
-	readonly [STATE]?: StateFactory<S>;
 }
 
 /**
@@ -635,22 +633,8 @@ type Hooked<C extends Context, T, S> = Pick<
 /** A spec less the hooks a run is handed to: what its helpers read. */
 type Said<C extends Context> = Omit<
 	ProgramSpec<C, unknown>,
-	| 'refusal'
-	| 'refusalJson'
-	| 'session'
-	| 'fallback'
-	| 'words'
-	| typeof STATE
+	'refusal' | 'refusalJson' | 'session' | 'fallback' | 'words'
 >;
-
-/**
- * A spec whose state's type is built: a state other than `undefined`
- * comes with its factory, so no hook reads a state nothing built.
- */
-type StatedSpec<C extends Context, T, S> = ProgramSpec<C, T, S>
-	& (undefined extends S
-		? unknown
-		: { readonly [STATE]: StateFactory<S> });
 
 /** What a program's runs share, its spec less the hooks. */
 type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
@@ -2561,12 +2545,20 @@ const builderOf = (
 /**
  * A program over `config` and `spec`: its tree, with each lazy group's
  * placeholder or the group itself, and the run that parses an argv and
- * prints, runs or describes what the leaf planned.
+ * prints, runs or describes what the leaf planned. Each call's run
+ * holds what `state` builds; `cli` alone defines a program, and holds a
+ * state other than `undefined` to its factory.
  */
-function defineProgram<C extends Context, T, R extends string, S>(
+export function defineProgram<
+	C extends Context,
+	T,
+	R extends string,
+	S,
+>(
 	config: Config<T>,
-	spec: StatedSpec<C, T, S>,
+	spec: ProgramSpec<C, T, S>,
 	records: readonly R[] | undefined,
+	state: StateFactory<S> | undefined,
 ): DefinedProgram<C, T, R, S> {
 	const builderLeaf = spec.builder ?? BUILDER;
 	assertRoutes(spec.commands);
@@ -2757,7 +2749,7 @@ function defineProgram<C extends Context, T, R extends string, S>(
 					env: opts.env ?? process.env,
 					cwd: opts.cwd ?? process.cwd(),
 				},
-				spec[STATE],
+				state,
 			),
 		};
 		const code = await runWith(running, argv, opts).catch(
@@ -2783,7 +2775,7 @@ function defineProgram<C extends Context, T, R extends string, S>(
 }
 
 /** No views of a program's own: cli-core's alone. */
-type NoViews = Readonly<Record<never, never>>;
+export type NoViews = Readonly<Record<never, never>>;
 
 /**
  * What a program registers beside its config: its own views, by the
@@ -2804,21 +2796,17 @@ export interface CommandsOptions<
 }
 
 /**
- * The builders over the context `C`, the program over them and the
- * config, and `present`, which draws a view of cli-core's or of the
- * program's by its name.
+ * The builders over the context `C`, and `present`, which draws a view
+ * of cli-core's or of the program's by its name. A program is defined
+ * by `cli`, whose kit holds these builders over its own context. The
+ * second parameter, the config's type, is read by nothing here.
  */
 export interface Commands<
 	C extends Context,
-	T,
+	_T,
 	V extends Views = NoViews,
 	R extends string = string,
 > extends CommandBuilders<C, R> {
-	readonly program: (
-		spec: Omit<ProgramSpec<C, T>, 'commands'> & {
-			readonly commands: readonly Member<C, R>[];
-		},
-	) => DefinedProgram<C, T, R>;
 	readonly present: Present<CoreViews & V>;
 }
 
@@ -2829,15 +2817,14 @@ export interface ConfiguredCommands<
 	R extends string = string,
 > {
 	/**
-	 * The builders, the program and `present` over the context `C`. `O`
-	 * names the program's records, those `commands` was given unless it
+	 * The builders and `present` over the context `C`: an operand
+	 * group's verbs, say, which plan over the context its `over` gives
+	 * them. `O` names the records, those `commands` was given unless it
 	 * names fewer: a leaf of these builders declares no other, and their
-	 * groups and program take no command built over others, so each
-	 * `over` of one program names the same records. Named here alone,
-	 * with no list given to `commands`, the records are a type and no
-	 * value: nothing lists them and no leaf is refused as it is built.
-	 *
-	 * @deprecated Use `cli`, removed before `0.2.0`.
+	 * groups take no command built over others, so each `over` of one
+	 * program names the same records. Named here alone, with no list
+	 * given to `commands`, the records are a type and no value: nothing
+	 * lists them and no leaf is refused as it is built.
 	 */
 	over<C extends Context = Context, O extends R = R>(): Commands<
 		C,
@@ -2848,18 +2835,16 @@ export interface ConfiguredCommands<
 }
 
 /**
- * The command builders, the program and `present` over `config` and
- * the views a program registers, once `over` names the context: the
- * config's type and the views' come from them.
- *
- * @deprecated Use `cli`, removed before `0.2.0`.
+ * The command builders and `present` over `config` and the views a
+ * program registers, once `over` names the context: the config's type
+ * and the views' come from them.
  */
 export function commands<
 	T,
 	V extends Views = NoViews,
 	const R extends string = string,
 >(
-	config: Config<T>,
+	_config: Config<T>,
 	{ views, records }: CommandsOptions<V, R> = {},
 ): ConfiguredCommands<T, V, R> {
 	const present = presenter(views);
@@ -2874,8 +2859,6 @@ export function commands<
 		> => ({
 			// A leaf over fewer records is still held to the list given.
 			...builders<C, O>(held as readonly O[] | undefined),
-			program: spec =>
-				defineProgram(config, spec, held as readonly O[] | undefined),
 			present,
 		}),
 	};

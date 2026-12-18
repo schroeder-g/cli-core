@@ -10,7 +10,7 @@ import {
 	string,
 } from '../../args/index.ts';
 import { defineConfig, verbatim, z } from '../config.ts';
-import { commandAt, commands } from '../../index.ts';
+import { commandAt } from '../../index.ts';
 import type { Context } from '../../index.ts';
 import {
 	drive,
@@ -25,6 +25,7 @@ import { EXIT_CODES, FAILED, INTERRUPTED, REFUSED } from '../exit.ts';
 import type { ExitMeaning } from '../exit.ts';
 import type { Secret } from '../plan.ts';
 import type { Equal } from './fixture.ts';
+import { programs } from './programs.ts';
 
 const ESCAPE = '\u001b';
 
@@ -41,7 +42,7 @@ const config = defineConfig({
 	variables: { GREETING: { path: ['greeting'], read: verbatim } },
 });
 
-const { leaf, group, program } = commands(config).over<GreetContext>();
+const { leaf, group, program } = programs(config).over<GreetContext>();
 
 const greet = leaf({
 	name: 'greet',

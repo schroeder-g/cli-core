@@ -15,7 +15,7 @@ import {
 } from '../../testing/index.ts';
 import { Refusal, UsageError } from '../errors.ts';
 import { secret as marked } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { ProgramSpec } from '../program.ts';
 import type { Context } from '../command.ts';
 import { config } from './fixture.ts';
@@ -25,7 +25,7 @@ const SPELLINGS = ['pr env get KEY', 'pr logs'];
 
 const FIND = 'Find a command: pr help <word>';
 
-const { leaf, group, operandGroup, program } = commands(config).over();
+const { leaf, group, operandGroup, program } = programs(config).over();
 
 const refusing = (refusal: Refusal) => () => {
 	throw refusal;

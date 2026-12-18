@@ -13,10 +13,10 @@ import { runCaptured } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import type { Environment } from '../config.ts';
 import { Refusal } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
-const { leaf, program } = commands(config).over<
+const { leaf, program } = programs(config).over<
 	Context & { readonly port: number | undefined }
 >();
 

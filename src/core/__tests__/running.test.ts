@@ -21,7 +21,7 @@ import type {
 	RunningProgram,
 	Screen,
 } from '../command.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
 const ENTER = '\r';
@@ -33,7 +33,7 @@ interface Shown extends Context {
 }
 
 const { leaf, group, notBuilt, program } =
-	commands(config).over<Shown>();
+	programs(config).over<Shown>();
 
 const nothing = () => ({ steps: [] });
 
@@ -314,8 +314,8 @@ const specOver = (
 	act: (running: RunningProgram, ctx: Specced) => Promise<number>,
 	routed: boolean,
 ) => {
-	const specs = commands(config).over<Specced>();
-	const built = commands(config)
+	const specs = programs(config).over<Specced>();
+	const built = programs(config)
 		.over<Shown>()
 		.operandGroup({
 			name: 'spec',

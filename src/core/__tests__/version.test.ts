@@ -11,7 +11,7 @@ import type { Context } from '../command.ts';
 import { declareWhole, describeProgram } from '../describe.ts';
 import type { FieldDescription } from '../describe.ts';
 import { Refusal } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { ProgramSpec, VersionReport } from '../program.ts';
 import { config, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
@@ -22,7 +22,7 @@ const REPORT: VersionReport = {
 	dirty: true,
 };
 
-const { leaf, program } = commands(config).over<Context>();
+const { leaf, program } = programs(config).over<Context>();
 
 const defined = (
 	more: Partial<ProgramSpec<Context, FixtureConfig>> = {},

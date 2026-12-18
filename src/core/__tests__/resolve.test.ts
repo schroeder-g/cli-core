@@ -26,11 +26,11 @@ import type {
 	Wanted,
 } from '../command.ts';
 import { Refusal } from '../errors.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import type { ProgramSpec } from '../program.ts';
 import { config } from './fixture.ts';
 
-const { leaf, group, program } = commands(config).over();
+const { leaf, group, program } = programs(config).over();
 
 const opts = { load: hermetic(config) };
 

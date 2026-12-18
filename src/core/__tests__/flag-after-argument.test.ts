@@ -10,10 +10,10 @@ import {
 	runCaptured,
 	usageError,
 } from '../../testing/index.ts';
-import { commands } from '../program.ts';
+import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 
-const { leaf, program } = commands(config).over();
+const { leaf, program } = programs(config).over();
 
 const opts = { load: hermetic(config) };
 
