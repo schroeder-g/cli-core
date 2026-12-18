@@ -13,6 +13,7 @@ import { log } from '../logging.ts';
 import type { Fallback, Looked, OperandSite } from '../fallback.ts';
 import { programs } from './programs.ts';
 import type { RunProgramOptions } from '../program.ts';
+import type { Routed } from '../routed.ts';
 import type { Surroundings } from '../surroundings.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
@@ -25,10 +26,20 @@ interface SpecContext extends RunContext {
 	readonly spec: Operand<string>;
 }
 
+interface PageContext extends SpecContext {
+	readonly page: string;
+}
+
 /** What each word looks up to; any other is none. */
 const LOOKED: Readonly<Record<string, Looked<string>>> = {
 	alpha: { words: ['alpha'] },
 	'alpha@T02': { words: ['alpha', 'task', 'T02'] },
+	// A shorthand whose meaning reads its next word, `alpha@p2 show`.
+	'alpha@p2': {
+		words: ['alpha', 'page', 'p2', 'show'],
+		consumesNext: true,
+	},
+	'alpha~p2': { words: ['alpha', 'page', 'p2'] },
 	criteria: { words: ['criteria'] },
 	claimed: { words: ['claim'] },
 	dashed: { words: ['-dashed'] },
@@ -41,6 +52,9 @@ const lookups: unknown[] = [];
 /** Each completion asked: its word, and whether it had a deadline. */
 const completions: unknown[] = [];
 
+/** Each completion asked: its word and the next word it was handed. */
+const nexts: unknown[] = [];
+
 const FALLBACK: Fallback<RunContext, string> = {
 	group: 'spec',
 	lookup: (word: string, ctx: RunContext, site: OperandSite) => {
@@ -51,14 +65,24 @@ const FALLBACK: Fallback<RunContext, string> = {
 	},
 	explain: (note, { env }) =>
 		`! ${JSON.stringify(note)}${env.FX_MARK === undefined ? '' : ' marked'}`,
-	complete: (word: string, around: Surroundings) => {
+	complete: (word: string, around: Surroundings, _run, next) => {
 		completions.push({
 			word,
 			deadline: Number.isFinite(around.deadline),
 		});
+		nexts.push({ word, next });
+		if (word === 'alpha@p2')
+			return {
+				words: ['alpha', 'page', 'p2', 'show'],
+				consumesNext: true,
+			};
+		if (word === 'alpha~p2') return ['alpha', 'page', 'p2'];
 		return word === 'alpha' ? ['alpha'] : undefined;
 	},
 };
+
+/** What `routed.screens` held for each argv `words` was handed. */
+const views: boolean[] = [];
 
 const dir = mkdtempSync(join(tmpdir(), 'fallback-'));
 const configFile = join(dir, 'config.toml');
@@ -69,17 +93,31 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 beforeEach(() => {
 	lookups.length = 0;
 	completions.length = 0;
+	nexts.length = 0;
+	views.length = 0;
 });
+
+/** How `fallbackProgram` builds beside its group being routed. */
+interface Built {
+	/** Leave the fallback out. */
+	readonly bare?: boolean;
+	/** Record each `routed.screens` a `words` hook is handed. */
+	readonly viewed?: boolean;
+}
 
 /**
  * `fx spec [SPEC] (show [ID] | status | task [TASK] (claim --owner |
- * log) | notes|criteria add)`, `show` its alone verb and a screen at
- * it, beside `init` and `other`; `spec` a route when `routed`, and the
- * fallback over it unless `bare`.
+ * log) | page [PAGE] show [ID] [--x] | notes|criteria add)`, `show` its
+ * alone verb and a screen at it, beside `init` and `other`; `spec` a
+ * route when `routed`, and the fallback over it unless `bare`.
  */
-function fallbackProgram(routed: boolean, bare = false) {
+function fallbackProgram(
+	routed: boolean,
+	{ bare = false, viewed = false }: Built = {},
+) {
 	const root = programs(config).over<RunContext>();
 	const specs = programs(config).over<SpecContext>();
+	const pages = programs(config).over<PageContext>();
 
 	// Under FX_LOGS, what tells the level and the config a run read.
 	const logged = (ctx: RunContext) => {
@@ -139,6 +177,40 @@ function fallbackProgram(routed: boolean, bare = false) {
 				],
 				over: ctx => ctx,
 			}),
+			specs.operandGroup({
+				name: 'page',
+				description: 'Read one page.',
+				operand: {
+					metavar: 'PAGE',
+					value: string({ metavar: 'PAGE' }),
+				},
+				commands: [
+					pages.leaf({
+						name: 'show',
+						description: 'Show the page.',
+						args: object({
+							id: optional(argument(string({ metavar: 'ID' }))),
+							x: option('--x'),
+						}),
+						plan: ({ id, x }) => ({
+							readOnly: true,
+							run: ctx => {
+								logged(ctx);
+								ctx.out(
+									JSON.stringify({
+										spec: ctx.spec,
+										page: ctx.page,
+										id,
+										x,
+									}),
+								);
+								return 0;
+							},
+						}),
+					}),
+				],
+				over: (ctx, typed) => ({ ...ctx, page: typed.word ?? '' }),
+			}),
 			specs.group({
 				name: 'notes',
 				description: 'Its notes.',
@@ -175,6 +247,7 @@ function fallbackProgram(routed: boolean, bare = false) {
 								{ name: 'show', description: 'Show it.' },
 								{ name: 'status', description: 'Its status.' },
 								{ name: 'task', description: 'Work on one task.' },
+								{ name: 'page', description: 'Read one page.' },
 								{
 									name: 'notes',
 									description: 'Its notes.',
@@ -215,6 +288,18 @@ function fallbackProgram(routed: boolean, bare = false) {
 			},
 		}),
 		...(bare ? {} : { fallback: FALLBACK }),
+		...(viewed
+			? {
+					words: (
+						argv: readonly string[],
+						_run: unknown,
+						{ screens }: Routed,
+					) => {
+						views.push(screens);
+						return argv;
+					},
+				}
+			: {}),
 	});
 }
 
@@ -224,7 +309,7 @@ describe.each([false, true])(
 	'a root fallback, its group routed: %p',
 	routed => {
 		const fx = fallbackProgram(routed);
-		const plain = fallbackProgram(routed, true);
+		const plain = fallbackProgram(routed, { bare: true });
 
 		const run = (
 			argv: readonly string[],
@@ -258,7 +343,12 @@ describe.each([false, true])(
 		const site = (
 			purpose: OperandSite['purpose'],
 			next?: string,
-		): OperandSite => ({ next, purpose, onTerminal: false });
+		): OperandSite => ({
+			next,
+			purpose,
+			onTerminal: false,
+			screens: false,
+		});
 
 		test('routes a word the lookup answers to the group, then its alone verb, as the long form runs', async () => {
 			expect(await run(['alpha'])).toEqual(
@@ -282,7 +372,12 @@ describe.each([false, true])(
 			expect(lookups).toEqual([
 				{
 					word: 'alpha',
-					site: { next: undefined, purpose: 'run', onTerminal: true },
+					site: {
+						next: undefined,
+						purpose: 'run',
+						onTerminal: true,
+						screens: true,
+					},
 					greeting: 'hello',
 				},
 			]);
@@ -561,6 +656,192 @@ describe.each([false, true])(
 				{ word: 'beta', deadline: true },
 			]);
 			expect(lookups).toEqual([]);
+		});
+
+		describe('a lookup consumes the word after it', () => {
+			const shown = (page: Record<string, unknown>) =>
+				`${JSON.stringify({
+					spec: { word: 'alpha', value: 'alpha' },
+					page: 'p2',
+					...page,
+				})}\n`;
+
+			test("re-enters with the lookup's words in place of the word and the landed word after it, read once", async () => {
+				expect(await run(['alpha@p2', 'show', '--x'])).toEqual(
+					await run(['spec', 'alpha', 'page', 'p2', 'show', '--x']),
+				);
+				expect(await run(['alpha@p2', 'show', '--x'])).toEqual({
+					code: 0,
+					stdout: shown({ x: true }),
+					stderr: '',
+				});
+				expect(lookups).toContainEqual({
+					word: 'alpha@p2',
+					site: site('run', 'show'),
+					greeting: 'hello',
+				});
+			});
+
+			test('keeps every other token in its place, a global between the word and the next among them', async () => {
+				const env = { FX_LOGS: '1' };
+				for (const argv of [
+					['alpha@p2', '-q', 'show', 'one'],
+					['-q', 'alpha@p2', 'show', '--x', 'one'],
+				])
+					expect(await run(argv, { env })).toEqual({
+						code: 0,
+						stdout: shown({ id: 'one', x: argv.includes('--x') }),
+						stderr: '',
+					});
+				expect(
+					await run(['alpha@p2', '-v', 'show', 'one'], { env }),
+				).toEqual(
+					await run(
+						['spec', 'alpha', 'page', 'p2', 'show', '-v', 'one'],
+						{
+							env,
+						},
+					),
+				);
+			});
+		});
+
+		describe('a lookup consumes a quoted word after it whole', () => {
+			test('drops the -- and the word it quotes together', async () => {
+				expect(await run(['alpha@p2', '--', 'show', '--x'])).toEqual(
+					await run(['alpha@p2', 'show', '--x']),
+				);
+				expect(lookups).toContainEqual({
+					word: 'alpha@p2',
+					site: site('run', '--'),
+					greeting: 'hello',
+				});
+			});
+		});
+
+		describe('a lookup consumes no word that is absent', () => {
+			test("ends the run with a program's error naming the group", async () => {
+				for (const argv of [['alpha@p2'], ['alpha@p2', '--x']]) {
+					const ran = await run(argv);
+					expect(ran).toEqual({
+						code: 1,
+						stdout: '',
+						stderr:
+							"error: the spec fallback's lookup of alpha@p2 consumes the word after it, and none follows\n",
+					});
+				}
+				expect(lookups).toContainEqual({
+					word: 'alpha@p2',
+					site: site('run'),
+					greeting: 'hello',
+				});
+			});
+
+			test('keeps every word after the one looked up where the lookup answers its words alone', async () => {
+				expect(await run(['alpha~p2', 'show', '--x'])).toEqual(
+					await run(['spec', 'alpha', 'page', 'p2', 'show', '--x']),
+				);
+				expect(await run(['alpha~p2', 'show', 'one'])).toEqual({
+					code: 0,
+					stdout: `${JSON.stringify({
+						spec: { word: 'alpha', value: 'alpha' },
+						page: 'p2',
+						id: 'one',
+						x: false,
+					})}\n`,
+					stderr: '',
+				});
+			});
+		});
+
+		describe('the site says whether a screen opens', () => {
+			const viewing = fallbackProgram(routed, { viewed: true });
+
+			const seen = async (argv: readonly string[], tty: boolean) => {
+				lookups.length = 0;
+				views.length = 0;
+				await runCaptured(
+					viewing.run,
+					argv,
+					{ load: hermetic(config), env: { NO_COLOR: '1' } },
+					{ tty },
+				);
+				const [looked] = lookups as { site: OperandSite }[];
+				return { site: looked?.site.screens, routed: views[0] };
+			};
+
+			test('on a terminal and off one, with and without --dry-run, as the routed view says', async () => {
+				// Each argv, and whether a screen opens on it on a terminal: a
+				// `--dry-run` past the options end is the verb's word.
+				const argvs: [readonly string[], boolean][] = [
+					[['alpha'], true],
+					[['alpha', 'status'], true],
+					[['alpha', '--dry-run'], false],
+					[['--dry-run', 'alpha', 'status'], false],
+					[['alpha', '--help'], false],
+					[['alpha', 'show', '--', '--dry-run'], true],
+				];
+				for (const tty of [false, true])
+					for (const [argv, opens] of argvs)
+						expect(await seen(argv, tty)).toEqual({
+							site: tty && opens,
+							routed: tty && opens,
+						});
+			});
+		});
+
+		describe('a completion consumes the word after it', () => {
+			test('completes as the long form, the next word read once', async () => {
+				const long = await run([
+					'completion',
+					'zsh',
+					'spec',
+					'alpha',
+					'page',
+					'p2',
+					'show',
+					'--',
+				]);
+				expect(long.stdout).toContain('--x');
+				expect(
+					await run(['completion', 'zsh', 'alpha@p2', 'show', '--']),
+				).toEqual(long);
+				expect(nexts).toStrictEqual([
+					{ word: 'alpha@p2', next: 'show' },
+				]);
+				expect(lookups).toEqual([]);
+			});
+
+			test('hands no next word where it would be the word being completed, and completes nothing under consumesNext', async () => {
+				expect(
+					await run(['completion', 'zsh', 'alpha@p2', '']),
+				).toEqual(
+					await runPlain(['completion', 'zsh', 'alpha@p2', '']),
+				);
+				expect(nexts).toStrictEqual([
+					{ word: 'alpha@p2', next: undefined },
+				]);
+			});
+
+			test('keeps every word after the one looked up where complete answers a bare list', async () => {
+				expect(
+					await run(['completion', 'zsh', 'alpha~p2', 'show', '--']),
+				).toEqual(
+					await run([
+						'completion',
+						'zsh',
+						'spec',
+						'alpha',
+						'page',
+						'p2',
+						'show',
+						'--',
+					]),
+				);
+				expect(nexts).toStrictEqual([
+					{ word: 'alpha~p2', next: 'show' },
+				]);
+			});
 		});
 	},
 );
