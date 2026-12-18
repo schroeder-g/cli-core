@@ -497,19 +497,39 @@ export interface RunningProgram {
 }
 
 /**
+ * The state a screen's run is typed over: `S`, or `unknown` where the
+ * screen names none.
+ */
+type ScreenState<S> = [S] extends [never] ? unknown : S;
+
+/**
  * What a group that is a place, not a list, opens when named alone on a
  * terminal with no dry run or help, as the root does for globals alone:
  * a screen over the run's context, the program, and the outer run every
  * hook is handed, answering its exit code. A key handler the screen
- * sets up reads the run's state through `run`, after the call has
- * returned too. A group's screen is typed over no state, so an inline
- * group screen that reads it annotates its run, `run: ProgramRun<S>`,
- * or is written as a kit's `Types['Screen']`.
+ * sets up reads the run's state through `run` until the screen's answer
+ * settles; the outer run then ends and disposes of the state, and a
+ * later read gets the disposed value.
+ *
+ * `S` is the state the screen reads. A `Screen<C>` names none: its
+ * `run.state` is `unknown`, and it assigns as the screen of a program
+ * over any state. A program's screen is checked against the program's
+ * context and state. A group's is checked against no state, its `run`
+ * typed `ProgramRun<never>`: write it as the kit's `Types['Screen']`,
+ * since a `run` annotated on an inline group screen is an assertion
+ * nothing checks. `R`, the state the run is typed over, follows from
+ * `S` and is written only for a group's slot,
+ * `Screen<C, never, never>`. Two screens compare by `R`: compared by
+ * `S`, a `Screen<C>` would be refused where a program names a state.
  */
-export type Screen<C extends Context = Context, S = never> = (
+export type Screen<
+	C extends Context = Context,
+	S = never,
+	R = ScreenState<S>,
+> = (
 	ctx: C,
 	program: RunningProgram,
-	run: ProgramRun<S>,
+	run: ProgramRun<R>,
 ) => Awaitable<number>;
 
 /**
@@ -532,7 +552,7 @@ export interface GroupSpec<
 	 * words name it.
 	 */
 	readonly commands: readonly Member<C, R>[];
-	readonly screen?: Screen<C>;
+	readonly screen?: Screen<C, never, never>;
 	/**
 	 * Other words that name the group: each parses and runs as its name
 	 * does, and neither completion nor help shows it.
@@ -601,7 +621,7 @@ export interface OperandGroupSpec<
 	 */
 	readonly over: (ctx: C, operand: Operand<V>) => D;
 	/** What the group opens named alone, its operand or none after it. */
-	readonly screen?: Screen<D>;
+	readonly screen?: Screen<D, never, never>;
 	/**
 	 * The verb a run of its name and operand alone runs where no screen
 	 * opens: off a terminal, or under a dry run.

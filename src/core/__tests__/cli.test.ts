@@ -229,6 +229,48 @@ export type Inferred = [
 	Expect<Equal<(typeof kit)['config'], typeof config>>,
 ];
 
+/** The slot a kit's program and a kit's group take a screen in. */
+type ProgramScreen = NonNullable<
+	Parameters<typeof kit.program>[0]['screen']
+>;
+
+type GroupScreen = NonNullable<
+	Parameters<typeof kit.group>[0]['screen']
+>;
+
+/** A state that reads more than the kit's. */
+interface RicherStore extends Store {
+	readonly more: number;
+}
+
+// A screen that names no state reads it as `unknown` (AC6.4).
+export type Stateless = [
+	Expect<Equal<Parameters<Screen<KitContext>>[2]['state'], unknown>>,
+	Expect<Equal<Parameters<T['Screen']>[2]['state'], Store>>,
+];
+
+/**
+ * A program's screen is checked against the program's context and
+ * state, while a screen that names no state assigns as any program's
+ * and as the kit's `Types['Screen']`, and the kit's assigns as a
+ * group's.
+ */
+export const screens = (
+	bare: Screen<KitContext>,
+	typed: T['Screen'],
+	richerContext: Screen<KitContext & { readonly extra: string }, Store>,
+	richerState: Screen<KitContext, RicherStore>,
+): readonly unknown[] => {
+	const asProgram: ProgramScreen = bare;
+	const asKit: T['Screen'] = bare;
+	const asGroup: GroupScreen = typed;
+	// @ts-expect-error a context richer than the program's
+	const contextRefused: ProgramScreen = richerContext;
+	// @ts-expect-error a state richer than the program's
+	const stateRefused: ProgramScreen = richerState;
+	return [asProgram, asKit, asGroup, contextRefused, stateRefused];
+};
+
 /**
  * A kit whose `state` reads no run, written after `session`: read
  * first whatever the order, so it infers.
