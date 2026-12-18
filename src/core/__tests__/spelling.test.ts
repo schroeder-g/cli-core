@@ -6,7 +6,8 @@ import { runAsync } from '@optique/run';
 import { landedAt } from '../landed.ts';
 import { leavesOf } from '../tree/leaves.ts';
 import { markedSecret } from '../marks.ts';
-import { near, spellingsFor, withoutHint } from '../help/spelling.ts';
+import { spellingsFor, withoutHint } from '../help/spelling.ts';
+import { near } from '../help/near.ts';
 import {
 	isSecretEntry,
 	isSecretTerm,
