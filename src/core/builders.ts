@@ -41,7 +41,7 @@ import {
 } from './effects.ts';
 import { Failure, Refusal } from './errors.ts';
 import { operandsOf } from './operands.ts';
-import { flushCompleted, settled } from './resolve.ts';
+import { settled } from './resolve.ts';
 import { optionsOf } from './spelling.ts';
 import {
 	COMMANDS_SECTION,
@@ -465,11 +465,7 @@ export function builders<C extends Context, R extends string = string>(
 		const planned = map(
 			section(FLAGS_SECTION, args),
 			(value): Command<C, R> => ({
-				plan: async ctx => {
-					const resolved = await settled(value, ctx);
-					flushCompleted(ctx.invocation);
-					return plan(resolved, ctx);
-				},
+				plan: async ctx => plan(await settled(value, ctx), ctx),
 			}),
 		);
 		const built = command(

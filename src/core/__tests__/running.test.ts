@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { object } from '@optique/core/constructs';
 import { flag, option } from '@optique/core/primitives';
@@ -32,7 +34,7 @@ interface Shown extends Context {
 	readonly shown: string;
 }
 
-const { leaf, group, notBuilt, program } =
+const { leaf, group, notBuilt, operandGroup, program } =
 	programs(config).over<Shown>();
 
 const nothing = () => ({ steps: [] });
@@ -133,6 +135,73 @@ const onTerminal = async (
 		env: { NO_COLOR: '1' },
 	});
 	return { code, stdout: stdout.text(), stderr: stderr.text() };
+};
+
+// The file fallback.test.ts writes too: a config `--config` names.
+const dir = mkdtempSync(join(tmpdir(), 'running-'));
+const configFile = join(dir, 'config.toml');
+writeFileSync(configFile, 'greeting = "from the file"\n');
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/**
+ * `rn infra box [BOX] up`, `infra` a route listing `box` by name alone,
+ * so before the load its stand-in reads `-- -s` as no operand's and
+ * ends the options there; `box`'s screen runs `infra box b up`. Neither
+ * `programOver` nor `specOver` has such a route. `seen` holds what the
+ * screen and `up` read of the config.
+ */
+const boxedOver = () => {
+	const seen: string[] = [];
+	const defined = program({
+		name: 'rn',
+		commands: [
+			{
+				name: 'infra',
+				description: 'Loaded on demand.',
+				group: {
+					members: [{ name: 'box', description: 'One box.' }],
+					whole: () =>
+						group({
+							name: 'infra',
+							description: 'Loaded on demand.',
+							commands: [
+								operandGroup({
+									name: 'box',
+									description: 'One box.',
+									operand: {
+										metavar: 'BOX',
+										value: string({ metavar: 'BOX' }),
+									},
+									screen: (ctx, running) => {
+										seen.push(`screen ${ctx.shown}`);
+										return running.run(['infra', 'box', 'b', 'up']);
+									},
+									commands: [
+										leaf({
+											name: 'up',
+											description: 'Bring it up.',
+											plan: () => ({
+												readOnly: true,
+												run: ctx => {
+													seen.push(`up ${ctx.shown}`);
+													return 0;
+												},
+											}),
+										}),
+									],
+									over: ctx => ctx,
+								}),
+							],
+						}),
+				},
+			},
+		],
+		session: ({ config: read }) => ({
+			context: base => ({ ...base, shown: read().greeting }),
+		}),
+	});
+	return { defined, seen };
 };
 
 describe("the root's screen", () => {
@@ -298,6 +367,29 @@ describe('the running program a screen gets', () => {
 			[shown('❯ dev', ESCAPE)],
 		);
 		expect(cancelled.result).toBe(0);
+	});
+
+	test("reads the config and the globals the loaded tree reads, past an operand its group's route lists by name alone", async () => {
+		for (const [globals, shown] of [
+			[['--config', configFile], 'from the file'],
+			[['-q'], 'hello'],
+		] as const) {
+			const { defined, seen } = boxedOver();
+			expect(
+				await onTerminal(defined, [
+					'infra',
+					'box',
+					'--',
+					'-s',
+					...globals,
+				]),
+			).toEqual({
+				code: 0,
+				stdout: '',
+				stderr: `→ rn ${globals.join(' ')} infra box b up\n`,
+			});
+			expect(seen).toEqual([`screen ${shown}`, `up ${shown}`]);
+		}
 	});
 });
 

@@ -157,7 +157,7 @@ import {
 	surroundedBy,
 } from './surroundings.ts';
 import type { CompletionSpec } from './surroundings.ts';
-import { flushCompleted, invocationOf, reading } from './resolve.ts';
+import { invocationOf, reading } from './resolve.ts';
 import type { WordsRead } from './resolve.ts';
 import { disposeState, programRun } from './run.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
@@ -317,8 +317,11 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	/** How its completion requests run: their budget and warm work. */
 	readonly completion?: CompletionSpec;
 	/**
-	 * The line a run its resolvers completed writes to stderr once,
-	 * before anything else; `→ <name> <words>` by default.
+	 * The line written to stderr, once, for a run a pick or a screen's
+	 * request makes due: ahead of its first output after that, a prompt's
+	 * question and a plan's first step among them, or as its action ends;
+	 * an `Exit` thrown while it is still due drops it. `→ <name> <words>`
+	 * by default.
 	 */
 	readonly completed?: (words: readonly string[]) => string;
 	/**
@@ -1853,19 +1856,46 @@ function tolerance<T>(
 
 /**
  * Plans over `ctx`, then runs the plan or the action, or describes the
- * action under a dry run it does not answer itself.
+ * action under a dry run it does not answer itself. `invocation`'s
+ * completed line is written before a plan's first step, as an action
+ * ends, and before any throw but an `Exit` is rethrown.
  */
 async function performed<C extends Context>(
 	{ plan, dryRun }: Command<C> & Pick<Asked, 'dryRun'>,
 	ctx: C,
-	write: (line: string) => void,
+	{
+		write,
+		invocation,
+	}: {
+		readonly write: (line: string) => void;
+		readonly invocation: Invocation;
+	},
 ): Promise<number> {
-	const result = await plan(ctx);
-	if (!isAction(result)) return runPlan(result, ctx);
-	if (!dryRun || result.readOnly === true || result.dryRun === 'self')
-		return result.run(ctx);
-	for (const line of result.describe(ctx.root)) write(line);
-	return 0;
+	try {
+		const result = await plan(ctx);
+		if (!isAction(result)) {
+			// A step's child writes past every writer.
+			invocation.flush();
+			return await runPlan(result, ctx);
+		}
+		if (
+			dryRun
+			&& result.readOnly !== true
+			&& result.dryRun !== 'self'
+		) {
+			for (const line of result.describe(ctx.root)) write(line);
+			// A description of no lines ends the action too.
+			invocation.flush();
+			return 0;
+		}
+		const code = await result.run(ctx);
+		invocation.flush();
+		return code;
+	} catch (error) {
+		// Any `Exit` drops the line, a cancel's and an `Exit(n)` alike.
+		if (!(error instanceof Exit)) invocation.flush();
+		throw error;
+	}
 }
 
 /**
@@ -1927,7 +1957,7 @@ function announcing<C extends Context>(
 	return {
 		invocation,
 		writers: writersOver({ stdout, stderr }, env, () =>
-			flushCompleted(invocation),
+			invocation.flush(),
 		),
 	};
 }
@@ -2269,7 +2299,11 @@ function contexts<C extends Context, T, S>(
 			stderr,
 			...writers,
 			invocation,
-			prompt: question => prompts.prompt(question),
+			// The question is the run's output, past the writers.
+			prompt: question => {
+				invocation.flush();
+				return prompts.prompt(question);
+			},
 			...past.context(),
 		});
 
@@ -2337,7 +2371,7 @@ function reentries<C extends Context, T, S>({
 		path: readonly string[],
 	) => {
 		contextOf();
-		flushCompleted(invocation);
+		invocation.flush();
 		const assembled = await openBuilder(
 			spec.name,
 			loaded.program,
@@ -2363,7 +2397,7 @@ function reentries<C extends Context, T, S>({
 		words: readonly string[] = [],
 	) => {
 		const ctx = await scopedAt(commands, words, lexical(typed()));
-		flushCompleted(invocation);
+		invocation.flush();
 		return screen(
 			ctx,
 			runningOf({
@@ -2566,9 +2600,10 @@ async function runIn<C extends Context, T, S>(
 		// The words past the leaf, each `--` that quotes an operand kept.
 		if ('builder' in value)
 			return await reenter(loaded, read, read.landed(argv).slice(1));
-		return await performed(value, contextOf(value), writeOut).catch(
-			refusedUsage(closed, opened),
-		);
+		return await performed(value, contextOf(value), {
+			write: writeOut,
+			invocation,
+		}).catch(refusedUsage(closed, opened));
 	} catch (error) {
 		return ended(error, running, json, writers);
 	} finally {

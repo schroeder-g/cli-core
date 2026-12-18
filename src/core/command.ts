@@ -61,8 +61,9 @@ export interface Context extends Streams {
 	/** What a tolerant leaf's run went on past; none for any other run. */
 	readonly tolerated?: Tolerated;
 	/**
-	 * Writes the question to stderr and reads one line from stdin;
-	 * rejects with a `Refusal` when the input ends before an answer.
+	 * Writes the completed line if it is due, then the question, to
+	 * stderr and reads one line from stdin; rejects with a `Refusal` when
+	 * the input ends before an answer.
 	 */
 	prompt(question: string): Promise<string>;
 }
@@ -88,16 +89,24 @@ export interface Invocation {
 	 */
 	readonly operands: readonly InvokedOperand[];
 	/**
-	 * Inserts `words` at `at`, as they are given; `completes` marks the
-	 * run for its completed line. A word starting with `-` reads as an
-	 * option unless a `--` goes in ahead of it: an operand's word picked
-	 * as `-b` is spliced as `['--', '-b']`.
+	 * Inserts `words` at `at`, as they are given; `completes` makes the
+	 * run's completed line due, unless it is already written. A word
+	 * starting with `-` reads as an option unless a `--` goes in ahead of
+	 * it: an operand's word picked as `-b` is spliced as `['--', '-b']`.
 	 */
 	splice(
 		at: number,
 		words: readonly string[],
 		completes: boolean,
 	): void;
+	/**
+	 * Writes the completed line to stderr if it is due, ahead of what the
+	 * caller writes next; a second call, or one with nothing due, writes
+	 * nothing. A command calls it before it writes to `stdout` or
+	 * `stderr` itself, or spawns a child onto the run's streams, which no
+	 * line writer sees.
+	 */
+	flush(): void;
 }
 
 /** An operand group's operand, as the invocation's words hold it. */
@@ -124,8 +133,8 @@ export interface Wanted {
 }
 
 /**
- * A word a resolver supplies; `completes` prints the completed line, as
- * a pick does and an inference does not.
+ * A word a resolver supplies; `completes` makes the completed line due,
+ * as a pick does and an inference does not.
  */
 export interface Resolution {
 	readonly word: string;
