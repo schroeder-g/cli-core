@@ -324,10 +324,11 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	/** How its completion requests run: their budget and warm work. */
 	readonly completion?: CompletionSpec;
 	/**
-	 * The line a run a pick completed writes to stderr, once: ahead of
-	 * its first output after the pick, a prompt's question and a plan's
-	 * first step among them, or as its action ends; never for a run an
-	 * `Exit` ends. `→ <name> <words>` by default.
+	 * The line written to stderr, once, for a run a pick or a screen's
+	 * request makes due: ahead of its first output after that, a prompt's
+	 * question and a plan's first step among them, or as its action ends;
+	 * an `Exit` thrown while it is still due drops it. `→ <name> <words>`
+	 * by default.
 	 */
 	readonly completed?: (words: readonly string[]) => string;
 	/**
@@ -1858,13 +1859,15 @@ async function performed<C extends Context>(
 			&& result.dryRun !== 'self'
 		) {
 			for (const line of result.describe(ctx.root)) write(line);
+			// A description of no lines ends the action too.
+			invocation.flush();
 			return 0;
 		}
 		const code = await result.run(ctx);
 		invocation.flush();
 		return code;
 	} catch (error) {
-		// A cancel drops the line.
+		// Any `Exit` drops the line, a cancel's and an `Exit(n)` alike.
 		if (!(error instanceof Exit)) invocation.flush();
 		throw error;
 	}

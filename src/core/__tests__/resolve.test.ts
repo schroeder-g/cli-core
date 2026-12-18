@@ -318,6 +318,17 @@ describe('the completed line', () => {
 		});
 	});
 
+	test('is written for a dry run whose action describes nothing', async () => {
+		const nt = holding(answering(picked('a')).resolver, () => ({
+			describe: () => [],
+			run: () => 0,
+		}));
+		expect(await interleaved(nt, ['--dry-run', 'hold'])).toEqual({
+			code: 0,
+			text: '→ nt --dry-run hold a\n',
+		});
+	});
+
 	test("is the spec's completed where it restyles it", async () => {
 		const { resolver } = answering(picked('a'));
 		const ran = await runCaptured(
@@ -351,11 +362,16 @@ describe('the completed line', () => {
 
 /**
  * `nt hold [NAME]`, NAME resolved by `resolver`, `planned` planning
- * over the word it got; `--json` a global.
+ * over the word it got; `--json` a global, `spec` the rest.
  */
-const holding = (resolver: Resolver, planned: Planner<string>) =>
+const holding = (
+	resolver: Resolver,
+	planned: Planner<string>,
+	spec: Pick<ProgramSpec<Context, unknown>, 'refusal'> = {},
+) =>
 	program({
 		name: 'nt',
+		...spec,
 		globals: { json: true },
 		commands: [
 			leaf({
@@ -466,15 +482,20 @@ describe('the completed line precedes a prompt', () => {
 });
 
 describe('the completed line precedes a refusal', () => {
-	const nt = holding(
-		answering(picked('a'), picked('a')).resolver,
-		() => {
-			throw new Refusal('nothing to hold');
-		},
-	);
+	/** `nt hold`, its resolver picking `a`, its planner refusing. */
+	const refusing = (
+		spec?: Pick<ProgramSpec<Context, unknown>, 'refusal'>,
+	) =>
+		holding(
+			answering(picked('a')).resolver,
+			() => {
+				throw new Refusal('nothing to hold');
+			},
+			spec,
+		);
 
 	test("the planner's refusal, after a pick", async () => {
-		expect(await runCaptured(nt.run, ['hold'], opts)).toEqual({
+		expect(await runCaptured(refusing().run, ['hold'], opts)).toEqual({
 			code: 2,
 			stdout: '',
 			stderr: '→ nt hold a\nerror: nothing to hold\n',
@@ -482,7 +503,11 @@ describe('the completed line precedes a refusal', () => {
 	});
 
 	test("under --json, stdout the refusal's document alone", async () => {
-		const ran = await runCaptured(nt.run, ['--json', 'hold'], opts);
+		const ran = await runCaptured(
+			refusing().run,
+			['--json', 'hold'],
+			opts,
+		);
 		expect(ran.code).toBe(2);
 		expect(ran.stderr).toBe(
 			'→ nt --json hold a\nerror: nothing to hold\n',
@@ -491,6 +516,25 @@ describe('the completed line precedes a refusal', () => {
 			error: 'nothing to hold',
 		});
 	});
+
+	// A hook writes past the writers, so the run flushes before it.
+	test('under a refusal hook that writes to the run itself, or nothing', async () => {
+		for (const [refusal, text] of [
+			[
+				(report, _write, run) =>
+					run.stderr.write(`raw: ${report.message}\n`),
+				'→ nt hold a\nraw: nothing to hold\n',
+			],
+			[() => {}, '→ nt hold a\n'],
+		] as const satisfies readonly (readonly [
+			ProgramSpec<Context, unknown>['refusal'],
+			string,
+		])[]) {
+			expect(
+				await interleaved(refusing({ refusal }), ['hold']),
+			).toEqual({ code: 2, text });
+		}
+	});
 });
 
 describe("the completed line precedes a plan's steps", () => {
@@ -498,65 +542,60 @@ describe("the completed line precedes a plan's steps", () => {
 	test.each([
 		[
 			'a pick by its resolver',
-			picked('a'),
+			[picked('a')],
+			[],
 			['-q', 'hold'],
-			'hold a',
-			'a',
+			'→ nt -q hold a\na step\n',
 		],
 		[
 			'a pick in its planner',
-			undefined,
+			[],
+			['b'],
 			['-q', 'hold', 'x'],
-			'hold x b',
-			'x',
+			'→ nt -q hold x b\nx step\n',
 		],
-	] as const)('%s', async (_, answer, argv, words, name) => {
-		const nt = holding(answering(answer).resolver, (got, ctx) => {
-			if (answer === undefined) pickedInPlanner(ctx, 'b');
+	] as const)('%s', async (_, answers, picks, argv, text) => {
+		const nt = holding(answering(...answers).resolver, (got, ctx) => {
+			for (const word of picks) pickedInPlanner(ctx, word);
 			return {
 				steps: [
 					{ title: 'Say it', cwd: '.', argv: ['echo', `${got} step`] },
 				],
 			};
 		});
-		expect(await interleaved(nt, argv)).toEqual({
-			code: 0,
-			text: `→ nt -q ${words}\n${name} step\n`,
-		});
+		expect(await interleaved(nt, argv)).toEqual({ code: 0, text });
 	});
 });
 
 describe("the completed line prints at the action's end", () => {
-	test('an action that writes nothing, the line once, after it ran', async () => {
-		const both = capture();
-		let during: string | undefined;
-		const nt = holding(answering(picked('a')).resolver, () => ({
-			readOnly: true,
-			run: () => {
-				during = both.text();
-				return 0;
-			},
-		}));
-		expect(await interleaved(nt, ['hold'], { both })).toEqual({
-			code: 0,
-			text: '→ nt hold a\n',
-		});
-		expect(during).toBe('');
-	});
-
-	test('an action that throws, the line before its error', async () => {
-		const both = capture();
-		let during: string | undefined;
-		const nt = holding(answering(picked('a')).resolver, () => ({
-			readOnly: true,
-			run: () => {
-				during = both.text();
+	test.each([
+		[
+			'that writes nothing, the line once, after it ran',
+			(): number => 0,
+			0,
+			'',
+		],
+		[
+			'that throws, the line before its error',
+			(): number => {
 				throw new Error('broke');
 			},
+			1,
+			'error: broke\n',
+		],
+	] as const)('an action %s', async (_, ends, code, after) => {
+		const both = capture();
+		let during: string | undefined;
+		const nt = holding(answering(picked('a')).resolver, () => ({
+			readOnly: true,
+			run: (): number => {
+				during = both.text();
+				return ends();
+			},
 		}));
 		expect(await interleaved(nt, ['hold'], { both })).toEqual({
-			code: 1,
-			text: '→ nt hold a\nerror: broke\n',
+			code,
+			text: `→ nt hold a\n${after}`,
 		});
 		expect(during).toBe('');
 	});
