@@ -97,6 +97,17 @@ export interface Kit<P extends KitTypes> extends Commands<
 > {
 	/** The config's definition, as it was given to `cli`. */
 	readonly config: P['ConfigDefinition'];
+	/**
+	 * The session as it was given to `cli`, which sets up each inner run
+	 * of the kit's program: how a test builds the kit's own context.
+	 */
+	readonly session: SessionFactory<
+		P['Context'],
+		P['Config'],
+		P['State']
+	>;
+	/** The state's factory as it was given to `cli`; none without one. */
+	readonly state?: StateFactory<P['State']>;
 	readonly program: (
 		spec: KitProgramSpec<P>,
 	) => DefinedProgram<
@@ -196,6 +207,8 @@ export function cli<
 	return {
 		...built,
 		config,
+		session,
+		state,
 		program: spec =>
 			defineProgram<C, T, R, S>(
 				config,
