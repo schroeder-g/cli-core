@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { string } from '../../args/index.ts';
 import type { Route } from '../command.ts';
 import { leavesOf, spelled } from '../tree/leaves.ts';
-import { commands } from '../program.ts';
+import { commands } from '../commands.ts';
 import { config } from './fixture.ts';
 
 const SPEC_SITE = { group: ['spec'], metavar: 'SPEC' };

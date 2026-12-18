@@ -2,12 +2,9 @@ import type { Views } from '../../ui/screen.ts';
 import { cli } from '../cli.ts';
 import type { Context, Member } from '../command.ts';
 import type { Config } from '../config.ts';
-import { commands } from '../program.ts';
-import type {
-	CommandsOptions,
-	NoViews,
-	ProgramSpec,
-} from '../program.ts';
+import { commands } from '../commands.ts';
+import type { ProgramSpec } from '../program.ts';
+import type { CommandsOptions, NoViews } from '../commands.ts';
 
 /**
  * The builders over `C` and `present`, as `commands(config).over<C,

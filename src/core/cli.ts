@@ -9,8 +9,9 @@ import type {
 import type { Config } from './config.ts';
 import type { Effects } from './effects.ts';
 import type { Plan } from './plan.ts';
-import { commands, defineProgram } from './program.ts';
-import type { Commands, CommandsOptions, NoViews } from './program.ts';
+import { defineProgram } from './program.ts';
+import { commands } from './commands.ts';
+import type { Commands, CommandsOptions, NoViews } from './commands.ts';
 import type {
 	DefinedProgram,
 	ProgramSpec,

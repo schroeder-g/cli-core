@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { capture, drive, open, shown } from '../../testing/index.ts';
 import type { Exit } from '../../ui/screen.ts';
 import { defineConfig, z } from '../config.ts';
-import { commands } from '../program.ts';
+import { commands } from '../commands.ts';
 
 interface ProbeProps {
 	readonly label: string;
