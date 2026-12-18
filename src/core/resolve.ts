@@ -198,8 +198,10 @@ export async function resolvedWord<C extends Context, T>(
 }
 
 /**
- * Splices the resolved word after every word, as a leaf's last
- * positional, behind a `--` where it would read as an option.
+ * Splices the resolved word into the invocation after every word, as a
+ * leaf's last positional: behind a `--` where it starts with `-`,
+ * unless a `--` before it ended the options. Its `completes` makes the
+ * run's completed line due, as `Invocation.splice` takes it.
  */
 export function appended(
 	invocation: Invocation,
@@ -213,9 +215,11 @@ export function appended(
 }
 
 /**
- * Splices the resolved word where group `name`'s missing operand goes,
- * else after every word; behind a `--` where it starts with `-`, unless
- * a `--` before it ended the options.
+ * Splices the resolved word into the invocation where the operand of
+ * the group `name` names goes, left out, else after every word: behind
+ * a `--` where it starts with `-`, unless a `--` before it ended the
+ * options. Its `completes` makes the run's completed line due, as
+ * `Invocation.splice` takes it.
  */
 export function operandSpliced(
 	invocation: Invocation,

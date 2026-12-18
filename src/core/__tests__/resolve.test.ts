@@ -30,6 +30,7 @@ import type {
 	Screen,
 	Wanted,
 } from '../command.ts';
+import { appended, operandSpliced } from '../../index.ts';
 import { Refusal } from '../errors.ts';
 import { Exit } from '../exit.ts';
 import { programs } from './programs.ts';
@@ -925,5 +926,77 @@ describe("a splice keeps the invocation's positions current", () => {
 			},
 		]);
 		expect(ran.stderr).toBe('→ nt book -- -b page p2 show\n');
+	});
+});
+
+describe('the splices a planner makes as a resolver does', () => {
+	/** The words after `splice` as `show` plans, and what the run wrote. */
+	const spliced = async (
+		argv: readonly string[],
+		splice: (invocation: Invocation) => void,
+	) => {
+		let words = '';
+		const ran = await runCaptured(
+			paging({
+				planned: invocation => {
+					splice(invocation);
+					words = invocation.words.join(' ');
+				},
+			}).run,
+			[...argv],
+			opts,
+		);
+		return { words, stderr: ran.stderr };
+	};
+
+	test("operandSpliced puts the word where the group's missing operand goes, behind a -- where it starts with -", async () => {
+		expect(
+			await spliced(['book', 'page', 'p2', 'show'], invocation =>
+				operandSpliced(invocation, 'book', picked('alpha')),
+			),
+		).toEqual({
+			words: 'book alpha page p2 show',
+			stderr: '→ nt book alpha page p2 show\n',
+		});
+		expect(
+			await spliced(['book', 'page', 'p2', 'show'], invocation =>
+				operandSpliced(invocation, 'book', picked('-b')),
+			),
+		).toEqual({
+			words: 'book -- -b page p2 show',
+			stderr: '→ nt book -- -b page p2 show\n',
+		});
+	});
+
+	test('operandSpliced puts the word after every word where no operand of the group is missing', async () => {
+		expect(
+			await spliced(
+				['book', 'alpha', 'page', 'p2', 'show'],
+				invocation =>
+					operandSpliced(invocation, 'book', picked('beta')),
+			),
+		).toEqual({
+			words: 'book alpha page p2 show beta',
+			stderr: '→ nt book alpha page p2 show beta\n',
+		});
+	});
+
+	test('appended puts the word after every word, behind a -- unless one ends the options, completing the line as asked', async () => {
+		expect(
+			await spliced(
+				['book', 'alpha', 'page', 'p2', 'show'],
+				invocation => appended(invocation, picked('-x')),
+			),
+		).toEqual({
+			words: 'book alpha page p2 show -- -x',
+			stderr: '→ nt book alpha page p2 show -- -x\n',
+		});
+		expect(
+			await spliced(
+				['book', 'alpha', 'page', 'p2', 'show', '--'],
+				invocation =>
+					appended(invocation, { word: '-x', completes: false }),
+			),
+		).toEqual({ words: 'book alpha page p2 show -- -x', stderr: '' });
 	});
 });
