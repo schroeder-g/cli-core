@@ -25,14 +25,14 @@ export interface NamedFilesSpec {
 	readonly extension: string;
 	/** What the refusals call one of the files: `snapshot`. */
 	readonly noun: string;
-	/** What the refusal of a name nothing is saved under goes on to say. */
+	/** Text appended to the refusal of a name nothing is saved under. */
 	readonly listHint?: string;
 }
 
 /** @public */
 export interface NamedFiles {
 	readonly dir: () => string;
-	/** The file of `name`; a Refusal when `name` is no name. */
+	/** The file of `name`; throws a Refusal for an invalid name. */
 	fileOf(name: string): string;
 	/** What is saved, newest first; none when the directory is absent. */
 	list(): NamedFile[];
@@ -99,8 +99,8 @@ export function namedFiles({
 			);
 	};
 
-	// The temporary file starts with a dot and ends past the extension,
-	// so a listing never shows it.
+	// The temporary name starts with a dot and lacks `extension`, so a
+	// listing never shows it.
 	const saveCommand = (
 		name: string,
 		argv: readonly string[],

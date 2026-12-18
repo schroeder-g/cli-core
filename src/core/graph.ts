@@ -1,6 +1,6 @@
 import { Refusal } from './errors.ts';
 
-/** A thing that needs others up before it, by name. */
+/** A node that needs the nodes `needs` names up before it. */
 export interface Dependent {
 	readonly name: string;
 	readonly needs: readonly string[];
@@ -9,7 +9,7 @@ export interface Dependent {
 /**
  * The needs relation over a list of nodes. Every answer lists names in
  * the order the nodes were given, so nodes given in start order answer
- * in start order; a name the graph lacks throws.
+ * in start order. A name the graph lacks throws.
  */
 export interface DependencyGraph<N extends Dependent = Dependent> {
 	readonly nodes: readonly N[];
@@ -94,7 +94,7 @@ export function dependencyGraph<N extends Dependent>(
 
 /**
  * A checklist's rules that keep the checked names closed over a
- * dependency graph, with the notice a refused uncheck shows; they fit
+ * dependency graph, and the notice a refused uncheck shows. They fit
  * `useChecklistScreen` and `ChecklistView` as they are.
  */
 export interface DependencyRules {

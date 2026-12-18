@@ -56,12 +56,11 @@ export interface Context extends Streams {
 	 */
 	readonly level: LogLevel;
 	/**
-	 * The absolute path of the config file the run names, whether or not
-	 * it exists: `--config`'s, else the program's config variable's, else
-	 * the default location. A relative path resolves against the
-	 * process's directory, not `cwd`, as the load resolves it. Under a
-	 * caller's `RunProgramOptions.load` it is the file the program's
-	 * config would read, whatever that load read.
+	 * The absolute path of the config file the run names, existing or
+	 * not: `--config`'s, else the config variable's, else the default. A
+	 * relative path resolves against the process's directory, not `cwd`.
+	 * Under a caller's `RunProgramOptions.load` it is the file the
+	 * program's config would read, whatever that load read.
 	 */
 	readonly configFile: string;
 	/** Writes one line to stdout, the stream the run was given. */
@@ -91,12 +90,11 @@ export interface Invocation {
 	readonly program: string;
 	readonly words: readonly string[];
 	/**
-	 * Where in `words` the first word after the leaf's name stands,
-	 * re-read on each access. Where the words reach no leaf, a group's
-	 * screen say, it is the index after the last command name read, that
-	 * group's, its typed operand's own index. It is the words' length
-	 * before the run reads its tree, and where the words name no command.
-	 * A spread copies the value it reads then.
+	 * The index in `words` after the leaf's name, re-read on each access;
+	 * a spread copies it. Short of a leaf, it is the index after the last
+	 * command name read, so words ending on a group's typed operand give
+	 * that operand's index. It is `words.length` before the run reads its
+	 * tree and where the words name no command.
 	 */
 	readonly leafAt: number;
 	/**
@@ -269,7 +267,6 @@ const usageMarked = (usage: Usage): Usage =>
 		}
 	});
 
-/** `parser`, each help entry of it changed by `change`. */
 const withEntries = <P extends AnyParser>(
 	parser: P,
 	change: (entry: DocEntry) => DocEntry,
@@ -301,12 +298,11 @@ export const secret = <P extends AnyParser>(parser: P): P =>
 	) as P;
 
 /**
- * `parser` with a default no help page and no description runs
- * `compute` to print: help shows `shown` in its place and a description
- * says `computed`. A run calls `compute` as Optique's `withDefault`
- * does, more than once and on a run it then refuses, so it is cheap,
- * repeatable and asks nothing. Optique's own `withDefault` also runs a
- * function default to print it.
+ * `parser` defaulting to `compute`. Unlike Optique's `withDefault`,
+ * help and a description never run it to print the default: help shows
+ * `shown` and a description says `computed`. A run calls `compute` as
+ * `withDefault` does, more than once and on runs it then refuses, so
+ * `compute` must be cheap, repeatable and ask nothing.
  */
 export const computed = <M extends Mode, V, S>(
 	parser: Parser<M, V, S>,
@@ -316,7 +312,7 @@ export const computed = <M extends Mode, V, S>(
 	const says = doc(shown);
 	return withEntries(
 		withDefault(parser, compute, { message: says }),
-		// The entries the default is of, and no other under `parser`.
+		// Only this default's entries; `parser` may hold other defaults.
 		entry =>
 			entry.default === says
 				? { ...entry, term: markedComputed(entry.term) }
@@ -324,7 +320,10 @@ export const computed = <M extends Mode, V, S>(
 	);
 };
 
-/** A command parser's name: the first term of its usage. */
+/**
+ * A command parser's name: the first term of its usage; empty where
+ * that is no command.
+ */
 export const nameOf = (parser: CommandParser<never>): string => {
 	const [term] = parser.usage;
 	return term?.type === 'command' ? term.name : '';
@@ -504,23 +503,20 @@ type ScreenState<S> = [S] extends [never] ? unknown : S;
 
 /**
  * What a group that is a place, not a list, opens when named alone on a
- * terminal with no dry run or help, as the root does for globals alone:
- * a screen over the run's context, the program, and the outer run every
- * hook is handed, answering its exit code. A key handler the screen
- * sets up reads the run's state through `run` until the screen's answer
- * settles; the outer run then ends and disposes of the state, and a
- * later read gets the disposed value.
+ * terminal with no dry run or help, as the root does for globals alone;
+ * answers its exit code. `run` is the outer run every hook is handed: a
+ * key handler reads its state until the screen's answer settles; the
+ * run then ends, disposing of it; a later read gets the disposed value.
  *
- * `S` is the state the screen reads. A `Screen<C>` names none: its
- * `run.state` is `unknown`, and it assigns as the screen of a program
- * over any state. A program's screen is checked against the program's
- * context and state. A group's is checked against no state, its `run`
- * typed `ProgramRun<never>`: write it as the kit's `Types['Screen']`,
- * since a `run` annotated on an inline group screen is an assertion
- * nothing checks. `R`, the state the run is typed over, follows from
- * `S` and is written only for a group's slot,
- * `Screen<C, never, never>`. Two screens compare by `R`: compared by
- * `S`, a `Screen<C>` would be refused where a program names a state.
+ * @typeParam S - The state the screen reads. A `Screen<C>` names none:
+ *   its `run.state` is `unknown`, and it assigns as any program's
+ *   screen. A program's screen is checked against its context and
+ *   state; a group's against none, its `run` a `ProgramRun<never>`, so
+ *   write it as the kit's `Types['Screen']`: an inline group screen's
+ *   annotated `run` is an assertion nothing checks.
+ * @typeParam R - The run's state, from `S`; written only for a group's
+ *   slot, `Screen<C, never, never>`. Screens compare by `R`, so a
+ *   `Screen<C>` passes where a program names a state.
  */
 export type Screen<
 	C extends Context = Context,
@@ -638,8 +634,10 @@ export interface OperandScope<
 	V = unknown,
 > {
 	readonly operand: OperandSpec<V, C>;
-	// A method returning any context, so a scope over one value and one
-	// context passes for a route's over any.
+	/**
+	 * A method returning any context, so a scope over one value and one
+	 * context passes for a route's, which is over any.
+	 */
 	over(ctx: C, operand: Operand<V>): Context;
 }
 
@@ -657,17 +655,17 @@ export interface CommandBuilders<
 	readonly operandGroup: <V, D extends C>(
 		spec: OperandGroupSpec<C, V, D, R>,
 	) => CommandParser<C, R>;
-	/** The planner of a leaf whose task has not landed. */
+	/**
+	 * The planner of a leaf not built yet: it refuses, and help marks the
+	 * leaf ` (not built)`.
+	 */
 	readonly notBuilt: Planner<unknown, C>;
 	/**
-	 * The group `manifest` names, built from its words alone: each leaf
-	 * by its word and description, declaring that it touches no record
-	 * and planned by `plan`, which refuses, `notBuilt` say; each nested
-	 * group likewise. A leaf the manifest says is not built, by
-	 * `leavesBuilt` or its description's mark, is planned by `notBuilt`
-	 * whatever `plan` is. A manifest that names an operand is refused,
-	 * and one that keys a group by other than its name. Nothing checks
-	 * that `plan` refuses.
+	 * The group `manifest` names, nested groups likewise, from its words
+	 * alone: each leaf touches no record and is planned by `plan` (meant
+	 * to refuse; unchecked), or by `notBuilt` where `leavesBuilt` or its
+	 * description's mark says it is not built. Throws on a manifest that
+	 * names an operand or keys a group by other than its name.
 	 */
 	readonly refusingGroup: (
 		manifest: GroupManifest,

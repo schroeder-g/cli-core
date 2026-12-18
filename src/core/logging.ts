@@ -29,13 +29,14 @@ const format = getTextFormatter({
 });
 
 const line = (record: LogRecord): string =>
-	// A path or a child's output in a message cannot drive the terminal
-	// or hide what it says.
+	// A path or a child's output in a message must neither drive the
+	// terminal nor hide what it says.
 	visibleText(format(record).trimEnd(), ['\n', '\t']);
 
 /**
- * Routes the program's log to `write`, one line per record, from
- * `level` up.
+ * Routes the program's log to `write`, stderr by default, one line per
+ * record from `level` up, with hidden characters escaped. A later call
+ * replaces the earlier setup.
  */
 export async function configureLogging(
 	level: LogLevel,

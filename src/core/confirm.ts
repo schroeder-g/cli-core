@@ -3,9 +3,10 @@ import { Refusal } from './errors.ts';
 import { interactive } from './terminal.ts';
 
 /**
- * Asks before something that cannot be undone: off a terminal only
- * `yes` (the run's `--yes` by default) answers, on one typing `word`
- * does. Anything else refuses with `untouched`; a dry run never asks.
+ * Asks before something that cannot be undone. `yes` (the run's `--yes`
+ * by default) or a dry run proceeds unasked; otherwise, on a terminal,
+ * typing `word` proceeds. Any other answer, or no terminal, throws a
+ * `Refusal`.
  */
 export async function confirmed(
 	ctx: Context,
@@ -19,7 +20,7 @@ export async function confirmed(
 		/** What would happen, as the question names it. */
 		readonly what: string;
 		readonly word: string;
-		/** What the refusal says was left as it is. */
+		/** What a wrong answer's refusal says was left as it is. */
 		readonly untouched: string;
 	},
 ): Promise<void> {

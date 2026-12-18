@@ -1,13 +1,13 @@
 import { Refusal } from './errors.ts';
 import type { InputStream } from './streams.ts';
 
-// The stdins a reader has drained, so a second is refused, not read empty.
+// The stdins already read, so a second reader is refused, not read empty.
 const drained = new WeakSet<InputStream>();
 
 /** Everything `stdin` holds, read to its end and decoded as UTF-8. */
 export async function stdinText(stdin: InputStream): Promise<string> {
 	// Bun's process.stdin over a regular file (`< file`, or a spawn's Blob
-	// on Linux) yields nothing a tick after it is made, at the run's start.
+	// on Linux) reads empty once a tick has passed since the run's start.
 	if (stdin === process.stdin) return Bun.stdin.text();
 	const decoder = new TextDecoder();
 	let read = '';
@@ -20,8 +20,8 @@ export async function stdinText(stdin: InputStream): Promise<string> {
 }
 
 /**
- * `stdinText` for the first reader of `stdin` in the process; a second
- * is refused, named by `what`.
+ * {@link stdinText} for the first reader of `stdin` in the process; a
+ * second reader throws a `Refusal` that names it by `what`.
  */
 export async function stdinOnce(
 	stdin: InputStream,

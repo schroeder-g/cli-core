@@ -24,7 +24,6 @@ export const markedComputed = <T extends UsageTerm>(term: T): T => ({
 export const isComputedTerm = (term: UsageTerm): boolean =>
 	COMPUTED_MARK in term;
 
-/** `fragment`, each help entry of it changed by `change`. */
 export const overEntries = (
 	fragment: DocFragment,
 	change: (entry: DocEntry) => DocEntry,

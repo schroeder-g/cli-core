@@ -5,13 +5,11 @@ import type { CommandBuilders, Context } from './command.ts';
 import type { Config } from './config.ts';
 import { assertDistinct } from './effects.ts';
 
-/** No views of a program's own: cli-core's alone. */
 export type NoViews = Readonly<Record<never, never>>;
 
 /**
- * What a program registers beside its config: its own views, by the
- * names it presents them by. A name cli-core's own views hold is not
- * the program's to take.
+ * What a program registers beside its config: its own views, by name.
+ * A name one of cli-core's views holds fails to type-check.
  */
 export interface CommandsOptions<
 	V extends Views,
@@ -28,9 +26,8 @@ export interface CommandsOptions<
 
 /**
  * The builders over the context `C`, and `present`, which draws a view
- * of cli-core's or of the program's by its name. A program is defined
- * by `cli`, whose kit holds these builders over its own context. The
- * second parameter, the config's type, is read by nothing here.
+ * of cli-core's or the program's by name. `cli` defines a program, and
+ * its kit holds these builders. `_T`, the config's type, is unread.
  */
 export interface Commands<
 	C extends Context,
@@ -48,14 +45,12 @@ export interface ConfiguredCommands<
 	R extends string = string,
 > {
 	/**
-	 * The builders and `present` over the context `C`: an operand
-	 * group's verbs, say, which plan over the context its `over` gives
-	 * them. `O` names the records, those `commands` was given unless it
-	 * names fewer: a leaf of these builders declares no other, and their
-	 * groups take no command built over others, so each `over` of one
-	 * program names the same records. Named here alone, with no list
-	 * given to `commands`, the records are a type and no value: nothing
-	 * lists them and no leaf is refused as it is built.
+	 * The builders and `present` over `C`, such as the context an operand
+	 * group's `over` gives its verbs. `O` names the records: a leaf of
+	 * these declares no other and their groups take no command built over
+	 * others, so one program's `over` calls name the same records. With
+	 * no list given to `commands`, `O` is a type alone: nothing lists the
+	 * records and no leaf is refused as it is built.
 	 */
 	over<C extends Context = Context, O extends R = R>(): Commands<
 		C,
@@ -66,9 +61,9 @@ export interface ConfiguredCommands<
 }
 
 /**
- * The command builders and `present` over `config` and the views a
- * program registers, once `over` names the context: the config's type
- * and the views' come from them.
+ * The command builders and `present` over the views a program
+ * registers, once `over` names the context. `_config` is read for its
+ * type alone.
  */
 export function commands<
 	T,

@@ -72,10 +72,7 @@ export interface ConfigSpec<
 > {
 	/** The directory under the config home the file lives in. */
 	readonly name: string;
-	/**
-	 * What each variable's name starts with, past which `variables` keys
-	 * it.
-	 */
+	/** Every variable's name starts with it; `variables` keys the rest. */
 	readonly envPrefix: string;
 	/** The file's schema; `{}` must validate, to the defaults. */
 	readonly schema: z.ZodType<T, I>;
@@ -87,8 +84,10 @@ interface Location {
 	readonly explicit: boolean;
 }
 
-// A variable's digits become the number the schema expects; any other
-// text stays as it is, for the schema's type error to name.
+/**
+ * A variable's digits as a number; any other text as it is, for the
+ * schema's type error to name.
+ */
 export const numeral = (text: string): unknown =>
 	/^\d+$/.test(text) ? Number(text) : text;
 
@@ -108,8 +107,8 @@ function readTable({ file, explicit }: Location): Table | undefined {
 	);
 }
 
-// A table the file typed wrongly stays as it is, so the schema names
-// the file's error rather than the variable's overlay hiding it.
+// A key the file set to a non-table stays as it is, so the schema
+// reports the file's error instead of the overlay hiding it.
 function set(
 	table: Table,
 	path: readonly string[],
@@ -140,9 +139,9 @@ const describeIssue = (
 };
 
 /**
- * A program's config: a TOML file, `--config`, `<envPrefix>CONFIG` or
- * `<config home>/<name>/config.toml`, the `<envPrefix>*` variables
- * laid over it, validated by `schema`.
+ * A program's config: a TOML file, the first of `--config`,
+ * `<envPrefix>CONFIG` and `<config home>/<name>/config.toml`, with the
+ * `<envPrefix>*` variables laid over it, validated by `schema`.
  */
 export function defineConfig<
 	T,
@@ -175,10 +174,7 @@ export function defineConfig<
 			: { file: resolve(named), explicit: true };
 	};
 
-	/**
-	 * The variables laid over a copy of the table, by the path each
-	 * wrote.
-	 */
+	/** Lays the variables over a copy of `read`, never mutating it. */
 	const overlay = (
 		read: Table | undefined,
 		env: Environment,
@@ -202,9 +198,8 @@ export function defineConfig<
 	};
 
 	/**
-	 * The variables of `env` laid over the table `read` from its file,
-	 * validated; a table the schema refuses is a `Refusal` naming that
-	 * file, or the environment when none was read, and each failing key.
+	 * A table the schema refuses throws a `Refusal` naming `read`'s file,
+	 * or the environment when `read` is absent, and each failing key.
 	 */
 	const validated = (
 		read: { readonly table: Table; readonly file: string } | undefined,
@@ -230,11 +225,6 @@ export function defineConfig<
 		};
 	};
 
-	/**
-	 * The file `fileOf` names, the variables of `env` over it, validated;
-	 * a named file that is absent is refused, and an absent default file
-	 * gives the defaults.
-	 */
 	function load(
 		path?: string,
 		env: Environment = process.env,
@@ -275,8 +265,8 @@ export function defineConfig<
 		});
 	}
 
-	// The file's variable leads, once: a program that declares the key
-	// itself describes it.
+	// The file's variable comes first, once; a program that declares it
+	// itself may describe it.
 	const listed: VariableDescription[] = [
 		...new Map<string, Omit<VariableDescription, 'name'>>([
 			[CONFIG_VARIABLE, { description: CONFIG_FILE_DESCRIPTION }],
@@ -318,18 +308,24 @@ export interface Config<T> {
 	readonly context: ConfigContext<T>;
 	/** Every variable it reads, the one naming its file first. */
 	readonly variables?: readonly VariableDescription[];
+	/**
+	 * The file `fileOf` names, with the variables of `env` laid over it,
+	 * validated. A named file that is absent, a file that cannot be read
+	 * or parsed, and a table the schema refuses throw a `Refusal`; an
+	 * absent default file loads as `loadVariables` does.
+	 */
 	readonly load: (path?: string, env?: Environment) => LoadedConfig<T>;
 	/**
-	 * The variables of `env` laid over the defaults, validated, with no
-	 * file read.
+	 * The variables of `env` laid over the defaults, validated; no file
+	 * is read.
 	 */
 	readonly loadVariables: (env?: Environment) => LoadedConfig<T>;
 	/**
 	 * The absolute path of the file a load of `path` under `env` reads,
 	 * whether or not it exists: `path`, else the file the config's
-	 * variable names, else the default location, a relative one resolved
-	 * against the process's directory. A run calls it on every run and
-	 * names its answer as the context's `configFile`.
+	 * variable names, else the default location; a relative one resolves
+	 * against the process's directory. Every run calls it and names the
+	 * answer as the context's `configFile`.
 	 */
 	readonly fileOf: (path?: string, env?: Environment) => string;
 }
@@ -349,9 +345,9 @@ export interface DefinedConfig<T, V> extends Config<T> {
 	/** The file's key the variable `key` writes, and its full name. */
 	readonly sourceOf: (key: keyof V & string) => Source;
 	/**
-	 * A flag that also lives in the config: the flag, else the config's
-	 * key, which its variable has already overlaid, else the schema's
-	 * default for it, which help shows.
+	 * Binds a flag to the config: the flag's value, else the config's,
+	 * its variable already laid over, else the schema's default, which
+	 * help shows.
 	 */
 	readonly configured: <M extends Mode, U, S>(
 		option: Parser<M, U, S>,

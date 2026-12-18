@@ -31,11 +31,8 @@ import type { StateFactory } from './run.ts';
 import { interactive } from './terminal.ts';
 
 /**
- * A program over `config` and `spec`: its tree, with each lazy group's
- * placeholder or the group itself, and the run that parses an argv and
- * prints, runs or describes what the leaf planned. Each call's run
- * holds what `state` builds; `cli` alone defines a program, and holds a
- * state other than `undefined` to its factory.
+ * Called by `cli` alone, whose types require a `state` factory for any
+ * state but `undefined`.
  */
 export function defineProgram<
 	C extends Context,
@@ -64,7 +61,6 @@ export function defineProgram<
 
 	const builder = builderOf(builderLeaf, groupNames);
 
-	/** The program over `held`, the root's own leaves among them. */
 	const rooted = (
 		held: readonly Parser<Mode, Command<C> | BuilderRequest, unknown>[],
 	): Program<C> => {
@@ -131,9 +127,8 @@ export function defineProgram<
 		searched: () => searched(programTree),
 	};
 
-	// One run per call, which every inner run shares: its state is
-	// disposed once the call's code is known, or as what it threw
-	// passes.
+	// One run per call, shared by every inner run: its state is disposed
+	// once the code is known, or as a throw passes.
 	const run = async (
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T, S> = {},

@@ -9,16 +9,14 @@ export interface Write<R extends string = string> {
 	readonly mode: WriteMode;
 }
 
-// `dryRun` as a command line spells it: `dry-run`.
 type Kebab<S extends string> = S extends `${infer Head}${infer Tail}`
 	? `${Head extends Lowercase<Head> ? Head : `-${Lowercase<Head>}`}${Kebab<Tail>}`
 	: S;
 
 /**
- * The flags of a leaf whose args parse `T`: `--` and the key,
- * kebab-cased, of each value that is a boolean or may be absent, so
- * that giving the flag is what turns it on. `{ dryRun: boolean }` has
- * `--dry-run`.
+ * The flags of a leaf whose args parse `T`: `--` and the kebab-cased
+ * key of each value that is a boolean or may be absent, so giving the
+ * flag is what turns it on. `{ dryRun: boolean }` has `--dry-run`.
  */
 export type FlagOf<T> = T extends readonly unknown[]
 	? never
@@ -39,9 +37,9 @@ export type FlagWrites<
 > = { readonly [K in F]?: readonly Write<R>[] };
 
 /**
- * The records a leaf reads and writes, over the records `R` and the
- * flags `F` it may key writes by: none unless they are named, as a leaf
- * names its own, `Effects<R, '--fix'>`, or any, `Effects<R, string>`.
+ * The records `R` a leaf reads and writes. `F` is the flags it may key
+ * writes by: none by default, its own as `Effects<R, '--fix'>`, or any
+ * as `Effects<R, string>`.
  */
 export interface Effects<
 	R extends string = string,
@@ -52,8 +50,8 @@ export interface Effects<
 	readonly writes?: readonly Write<R>[];
 	/**
 	 * What a run given each flag writes beside `writes`, keyed by the
-	 * flag as typed: `{ '--fix': replaces('board') }`. None where `F`
-	 * names no flag, so effects that key none pass to any leaf.
+	 * flag as typed: `{ '--fix': replaces('board') }`. Absent where `F`
+	 * is `never`, so effects that key no flag fit any leaf.
 	 */
 	readonly flags?: [F] extends [never] ? undefined : FlagWrites<R, F>;
 }
@@ -70,7 +68,6 @@ const WRITES_LABEL = 'Writes: ';
 const FLAG_WRITES_LABEL = (flag: string): string =>
 	`Writes with ${flag}: `;
 
-// Effects over any record and any flag: as a leaf of any args declares.
 type Declared = Effects<string, string>;
 
 const EFFECTS = new WeakMap<object, Declared>();
@@ -78,7 +75,6 @@ const EFFECTS = new WeakMap<object, Declared>();
 const keptWrites = (writes: readonly Write[]): readonly Write[] =>
 	Object.freeze(writes.map(write => Object.freeze({ ...write })));
 
-/** Each flag of `flags` that declares writes, with them, in order. */
 export const flagWrites = (
 	flags: Declared['flags'] = {},
 ): [string, readonly Write[]][] =>
@@ -86,8 +82,8 @@ export const flagWrites = (
 		writes ? [[flag, writes]] : [],
 	);
 
-// A copy, so a list changed after the leaf is built cannot disagree with
-// the page already drawn from it. Absent stays absent.
+// A frozen copy, so a list changed after the leaf is built cannot
+// disagree with the help already drawn from it.
 const kept = ({ reads, writes, flags }: Declared): Declared =>
 	Object.freeze({
 		...(reads ? { reads: Object.freeze([...reads]) } : {}),
@@ -113,10 +109,6 @@ export const declareEffects = (
 	EFFECTS.set(parser, kept(effects));
 };
 
-/**
- * The record each read and write of `effects` names, in order, a flag's
- * writes after the leaf's own.
- */
 export const recordsOf = ({
 	reads = [],
 	writes = [],
@@ -136,9 +128,8 @@ export const writing =
 		records.map(record => ({ record, mode }));
 
 /**
- * Throws where a write of `effects` names no mode, as code that is not
- * type-checked may declare one: a record's bare name, or a mode there
- * is none of.
+ * Guards code that is not type-checked, which may declare a write as a
+ * record's bare name or with a mode there is none of.
  */
 export const assertModes = (
 	leaf: string,
@@ -167,9 +158,8 @@ export const assertModes = (
 };
 
 /**
- * Throws where `effects` declares writes under a flag that is none of
- * `own`, the leaf's own option names, as code that is not type-checked
- * may.
+ * `own` holds the leaf's option names. Guards code that is not
+ * type-checked, which may key writes by another flag.
  */
 export const assertFlags = (
 	leaf: string,
@@ -185,7 +175,6 @@ export const assertFlags = (
 		);
 };
 
-/** Throws where `records` names one record twice. */
 export const assertDistinct = (records: readonly string[]): void => {
 	const twice = records.find(
 		(record, at) => records.indexOf(record) < at,
@@ -194,7 +183,6 @@ export const assertDistinct = (records: readonly string[]): void => {
 		throw new Error(`records names ${twice} twice`);
 };
 
-/** Throws where `leaf` declares a record that is none of `records`. */
 export const assertDeclares = (
 	leaf: string,
 	effects: Declared,
@@ -212,9 +200,10 @@ export const assertDeclares = (
 };
 
 /**
- * The effects the leaf `parser` declared: none where it declared none,
- * and an empty object where it declared that it has none. A route's
- * stand-in not yet loaded answers none too: `describeProgram` loads it.
+ * The effects the leaf `parser` declared: `undefined` where it declared
+ * nothing, `{}` where it declared that it has no effects. A route's
+ * stand-in not yet loaded answers `undefined`; `describeProgram` loads
+ * it.
  */
 export const effectsOf = (parser: object): Declared | undefined =>
 	EFFECTS.get(parser);
@@ -222,10 +211,6 @@ export const effectsOf = (parser: object): Declared | undefined =>
 const written = ({ record, mode }: Write): string =>
 	`${record} (${mode})`;
 
-/**
- * A `Reads:` line, a `Writes:` line and a `Writes with <flag>:` line
- * for each flag, each only where it names a record.
- */
 export const effectLines = ({
 	reads = [],
 	writes = [],

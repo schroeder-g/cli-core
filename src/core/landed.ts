@@ -4,20 +4,17 @@ export const OPTIONS_END = '--';
 interface LandedAt {
 	/** Where its word stands, or would: after its group's name. */
 	readonly at: number;
-	/** Whether a `--` before the word quoted it. */
 	readonly quoted: boolean;
 }
 
-/** Where among the landed words an operand's word stands, past its `--`. */
 export const wordAt = ({ at, quoted }: LandedAt): number =>
 	quoted ? at + 1 : at;
 
-/** Where among the landed words an operand's group's name stands. */
 export const groupNameAt = ({ at }: Pick<LandedAt, 'at'>): number =>
 	at - 1;
 
 /**
- * Where in `argv` each word an argv reader's `landed` keeps stands:
+ * The index in `argv` of each word an argv reader's `landed` keeps:
  * every word but an option and the value of one of `valued`, each `--`
  * kept with the token after it.
  */

@@ -11,7 +11,10 @@ export const CANNOT_SPAWN = 127;
 
 const SIGNAL_EXIT_BASE = 128;
 
-/** The runner's way out of help, completion and parse errors. */
+/**
+ * Ends the run with `code` and logs nothing, such as after help,
+ * completion or a parse error has written its output.
+ */
 export class Exit extends Error {
 	constructor(readonly code: number) {
 		super(`exit ${code}`);
@@ -43,8 +46,9 @@ export const EXIT_CODES: readonly ExitMeaning[] = [
 ];
 
 /**
- * A refusal exits with its code, a failure 1 with its message,
- * anything else 1 with its stack at debug.
+ * An {@link Exit} answers its code and logs nothing; anything else logs
+ * its message at error, then a refusal answers its code, a failure 1,
+ * and any other error 1 with its stack at debug.
  */
 export const exitCode = (error: unknown): number => {
 	if (error instanceof Exit) return error.code;

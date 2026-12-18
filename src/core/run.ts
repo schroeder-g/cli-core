@@ -24,16 +24,15 @@ export interface ProgramRun<S = undefined> extends Streams {
 }
 
 /**
- * Builds a run's state from the run, which holds no state yet; called
+ * Builds a run's state from the run, which holds no state yet. Called
  * on the state's first read, and again on a later read after a call
- * that threw. It is synchronous: a factory returning a promise fails to
+ * that threw. Synchronous: a factory returning a promise fails to
  * type-check.
  */
 export type StateFactory<S> = (
 	run: Omit<ProgramRun, 'state'>,
 ) => S & { readonly then?: never };
 
-/** Where a run's state stands: not built, being built, or built. */
 type Stage =
 	| { readonly is: 'unbuilt' }
 	| { readonly is: 'building' }
@@ -43,7 +42,6 @@ const UNBUILT: Stage = { is: 'unbuilt' };
 
 const BUILDING: Stage = { is: 'building' };
 
-/** A call's run, its state read through the prototype. */
 class OuterRun<S> implements ProgramRun<S> {
 	readonly stdin: Streams['stdin'];
 	readonly stdout: Streams['stdout'];
@@ -70,7 +68,7 @@ class OuterRun<S> implements ProgramRun<S> {
 		this.#factory = factory;
 	}
 
-	/** What `run` built, where it is a run whose state was built. */
+	/** Boxed: a state built as `undefined` is not one never built. */
 	static builtOf(run: object): { readonly value: unknown } | undefined {
 		return #stage in run && run.#stage.is === 'built'
 			? run.#stage
@@ -95,10 +93,6 @@ class OuterRun<S> implements ProgramRun<S> {
 	}
 }
 
-/**
- * The run of one call over `given`, its state built by `factory` on its
- * first read; none where there is no factory.
- */
 export const programRun = <S>(
 	given: Omit<ProgramRun, 'state' | 'colour'>,
 	factory: StateFactory<S> | undefined,
@@ -119,9 +113,9 @@ const disposerOf = (value: unknown): (() => unknown) | undefined => {
 };
 
 /**
- * Disposes `run`'s state, where it was built and is disposable, and
- * answers whether none threw. A disposal that throws is written to the
- * run's own stderr as a failure.
+ * Disposes `run`'s state where it was built and is disposable. A
+ * disposal that throws is written to the run's own stderr as an error,
+ * and answers false.
  */
 export async function disposeState(
 	run: ProgramRun<unknown>,

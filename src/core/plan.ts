@@ -14,10 +14,7 @@ const ESCAPES: Readonly<Record<string, string>> = {
 	'\u001b': '\\e',
 };
 
-/**
- * A value the runner resolves at spawn and every printer shows by its
- * `ref`.
- */
+/** A value resolved at spawn, and printed everywhere as its `ref`. */
 export interface Secret {
 	readonly ref: string;
 	resolve(): Awaitable<string>;
@@ -29,7 +26,7 @@ export type Arg = string | Secret;
 /** @public */
 export interface Step {
 	readonly title: string;
-	/** Absolute, or relative to the checkout root. */
+	/** Absolute, or relative to the run's `root`. */
 	readonly cwd: string;
 	readonly argv: readonly Arg[];
 	readonly env?: Readonly<Record<string, Arg>>;
@@ -39,8 +36,9 @@ export interface Step {
 	 */
 	readonly unset?: readonly string[];
 	/**
-	 * `stderr` for a step whose output is not the command's own, so
-	 * stdout carries only what the command prints.
+	 * `'stderr'` sends both streams to stderr, for a step whose output is
+	 * not the command's own, so stdout carries only what the command
+	 * prints.
 	 */
 	readonly stdout?: 'stderr';
 	readonly unless?: {
@@ -57,12 +55,12 @@ export interface Step {
  */
 export interface CaptureOptions {
 	/**
-	 * Where the program runs: absolute, or relative to `root`; the
-	 * working directory by default.
+	 * Where the program runs: absolute, or relative to `root`; `root` by
+	 * default.
 	 */
 	readonly cwd?: string;
 	/**
-	 * What a relative `cwd` resolves against, the working directory by
+	 * What a relative `cwd` resolves against; the working directory by
 	 * default.
 	 */
 	readonly root?: string;
@@ -82,9 +80,10 @@ export interface CaptureOptions {
 }
 
 /**
- * Steps run in order, `finally` steps however the run went, then `then`
- * once the plan has succeeded; `--dry-run` prints the steps and
- * describes `then`, or runs it when it answers its dry run itself.
+ * Steps run in order until one fails, `finally` steps however the run
+ * went, then `then` once the plan has succeeded. `--dry-run` prints the
+ * steps and describes `then`, or runs it when it answers its dry run
+ * itself.
  */
 export interface Plan<C extends Context = Context> {
 	readonly steps: readonly Step[];
@@ -96,10 +95,8 @@ export interface Plan<C extends Context = Context> {
 export const isSecret = (arg: Arg): arg is Secret =>
 	typeof arg !== 'string';
 
-/**
- * `char` as a shell's `$'…'` reads it back: a named escape, or each
- * byte of its UTF-8 as `\xNN`, which bash 3.2 reads as well as zsh.
- */
+// UTF-8 bytes as `\xNN` rather than `\u`: bash 3.2 reads only the
+// former inside `$'…'`.
 const dollarEscape = (char: string): string =>
 	ESCAPES[char]
 	?? Array.from(
@@ -109,8 +106,9 @@ const dollarEscape = (char: string): string =>
 
 /**
  * A word as a shell takes it: plain, single-quoted, or `$'…'` when it
- * holds a character `visibleText` writes out, so it prints on one line
- * as text. A word starting with `=` is quoted, since zsh expands it.
+ * holds a character a terminal acts on or does not show, so it prints
+ * on one line as text. A word starting with `=` is quoted, since zsh
+ * expands it.
  */
 export const shellWord = (word: string): string => {
 	const backslashed = word.replaceAll(/[\\']/g, '\\$&');
@@ -159,7 +157,8 @@ export function formatStep(step: Step, root: string): string {
 
 /**
  * A capture as a dry run prints it, on one line: its directory under
- * `root`, the command, and the variables it sets and unsets.
+ * `root`, the command, and the names of the variables it sets and
+ * unsets, each secret with its `ref`.
  *
  * @public
  */

@@ -1,4 +1,4 @@
-/** A usage error, or a refusal before any step. */
+/** A usage error, or a {@link Refusal} that names no other code. */
 export const REFUSED = 2;
 
 /** What a refusal carries beside its reason. */
@@ -58,8 +58,8 @@ export class Failure extends Error {
 }
 
 /**
- * The code a system error carries, such as `ENOENT`; none for another
- * error.
+ * The code a system error carries, such as `ENOENT`; `undefined` for
+ * anything else.
  */
 export const codeOf = (error: unknown): string | undefined =>
 	error instanceof Error && 'code' in error

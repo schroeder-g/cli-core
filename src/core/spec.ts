@@ -22,7 +22,11 @@ export interface RefusalReport {
 	readonly message: string;
 	readonly detail: readonly string[];
 	readonly code: number;
-	/** Optional so a report a program builds itself still type-checks. */
+	/**
+	 * The spellings to suggest, each written to stderr as a `Try: ` line
+	 * and listed under `try` in the default JSON document; none when
+	 * absent.
+	 */
 	readonly try?: readonly string[];
 	/** Whether it is a usage error, Optique's or a `UsageError`. */
 	readonly usage?: boolean;
@@ -91,11 +95,11 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 * the words name it.
 	 */
 	readonly commands: readonly Member<C>[];
-	/** The leaf that opens the builder. */
+	/** The name of the leaf that opens the builder; `i` by default. */
 	readonly builder?: string;
 	/**
 	 * What globals alone open on a terminal, with no dry run, in place of
-	 * the builder, handed the run third.
+	 * the builder.
 	 */
 	readonly screen?: Screen<C, S>;
 	/**
@@ -109,7 +113,8 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 * Sets up a run over `config`, which answers the config loaded so
 	 * far, and the outer run it serves.
 	 *
-	 * @deprecated Use `cli`, removed before `0.2.0`.
+	 * @deprecated Build the program with `cli`, whose kit supplies the
+	 * session; this member is removed before `0.2.0`.
 	 */
 	readonly session: SessionFactory<C, T, S>;
 	/** How its completion requests run: their budget and warm work. */
@@ -129,17 +134,14 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	readonly fallback?: Fallback<C, unknown, S>;
 	/**
 	 * Rewrites each argv a caller hands in, globals included, before it
-	 * is routed: `run`'s, a screen's `program.run` and the builder's
-	 * assembled form, once each, never an argv cli-core derives. A
+	 * is routed: once each for `run`, a screen's `program.run` and the
+	 * builder's assembled form, never for an argv cli-core derives. A
 	 * completion request hands it the words between the shell and the
 	 * word being completed, which stays as typed. `routed` is what
-	 * routing read of the argv it is handed: the purpose, read from the
-	 * argv as handed in, the words landed with their indexes there and
-	 * their quoting, the lead cli-core consumes, the options, and whether
-	 * a group's screen would open. A screen's and the builder's re-run
-	 * hand it the run's globals as it rewrote them, so it must leave its
-	 * own answer as it is. A `Refusal` it throws ends the run as a
-	 * refusal; any other throw exits 1.
+	 * routing read of that argv. A screen's and the builder's re-run hand
+	 * it the globals as it rewrote them, so it must leave its own rewrite
+	 * unchanged. A `Refusal` it throws ends the run as a refusal; any
+	 * other throw exits 1.
 	 */
 	readonly words?: (
 		argv: readonly string[],
@@ -181,11 +183,11 @@ export interface RunProgramOptions<
 	S = undefined,
 > extends Partial<Streams> {
 	/**
-	 * The config loader, over the spec's: what `--config` named, or
-	 * nothing.
+	 * The config loader, over the spec's. `path` is what `--config`
+	 * named, `undefined` without it.
 	 */
 	readonly load?: (path: string | undefined) => LoadedConfig<T>;
-	/** The tree, over the spec's, as the fixtures run under one. */
+	/** The tree the run parses, over the spec's, as a test fixture sets. */
 	readonly program?: Program<C>;
 	readonly session?: SessionFactory<C, T, S>;
 	/** The directory the root is located from, the process's by default. */
@@ -210,7 +212,6 @@ export type BuilderRequest = {
 	readonly builder: readonly string[];
 };
 
-/** What the globals parse to, beside the leaf or the builder request. */
 type Globals = {
 	readonly dryRun: boolean;
 	readonly json: boolean;
@@ -219,7 +220,12 @@ type Globals = {
 	readonly level: LogLevel;
 };
 
-/** @public */
+/**
+ * A program's tree as an Optique parser: the globals beside a leaf's
+ * command or the builder's request.
+ *
+ * @public
+ */
 export type Program<C extends Context> = FluentParser<
 	'async',
 	Globals & (Command<C> | BuilderRequest),
@@ -244,23 +250,26 @@ export interface DefinedProgram<
 	 */
 	readonly build: () => Program<C>;
 	/**
-	 * The tree a run of `argv` parses: each route its words name
-	 * loaded, and under `i GROUP…`, or globals alone on a terminal that
-	 * open the builder, every command under the group it opens at.
+	 * The tree a run of `argv` parses: each route its words name loaded,
+	 * and, where the builder opens, by its leaf or by globals alone on a
+	 * terminal, every command under the group it opens at. `onTerminal`
+	 * is `false` by default.
 	 */
 	readonly tree: (
 		argv: readonly string[],
 		onTerminal?: boolean,
 	) => Promise<Program<C>>;
 	/**
-	 * The one entry for the flag path, the builder and the tests: parses
-	 * `argv`, then prints, runs or describes what the leaf planned.
+	 * Parses `argv`, then prints, runs or describes what the leaf
+	 * planned, and answers the exit code. Each call holds one state,
+	 * disposed as it ends; a disposal that throws turns an exit of 0
+	 * into 1.
 	 */
 	readonly run: (
 		argv: readonly string[],
 		opts?: RunProgramOptions<C, T, S>,
 	) => Promise<number>;
-	/** The argv as the stand-ins read it, before any route loads. */
+	/** Reads an argv as the stand-ins do, before any route loads. */
 	readonly reader: ArgvReader;
 	/** The groups' names, as the builder's leaf completes them. */
 	readonly groupNames: readonly string[];
@@ -312,12 +321,11 @@ export interface Routed {
 	/** What the run asks, read from the whole argv as handed in. */
 	readonly purpose: Purpose;
 	/**
-	 * Each word the command words land on, in order: every word but an
+	 * The words the command words land on, in order: every word but an
 	 * option and a valued option's value, each `--` left out and the
-	 * token after it kept as quoted. Past a `--` that ends the options,
-	 * the token after it lands as quoted and a later token starting with
-	 * `-` lands in neither `landed` nor `options`; the argv `words` is
-	 * handed still holds it.
+	 * token after it kept as quoted. Past a `--` that ends the options, a
+	 * later token starting with `-` lands in neither `landed` nor
+	 * `options`, though the argv `words` is handed still holds it.
 	 */
 	readonly landed: readonly LandedWord[];
 	/**
@@ -349,10 +357,7 @@ export interface OperandSite {
 	/** What the run asks of its words: a description reaches no fallback. */
 	readonly purpose: Exclude<Purpose, 'describe'>;
 	readonly onTerminal: boolean;
-	/**
-	 * Whether a group's screen would open, as `Routed.screens` says for
-	 * the same argv: a run, on a terminal, with no `--dry-run`.
-	 */
+	/** Whether a group's screen would open, as `Routed.screens` says. */
 	readonly screens: boolean;
 }
 

@@ -16,16 +16,16 @@ export interface Surroundings {
 	/** The run's working directory; the process's own outside any run. */
 	readonly cwd: string;
 	/**
-	 * Ms since the epoch: the request's start plus its budget in a
-	 * completion request, the suggester's call plus it in any other run.
+	 * Ms since the epoch: the budget past the request's start in a
+	 * completion request, past the suggester's call in any other run.
 	 */
 	readonly deadline: number;
 	/** Aborts at the deadline, and once the request or the call ends. */
 	readonly signal: AbortSignal;
 	/**
-	 * What `start` answers, started at most once per completion request,
+	 * What `start` answers, started at most once per completion request
 	 * however many suggesters ask, and once per call in any other run;
-	 * it rejects at the deadline.
+	 * rejects at the deadline.
 	 */
 	shared<T>(start: (around: Surroundings) => Promise<T>): Promise<T>;
 }
@@ -43,24 +43,21 @@ export interface CompletionSpec {
 	) => Promise<unknown>)[];
 }
 
-/** Surroundings with their end, which aborts their signal. */
 interface Bounded {
 	readonly around: Surroundings;
 	readonly end: () => void;
 }
 
-/** What one run sets beside its suggesters. */
 interface Frame {
 	readonly env: Environment;
 	readonly cwd: string;
 	readonly budget: number;
-	/** A completion request's surroundings, which its suggesters share. */
+	/** Set in a completion request, whose suggesters all share it. */
 	readonly request?: Surroundings;
 }
 
-/** What a run of a program's suggesters is surrounded by. */
 interface RunSurroundings extends Omit<Frame, 'request'> {
-	/** Set for a completion request: when it began, and what it warms. */
+	/** Set only for a completion request. */
 	readonly request?: {
 		readonly startedAt: number;
 		readonly warm?: CompletionSpec['warm'];
@@ -72,8 +69,8 @@ const frames = new AsyncLocalStorage<Frame>();
 const flagsAlone = new AsyncLocalStorage<true>();
 
 /**
- * Whether `argv` asks a shell's completions, as Optique reads it: the
- * completion command first, a shell, then the words to complete.
+ * Whether `argv` is a completion request as Optique reads one: the
+ * completion command, a shell, then the words to complete.
  */
 export const asksCompletion = (argv: readonly string[]): boolean =>
 	argv[0] === COMPLETION && argv.length > 2;
@@ -129,10 +126,7 @@ function boundedBy(
 	};
 }
 
-/**
- * Surroundings over `env` and `cwd` with no deadline, ended by
- * `signal`.
- */
+/** Surroundings with no deadline, ended when `signal` aborts. */
 export function surroundingsUntil(
 	frame: Pick<Frame, 'env' | 'cwd'>,
 	signal: AbortSignal,
@@ -144,9 +138,9 @@ export function surroundingsUntil(
 }
 
 /**
- * Runs `act` with its suggesters in the run's surroundings: a
- * completion request's share one deadline, its warm work started first;
- * any other run's each count their budget from their call.
+ * Runs `act` in the run's surroundings. A completion request's
+ * suggesters share one deadline and its warm work starts first; any
+ * other run's suggesters each count their budget from their call.
  */
 export async function surroundedBy<T>(
 	{ env, cwd, budget, request }: RunSurroundings,
@@ -175,22 +169,20 @@ const ownCall = ({ request, ...frame }: Frame, deadline: number) =>
 		: boundedBy(frame, deadline);
 
 /**
- * A suggester's surroundings: its completion request's, or its own,
- * ending at its budget from its call, or once the call ends.
+ * A suggester's surroundings: its completion request's, else its own,
+ * ending at its budget from the call or when `end` is called.
  */
 export const suggesting = (): Bounded => {
 	const frame = frames.getStore() ?? outside();
 	return ownCall(frame, Date.now() + frame.budget);
 };
 
-/** `ask`, in which the sources `offering` reads offer nothing. */
+/** Runs `ask` so that no source wrapped by `offering` offers a value. */
 export const askingFlags = <T>(ask: () => T): T =>
 	flagsAlone.run(true, ask);
 
-/** Whether only flags are asked, as `askingFlags` asks them. */
 export const askedFlags = (): boolean => flagsAlone.getStore() === true;
 
-/** The completion request's deadline, while one is under way. */
 export const requestDeadline = (): number | undefined =>
 	frames.getStore()?.request?.deadline;
 
@@ -201,5 +193,5 @@ export const requestDeadline = (): number | undefined =>
 export const parsing = (): Bounded =>
 	ownCall(frames.getStore() ?? outside(), Number.POSITIVE_INFINITY);
 
-/** The run under way, which keys what is read once per run. */
+/** The run under way, as the key of what is read once per run. */
 export const currentRun = (): object | undefined => frames.getStore();

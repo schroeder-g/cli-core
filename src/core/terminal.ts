@@ -5,10 +5,6 @@ import type { InputStream, Streams } from './streams.ts';
 
 const RUN_STREAMS = Symbol('the run’s streams');
 
-/**
- * Whether `stdin` is a terminal that enters raw mode, as a screen
- * needs.
- */
 export const rawModeCapable = (stdin: InputStream): boolean =>
 	stdin.isTTY === true
 	&& 'setRawMode' in stdin
@@ -28,7 +24,6 @@ export const interactive = (
 	&& stderr.isTTY === true
 	&& (need === 'answer' || rawModeCapable(stdin));
 
-/** Hands a parse the streams of the run it parses for. */
 export const streamsContext = (streams: Streams): SourceContext => ({
 	id: RUN_STREAMS,
 	phase: 'single-pass',

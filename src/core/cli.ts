@@ -22,7 +22,7 @@ import type {
 } from './spec.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 
-/** Where a kit's type holds what it was built over; never a value. */
+/** The key a kit's type records what it was built over under; type-only. */
 declare const BUILT_OVER: unique symbol;
 
 /**
@@ -42,9 +42,9 @@ export interface KitTypes {
 /**
  * A program's context, declared once: its config, its records, the
  * state each run holds, and the session that sets up each inner run.
- * `state` is written before `session`, always: written after a session
- * that takes its argument, a `state` that reads its run fails to
- * type-check as `StateFactory<undefined>`, whatever the session reads.
+ * Write `state` before `session`: after a session that takes its
+ * argument, a `state` that reads its run fails to type-check as
+ * `StateFactory<undefined>`, whatever the session reads.
  */
 export interface KitSpec<
 	C extends Context,
@@ -71,14 +71,13 @@ export interface KitSpec<
 }
 
 /**
- * A state other than `undefined` comes with its factory, so no hook
+ * A state other than `undefined` requires its factory, so no hook
  * reads a state nothing built.
  */
 type Stated<S> = undefined extends S
 	? unknown
 	: { readonly state: StateFactory<S> };
 
-/** What a kit's program takes: a spec with no session of its own. */
 type KitProgramSpec<P extends KitTypes> = Omit<
 	ProgramSpec<P['Context'], P['Config'], P['State']>,
 	'commands' | 'session'
@@ -109,10 +108,8 @@ export interface Kit<P extends KitTypes> extends Commands<
 	readonly [BUILT_OVER]?: P;
 }
 
-/** Any kit, by what it was built over. */
 type AnyKit = { readonly [BUILT_OVER]?: KitTypes };
 
-/** The kit `K` was built over. */
 type Over<K extends AnyKit> = NonNullable<K[typeof BUILT_OVER]>;
 
 /**
@@ -164,14 +161,11 @@ export type Types<K extends AnyKit> = {
 };
 
 /**
- * A program's kit from its context, declared once: the config's type,
- * the records, the state and the context are inferred from `config`,
- * `records`, `state` and what `session`'s context returns, so none is
- * named. A kit with no records types them as `string`, and one with no
- * state as `undefined`. `state` is written before `session`, always: a
- * `session` that takes its argument fixes the state's type as it is
- * read, so a `state` written after it that reads its run fails as
- * `StateFactory<undefined>`, whether or not the session reads its run.
+ * A program's kit, its types inferred from `config`, `records`, `state`
+ * and what `session`'s `context` returns, so none is named. No records
+ * types them as `string`, no state as `undefined`. Write `state` before
+ * `session`: a `session` that takes its argument fixes the state's
+ * type, so a later `state` that reads its run fails to type-check.
  */
 export function cli<
 	T,

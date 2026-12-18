@@ -3,17 +3,10 @@ import { lineWriter } from './streams.ts';
 import type { OutputStream, OutputStreams } from './streams.ts';
 import type { Environment } from './xdg.ts';
 
-/**
- * Whether `stream` takes colour: a terminal, and `NO_COLOR` unset or
- * empty.
- */
+/** An empty `NO_COLOR` counts as unset, as no-color.org specifies. */
 export const painted = (stream: OutputStream, env: Environment) =>
 	stream.isTTY === true && (env.NO_COLOR ?? '') === '';
 
-/**
- * A context's line writers and colours, over the run's streams and env;
- * each writer calls `before` first.
- */
 export const writersOver = (
 	{ stdout, stderr }: OutputStreams,
 	env: Environment,

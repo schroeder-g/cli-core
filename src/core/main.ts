@@ -1,6 +1,6 @@
 import { asksCompletion } from './surroundings.ts';
 
-/** `stream` ended, once what was written to it has drained. */
+/** Ends `stream`, resolving once what was written to it has drained. */
 const drained = (stream: NodeJS.WriteStream): Promise<void> =>
 	new Promise(resolve => {
 		stream.end(resolve);
@@ -13,11 +13,10 @@ export interface MainRun {
 }
 
 /**
- * Runs a program as its process's entry: `program` gets `argv`, the
- * arguments after the script's by default, and the process's start,
- * and the code it answers becomes the process's. A reader that closes
- * early, `prog | head`, ends the process quietly with 0, and a
- * completion request ends it once its output has drained.
+ * Runs `program` as the process's entry over `argv`, by default the
+ * arguments after the script's; its code becomes the process's. A
+ * reader that closes early, `prog | head`, ends the process with 0, and
+ * a completion request ends it once its output has drained.
  *
  * @public
  */
@@ -27,8 +26,8 @@ export async function runMain(
 ): Promise<void> {
 	for (const stream of [process.stdout, process.stderr])
 		stream.on('error', (error: NodeJS.ErrnoException) => {
-			// On macOS Bun 1.3 fails a write to a socket stdout whose
-			// reader closed with ENOTCONN; later Bun reports EPIPE.
+			// A write to a socket stdout whose reader closed fails with
+			// EPIPE, or with ENOTCONN on macOS Bun 1.3.
 			if (error.code === 'EPIPE' || error.code === 'ENOTCONN')
 				process.exit(0);
 			throw error;
@@ -38,8 +37,8 @@ export async function runMain(
 		startedAt: performance.timeOrigin,
 	});
 	if (!asksCompletion(argv)) return;
-	// A source that ignored its signal holds the loop open past the
-	// answer, so a completion request ends once its output has drained.
+	// A source that ignored its abort signal can hold the event loop
+	// open past the answer.
 	await Promise.all([drained(process.stdout), drained(process.stderr)]);
 	process.exit();
 }

@@ -1,4 +1,4 @@
-/** The width a formatted size is right-aligned in: `1023.9 MB`. */
+/** Columns of the widest formatted size, `1023.9 MB`. */
 const SIZE_WIDTH = 9;
 
 /** A character a terminal acts on or does not show. */
@@ -35,8 +35,8 @@ function emojiUnits(text: string): Set<number> {
 }
 
 /**
- * `text` with each character a terminal acts on or does not show, but
- * those of `keep`, written by `escape`; an emoji's own joiners,
+ * `text` with each character a terminal acts on or does not show,
+ * except those in `keep`, written by `escape`. An emoji's own joiners,
  * selectors and tags stay, so the emoji draws as it should.
  */
 export function escapeHidden(
@@ -82,21 +82,22 @@ export const widthOf = <T>(
 export const padColumns = (text: string, width: number): string =>
 	text + ' '.repeat(Math.max(0, width - Bun.stringWidth(text)));
 
-/** The first line of `text`, trimmed: one line of a report. */
+/** The first line of `text` once trimmed; empty for blank text. */
 export const firstLine = (text: string): string =>
 	text.trim().split('\n')[0] ?? '';
 
 /**
- * The last line of `text`, trimmed: a tool's reason, as it printed it
- * last.
+ * The last line of `text` once trimmed, where a tool prints its reason;
+ * empty for blank text.
  */
 export const lastLine = (text: string): string =>
 	text.trim().split('\n').at(-1) ?? '';
 
 /**
  * `text` as the terminal may show it: each character `escapeHidden`
- * finds, but those of `keep`, as `\xNN` for a C0 control or DEL, else
- * as `\u{NNNN}`, so the text can neither drive the terminal nor hide.
+ * finds, except those in `keep`, as `\xNN` for a C0 control or DEL,
+ * else as `\u{NNNN}`, so the text can neither drive the terminal nor
+ * hide.
  */
 export const visibleText = (
 	text: string,
@@ -108,7 +109,6 @@ export const visibleText = (
 		keep,
 	);
 
-/** A size in the unit that reads best. */
 function formatBytes(bytes: number): string {
 	const units = ['B', 'kB', 'MB', 'GB'];
 	let size = bytes;
@@ -121,8 +121,8 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * Rows of a name padded to the widest, its size right-aligned, then the
- * rest.
+ * Rows of each name padded to the widest, its size right-aligned in B,
+ * kB, MB or GB, 1024 apart, then `rest`.
  */
 export const sizeRows = (
 	rows: readonly {

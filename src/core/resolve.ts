@@ -21,7 +21,6 @@ export interface Pending<T> {
 	readonly [PENDING]: T;
 }
 
-/** Whether `T` holds a `Pending` in its plain objects and arrays. */
 type Holds<T> =
 	T extends Pending<unknown>
 		? true
@@ -42,20 +41,14 @@ export type Settled<T> = 0 extends 1 & T
 			? { [K in keyof T]: Settled<T[K]> }
 			: T;
 
-/** What a run reads of its words, as they stand when it is asked. */
 export interface WordsRead {
-	/** Whether a `--` among the words ends the options. */
+	/** Whether a `--` in `words` ends the options, not quoting an operand. */
 	readonly ended: (words: readonly string[]) => boolean;
-	/**
-	 * Where among `words` the leaf's own words start, and where each
-	 * operand on its path stands or goes.
-	 */
 	readonly placed: (
 		words: readonly string[],
 	) => Pick<Invocation, 'leafAt' | 'operands'>;
 }
 
-/** What one run's invocation is told by the run that made it. */
 interface Invoked {
 	wordsRead?: WordsRead;
 }
@@ -67,7 +60,6 @@ const SETTLERS = new WeakMap<
 
 const INVOKED = new WeakMap<Invocation, Invoked>();
 
-/** A value standing for a word left out, which `settle` resolves. */
 export function pending<T>(
 	settle: (ctx: Context) => Promise<T>,
 ): Pending<T> {
@@ -108,9 +100,8 @@ async function settledIn(
 }
 
 /**
- * `value` with each `Pending` in its plain objects and arrays resolved
- * over `ctx`, one at a time, in key order; `value` itself where it
- * holds none.
+ * Resolves one `Pending` at a time, in key order, and only in plain
+ * objects and arrays; answers `value` itself where it holds none.
  */
 export const settled = <T>(
 	value: T,
@@ -118,9 +109,9 @@ export const settled = <T>(
 ): Promise<Settled<T>> => settledIn(value, ctx) as Promise<Settled<T>>;
 
 /**
- * The invocation of `program` over `argv`, `announce`d at most once, at
- * the flush after it falls due: from the start when it `completes`,
- * else once a splice completes it.
+ * Calls `announce` at most once, at the first flush after the
+ * invocation falls due: from the start when it `completes`, else once
+ * a splice completes it.
  */
 export function invocationOf(
 	program: string,
@@ -133,7 +124,7 @@ export function invocationOf(
 	let written = false;
 	const invoked: Invoked = {};
 
-	// Re-read from the words as they stand: no splice leaves one behind.
+	// Placed afresh on every read, so a splice never leaves it stale.
 	const placed = () => invoked.wordsRead?.placed(words);
 
 	const invocation: Invocation = {
@@ -160,7 +151,6 @@ export function invocationOf(
 	return invocation;
 }
 
-/** Tells `invocation` how its run reads its words. */
 export const tellWordsRead = (
 	invocation: Invocation,
 	wordsRead: WordsRead,
@@ -169,21 +159,16 @@ export const tellWordsRead = (
 	if (invoked) invoked.wordsRead = wordsRead;
 };
 
-/** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>
 	INVOKED.get(invocation)?.wordsRead?.ended(invocation.words)
 	?? invocation.words.includes(OPTIONS_END);
 
-/**
- * `word` as it is spliced: after a `--` where it would read as an
- * option.
- */
 const quoted = (word: string, ended = false): string[] =>
 	word.startsWith('-') && !ended ? [OPTIONS_END, word] : [word];
 
 /**
- * The word `resolver` supplies for `metavar`, parsed by `parser`: a
- * cancel ends the run, exit 0, and a word it refuses is a usage error.
+ * A cancel by `resolver` ends the run with exit 0, and a word `parser`
+ * refuses throws a {@link UsageError}.
  */
 export async function resolvedWord<C extends Context, T>(
 	ctx: C,
@@ -204,7 +189,10 @@ export async function resolvedWord<C extends Context, T>(
 	return { resolution, value: parsed.value };
 }
 
-/** Splices `resolution` after every word, as a leaf's last positional. */
+/**
+ * Splices the resolved word after every word, as a leaf's last
+ * positional, behind a `--` where it would read as an option.
+ */
 export function appended(
 	invocation: Invocation,
 	{ word, completes }: Resolution,
@@ -217,8 +205,8 @@ export function appended(
 }
 
 /**
- * Splices `resolution` as the operand of the group `name`, after its
- * name, behind a `--` where it starts with `-`.
+ * Splices the resolved word where group `name`'s missing operand goes,
+ * else after every word; behind a `--` where it starts with `-`.
  */
 export function operandSpliced(
 	invocation: Invocation,

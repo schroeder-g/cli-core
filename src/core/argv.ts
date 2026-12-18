@@ -23,7 +23,7 @@ export const VERBOSE_LONG = '--verbose';
 
 export const BASE_LEVEL: LogLevel = 'info';
 
-/** The help option's spellings, the short one as every CLI has it. */
+/** The help option's spellings. */
 export const HELP_FLAGS = ['-h', '--help'] as const;
 
 export const COMPLETION = 'completion';
@@ -39,7 +39,7 @@ const VERBOSE_LEVELS: readonly LogLevel[] = [
 	'trace',
 ];
 
-/** Whether cli-core keeps `word`: the builder's leaf or a reserved word. */
+/** Whether cli-core keeps `word` for a command of its own. */
 export const isKept = (
 	word: string | undefined,
 	builderLeaf: string,
@@ -64,7 +64,7 @@ const isConfig = (token: string): boolean =>
 /**
  * The globals a program opts into: `--json`, which asks for the result
  * alone, as JSON, and `--yes`, which answers every confirmation. Each
- * is on the context, false when the program declares none.
+ * is on the context, false where the program does not declare it.
  */
 export interface DeclaredGlobals {
 	readonly json?: boolean;
@@ -90,7 +90,7 @@ export const isGlobal = (
 	|| isVerbose(token)
 	|| isHelp(token);
 
-/** Whether an argv flags one of `names`: before any `--`, no value. */
+/** Stops at `--`, and skips a valued option's value. */
 export const flagged =
 	(names: readonly string[]) =>
 	(
@@ -108,7 +108,6 @@ export const flagged =
 
 export const flagsHelp = flagged(HELP_FLAGS);
 
-/** The tokens before `--`, the only ones the reader reads. */
 export const beforeTerminator = (
 	argv: readonly string[],
 ): readonly string[] =>
@@ -140,7 +139,7 @@ export const valuedOptions = (usage: Usage): ReadonlySet<string> =>
  */
 export interface ArgvReader {
 	/**
-	 * The command words: every option, the value of a valued one, and
+	 * The command words: every option, a valued option's value and each
 	 * `--` skipped.
 	 */
 	readonly words: (argv: readonly string[]) => string[];
@@ -152,23 +151,23 @@ export interface ArgvReader {
 	/** The option tokens, a valued option's value included. */
 	readonly optionTokens: (argv: readonly string[]) => string[];
 	/**
-	 * An argv of globals alone, with the value a valued one takes, which
-	 * opens the builder on a terminal.
+	 * Whether `argv` holds only globals other than help, and their
+	 * values: the argv that opens the builder on a terminal.
 	 */
 	readonly bare: (argv: readonly string[]) => boolean;
 	/**
-	 * The command words of an argv that carries nothing but them and the
-	 * globals: no other option, no `--`. Empty for any other argv.
+	 * The command words of an argv that carries nothing but them and
+	 * globals other than help: no other option, no `--`. Empty for any
+	 * other argv.
 	 */
 	readonly plainWords: (argv: readonly string[]) => string[];
 	/**
-	 * A help flag before `--`, never as a valued option's value, or the
-	 * help command.
+	 * Whether `argv` holds a help flag before `--`, not as a valued
+	 * option's value, or its first word is the help command.
 	 */
 	readonly wantsHelp: (argv: readonly string[]) => boolean;
 }
 
-/** A reader of an argv, and the options whose next token is their value. */
 export interface Reading {
 	readonly read: ArgvReader;
 	readonly valued: ReadonlySet<string>;
@@ -222,18 +221,16 @@ export function argvReader(
 			)
 				? words(argv)
 				: [],
-		// Help shows static defaults and reads no source; and under Optique
-		// 1.3.6 a registered context annotates a group's undefined state
-		// into an object its `or` cannot render help from ("{} is not
-		// iterable").
+		// Help shows static defaults, so reads no source; under Optique 1.3.6
+		// a registered context breaks a group's help ("{} is not iterable").
 		wantsHelp: argv =>
 			flagsHelp(argv, valued) || words(argv)[0] === HELP,
 	};
 }
 
 /**
- * The file the first `--config FILE` or `--config=FILE` names, read
- * lexically, for a run that skips the parse.
+ * The file the first `--config FILE` or `--config=FILE` before any
+ * `--` names, read lexically for a run that skips the parse.
  */
 export const configFromArgv = (
 	argv: readonly string[],
