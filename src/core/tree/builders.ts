@@ -164,7 +164,11 @@ export const isRoute = <C extends Context>(
 	member: Member<C>,
 ): member is Route<C> => !('parse' in member);
 
-export const names = (member: Member<never>, word: string): boolean =>
+/** Whether `word` is `member`'s name or one of its aliases. */
+export const answersTo = (
+	member: Member<never>,
+	word: string,
+): boolean =>
 	isRoute(member)
 		? member.name === word || (member.aliases ?? []).includes(word)
 		: namesOf(member).includes(word);
@@ -375,7 +379,7 @@ export function builders<C extends Context, R extends string = string>(
 		const { alone } = spec;
 		if (
 			alone !== undefined
-			&& !spec.commands.some(member => names(member, alone))
+			&& !spec.commands.some(member => answersTo(member, alone))
 		)
 			throw new Error(
 				`${spec.name}'s alone, ${alone}, names none of its commands`,

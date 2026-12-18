@@ -3,7 +3,7 @@ import {
 	assertLoads,
 	declaredOf,
 	isRoute,
-	names,
+	answersTo,
 	listedAs,
 	standIn,
 } from './builders.ts';
@@ -104,7 +104,7 @@ export function manifestAt(
 	let members = routes;
 	let found: Route<never> | undefined;
 	for (const word of path) {
-		found = members.find(member => names(member, word));
+		found = members.find(member => answersTo(member, word));
 		if (!found) return undefined;
 		members = found.group?.members ?? [];
 	}
@@ -128,7 +128,7 @@ function pastOperand(
 	words: readonly string[],
 ): readonly string[] {
 	const [first] = words;
-	if (first === undefined || members.some(m => names(m, first)))
+	if (first === undefined || members.some(m => answersTo(m, first)))
 		return words;
 	if (first === '--') return words.slice(operand ? 2 : 1);
 	return operand ? words.slice(1) : words;
@@ -165,7 +165,7 @@ export function isRouted<C extends Context>(
 	let under: readonly Member<C>[] = members;
 	for (const word of path) {
 		const member = under.find(each =>
-			names(each as Member<never>, word),
+			answersTo(each as Member<never>, word),
 		);
 		if (!member) return false;
 		if (isRoute(member)) return true;
@@ -231,7 +231,7 @@ export function routed<C extends Context>(
 		return Promise.all(members.map(member => everything(member, walk)));
 	return Promise.all(
 		members.map(async member => {
-			if (word === undefined || !names(member, word))
+			if (word === undefined || !answersTo(member, word))
 				return isRoute(member) ? standIn(member) : member;
 			const into = {
 				...walk,
@@ -278,7 +278,7 @@ async function reached<C extends Context>(
 	const member =
 		word === undefined
 			? undefined
-			: group.members.find(inner => names(inner, word));
+			: group.members.find(inner => answersTo(inner, word));
 	const loads = LOADS[walk.purpose];
 	const whole =
 		loads.all
