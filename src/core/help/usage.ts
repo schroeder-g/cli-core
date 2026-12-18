@@ -186,10 +186,10 @@ export function usageRefusals<C extends Context, S>(
 	return {
 		misused,
 		unparsed: (tree, opened, landed) => async (message, shown) => {
-			const run = refusedRun(compiled, tree, argv, landed);
-			if (!run)
+			const attempt = refusedRun(compiled, tree, argv, landed);
+			if (!attempt)
 				return misused(tree, opened, { message, detail: [] }, shown);
-			const refusal = refusalOf(run);
+			const refusal = refusalOf(attempt);
 			const report = {
 				message,
 				detail: [],
@@ -205,8 +205,8 @@ export function usageRefusals<C extends Context, S>(
 			if (
 				find !== undefined
 				&& report.try.length === 0
-				&& !run.leaf
-				&& run.stands[landed.read] !== undefined
+				&& !attempt.leaf
+				&& attempt.stands[landed.read] !== undefined
 			)
 				write.err(find);
 		},
@@ -216,8 +216,8 @@ export function usageRefusals<C extends Context, S>(
 				|| isLeaf(landed.command)
 			)
 				return;
-			const run = refusedRun(compiled, tree, argv, landed);
-			const refusal = run ? refusalOf(run) : undefined;
+			const attempt = refusedRun(compiled, tree, argv, landed);
+			const refusal = attempt ? refusalOf(attempt) : undefined;
 			if (refusal?.wrong?.kind !== 'verb') return;
 			const error = unexpected(options, refusal.wrong.site.word);
 			await misused(

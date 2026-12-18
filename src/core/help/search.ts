@@ -39,11 +39,11 @@ const nearSpellings = <C extends Context>(
 ): string[] => {
 	const { commands } = tree;
 	const landed = landing(commands, words);
-	const run = refusedRun(compiled, tree, words, landed);
-	if (!run) return [];
+	const attempt = refusedRun(compiled, tree, words, landed);
+	if (!attempt) return [];
 	const leaves = leavesOf(commands);
 	const after = words.slice(landed.read + 1);
-	const lines = commandsNear(run).map(near => {
+	const lines = commandsNear(attempt).map(near => {
 		const asked = [...near.path, ...after];
 		const reached = landing(commands, asked);
 		const key = siteKey(reached.path);

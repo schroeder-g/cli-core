@@ -298,12 +298,15 @@ async function fellBack<C extends Context, T, S>(
 	{ spec, builderLeaf, run }: Running<C, T, S>,
 	argv: readonly string[],
 	notes: FallbackNote<unknown>[],
-	reading: Omit<FallbackRun<C, S>, 'globals' | 'builderLeaf' | 'run'>,
+	fallbackRun: Omit<
+		FallbackRun<C, S>,
+		'globals' | 'builderLeaf' | 'run'
+	>,
 ): Promise<string[] | undefined> {
 	if (!spec.fallback) return undefined;
 	const fell = await fallenBack(
 		spec.fallback,
-		{ ...reading, globals: spec.globals, builderLeaf, run },
+		{ ...fallbackRun, globals: spec.globals, builderLeaf, run },
 		argv,
 	);
 	if (fell && 'note' in fell) notes.push(fell.note);

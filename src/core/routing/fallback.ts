@@ -85,12 +85,14 @@ export const isRootWord = <C extends Context>(
 /** Whether `word` is a root word or a verb's name. */
 function taken<C extends Context, S>(
 	{ group }: Pick<Fallback<C>, 'group'>,
-	run: FallbackRun<C, S>,
+	fallbackRun: FallbackRun<C, S>,
 	word: string,
 ): boolean {
 	return (
-		isRootWord(run, word)
-		|| verbsOf(group, run.commands).some(verb => nameOf(verb) === word)
+		isRootWord(fallbackRun, word)
+		|| verbsOf(group, fallbackRun.commands).some(
+			verb => nameOf(verb) === word,
+		)
 	);
 }
 
@@ -117,14 +119,14 @@ function purposeOf(
 
 function reachedAt<C extends Context, S>(
 	fallback: Pick<Fallback<C>, 'group'>,
-	run: FallbackRun<C, S>,
+	fallbackRun: FallbackRun<C, S>,
 	argv: readonly string[],
 ): Reached | undefined {
-	const at = landedAt(argv, run.valued);
+	const at = landedAt(argv, fallbackRun.valued);
 	const words = at.map(index => argv[index] ?? '');
 	const [head] = words;
 	const completing = head === COMPLETION;
-	const lead = leadOf(completing, head, run.builderLeaf);
+	const lead = leadOf(completing, head, fallbackRun.builderLeaf);
 	const word = words[lead];
 	const index = at[lead];
 	if (
@@ -132,18 +134,18 @@ function reachedAt<C extends Context, S>(
 		|| index === undefined
 		|| argv[index] === '--'
 		|| (completing && lead === words.length - 1)
-		|| taken(fallback, run, word)
+		|| taken(fallback, fallbackRun, word)
 	)
 		return undefined;
-	const purpose = purposeOf(completing, lead, run.read, argv);
+	const purpose = purposeOf(completing, lead, fallbackRun.read, argv);
 	// One computation with the routed view's, so the two never disagree.
 	const { screens, landed } = routedOf({
 		argv,
-		commands: run.commands,
-		reader: { read: run.read, valued: run.valued },
-		builderLeaf: run.builderLeaf,
+		commands: fallbackRun.commands,
+		reader: { read: fallbackRun.read, valued: fallbackRun.valued },
+		builderLeaf: fallbackRun.builderLeaf,
 		purpose,
-		onTerminal: run.onTerminal,
+		onTerminal: fallbackRun.onTerminal,
 	});
 	const after = landed.find(landedWord => landedWord.at > index);
 	const next =
@@ -154,7 +156,7 @@ function reachedAt<C extends Context, S>(
 		site: {
 			next: next?.word,
 			purpose,
-			onTerminal: run.onTerminal,
+			onTerminal: fallbackRun.onTerminal,
 			screens,
 		},
 	};
@@ -264,15 +266,15 @@ async function completedPast<C extends Context, S>(
  */
 export async function fallenBack<C extends Context, S>(
 	fallback: Fallback<C, unknown, S>,
-	reading: FallbackRun<C, S>,
+	fallbackRun: FallbackRun<C, S>,
 	argv: readonly string[],
 ): Promise<FellBack | undefined> {
-	const reached = reachedAt(fallback, reading, argv);
+	const reached = reachedAt(fallback, fallbackRun, argv);
 	if (!reached) {
 		const word =
 			argv[0] === COMPLETION
 				? undefined
-				: optionFirst(argv, reading.valued, reading.globals);
+				: optionFirst(argv, fallbackRun.valued, fallbackRun.globals);
 		return word === undefined
 			? undefined
 			: {
@@ -286,7 +288,7 @@ export async function fallenBack<C extends Context, S>(
 	const { word, span, site } = reached;
 
 	const into = (rewrite: Rewrite) =>
-		rewritten(fallback, reading.commands, argv, span, rewrite);
+		rewritten(fallback, fallbackRun.commands, argv, span, rewrite);
 
 	// A rewrite that consumes the next word where there is none.
 	const short = ({ consumesNext }: Rewrite) =>
@@ -296,7 +298,7 @@ export async function fallenBack<C extends Context, S>(
 		const rewrite = await completedPast(
 			fallback,
 			word,
-			reading.run,
+			fallbackRun.run,
 			site.next,
 		);
 		return !rewrite || short(rewrite)
@@ -305,7 +307,7 @@ export async function fallenBack<C extends Context, S>(
 	}
 	let ctx: C;
 	try {
-		ctx = reading.context();
+		ctx = fallbackRun.context();
 	} catch (error) {
 		if (!(error instanceof Refusal)) throw error;
 		return {
@@ -318,7 +320,12 @@ export async function fallenBack<C extends Context, S>(
 			},
 		};
 	}
-	const looked = await fallback.lookup(word, ctx, site, reading.run);
+	const looked = await fallback.lookup(
+		word,
+		ctx,
+		site,
+		fallbackRun.run,
+	);
 	if ('words' in looked) {
 		if (short(looked))
 			throw new Error(
