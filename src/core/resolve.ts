@@ -54,7 +54,7 @@ export interface WordsRead {
 }
 
 /** What one run's invocation reports to the run that made it. */
-interface Run {
+interface Invoked {
 	readonly flush: () => void;
 	read?: WordsRead;
 }
@@ -64,7 +64,7 @@ const SETTLERS = new WeakMap<
 	(ctx: Context) => Promise<unknown>
 >();
 
-const RUNS = new WeakMap<Invocation, Run>();
+const INVOKED = new WeakMap<Invocation, Invoked>();
 
 /** A value standing for a word left out, which `settle` resolves. */
 export function pending<T>(
@@ -136,7 +136,7 @@ export function invocationOf(
 			due ||= completing;
 		},
 	};
-	RUNS.set(invocation, {
+	INVOKED.set(invocation, {
 		flush: () => {
 			if (!due) return;
 			due = false;
@@ -151,17 +151,17 @@ export const reading = (
 	invocation: Invocation,
 	read: WordsRead,
 ): void => {
-	const run = RUNS.get(invocation);
-	if (run !== undefined) run.read = read;
+	const invoked = INVOKED.get(invocation);
+	if (invoked !== undefined) invoked.read = read;
 };
 
 /** Writes `invocation`'s completed line, if one is due. */
 export const flushCompleted = (invocation: Invocation): void =>
-	RUNS.get(invocation)?.flush();
+	INVOKED.get(invocation)?.flush();
 
 /** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>
-	RUNS.get(invocation)?.read?.ended(invocation.words)
+	INVOKED.get(invocation)?.read?.ended(invocation.words)
 	?? invocation.words.includes(OPTIONS_END);
 
 /**
@@ -216,7 +216,7 @@ export function operandSpliced(
 	{ word, completes }: Resolution,
 ): void {
 	invocation.splice(
-		RUNS.get(invocation)?.read?.operandAt(invocation.words, name)
+		INVOKED.get(invocation)?.read?.operandAt(invocation.words, name)
 			?? invocation.words.length,
 		quoted(word),
 		completes,
