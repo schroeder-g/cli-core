@@ -11,6 +11,7 @@ import { argument } from '@optique/core/primitives';
 import { copyOf } from '../../args/copy.ts';
 import { choiceWord } from '../../args/offers.ts';
 import type { OfferRequest, OfferSource } from '../../args/offers.ts';
+import { COMPLETION_BUDGET } from '../../index.ts';
 import { candidates } from '../../testing/index.ts';
 import { builders } from '../tree/builders.ts';
 import type { Context } from '../command.ts';
@@ -134,6 +135,15 @@ describe('a completion request', () => {
 			startedAt: Date.now() - 110,
 		});
 		expect(names(late.stdout)).not.toContain('T05');
+	});
+
+	test('gives a suggester COMPLETION_BUDGET past the start where the program names no budget', async () => {
+		const { asked, source } = recording();
+		const startedAt = Date.now() - 20;
+		await completing(picking(source), ['pick', ''], { startedAt });
+		expect(asked.map(({ deadline }) => deadline)).toEqual([
+			startedAt + COMPLETION_BUDGET,
+		]);
 	});
 
 	test('asks nothing once its deadline has passed', async () => {

@@ -94,6 +94,7 @@ export type { ProgramRun, StateFactory } from './core/run.ts';
 export * from './core/store.ts';
 export * from './core/stdin.ts';
 export * from './core/streams.ts';
+export { COMPLETION_BUDGET } from './core/surroundings.ts';
 export type {
 	CompletionSpec,
 	Surroundings,
