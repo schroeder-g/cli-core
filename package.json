@@ -65,6 +65,7 @@
 		"provenance": true
 	},
 	"scripts": {
+		"api": "bun tools/api/snapshot.ts",
 		"build": "rm -rf dist && tsc -p tsconfig.build.json",
 		"consumer": "./tools/consumer/check.sh",
 		"format": "oxfmt",

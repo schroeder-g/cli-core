@@ -43,7 +43,7 @@ const EXITS = [
 	{ code: 3, means: 'held' },
 ];
 
-const GLOBALS: FieldDescription[] = [
+const GLOBALS: [FieldDescription, ...FieldDescription[]] = [
 	{
 		kind: 'flag',
 		names: ['--dry-run'],

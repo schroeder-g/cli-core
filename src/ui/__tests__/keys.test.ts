@@ -305,7 +305,7 @@ describe('hintsWithin', () => {
 });
 
 describe('hintsFitting', () => {
-	const line: readonly Hint[] = [
+	const line: readonly [Hint, Hint, Hint, Hint, Hint] = [
 		['a', 'one'],
 		['b', 'two'],
 		['enter', 'runs'],

@@ -257,7 +257,7 @@ export function defineConfig<
 	): string => locate(path, env).file;
 
 	const sourceOf = (key: keyof V & string): Source => {
-		const variable: Variable<I> = variables[key];
+		const variable: Variable<I> = variables[key]!;
 		return {
 			key: (variable.path as readonly string[]).join('.'),
 			variable: fullName(key),
