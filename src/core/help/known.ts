@@ -22,13 +22,12 @@ export const verbsAt = <C extends Context>(
 	commands: readonly CommandParser<C>[],
 	group: readonly string[] | undefined,
 ): string[] => {
-	const parser =
-		group === undefined ? undefined : commandAt(commands, group);
-	return parser === undefined
-		? []
-		: (membersOf(parser) ?? []).flatMap(member =>
+	const parser = group ? commandAt(commands, group) : undefined;
+	return parser
+		? (membersOf(parser) ?? []).flatMap(member =>
 				namesOf(member as CommandParser<never>),
-			);
+			)
+		: [];
 };
 
 /** What a run's refusal spells its operands from. */
@@ -61,7 +60,7 @@ async function scopedFor(
 		if (depth === 0) continue;
 		const above = site.slice(0, depth);
 		const spec = scopeOf(commandAt(commands, above))?.spec;
-		if (spec === undefined) continue;
+		if (!spec) continue;
 		const word = words.get(siteKey(above));
 		const parsed =
 			word === undefined
@@ -95,7 +94,7 @@ export async function knownAt<C extends Context>(
 	for (const site of sites) {
 		const [top] = site;
 		let commands = trees.get(top);
-		if (commands === undefined) {
+		if (!commands) {
 			const deepest = sites.findLast(other => other[0] === top) ?? site;
 			({ commands } = await load(deepest, false));
 			trees.set(top, commands);
@@ -103,16 +102,15 @@ export async function knownAt<C extends Context>(
 		const parser = commandAt(commands, site);
 		const fill = scopeOf(parser)?.spec.operand.fill;
 		const held = commands as readonly CommandParser<never>[];
-		const answer =
-			fill === undefined
-				? undefined
-				: await (async () => {
-						base ??= { ...context(), ...ASKS_NOTHING };
-						return fill(await scopedFor(held, site, words, base));
-					})().catch((error: unknown): undefined => {
-						if (!(error instanceof Refusal)) throw error;
-						return;
-					});
+		const answer = fill
+			? await (async () => {
+					base ??= { ...context(), ...ASKS_NOTHING };
+					return fill(await scopedFor(held, site, words, base));
+				})().catch((error: unknown): undefined => {
+					if (!(error instanceof Refusal)) throw error;
+					return;
+				})
+			: undefined;
 		if (answer !== undefined) words.set(siteKey(site), answer);
 		known.set(siteKey(site), {
 			fill: answer,

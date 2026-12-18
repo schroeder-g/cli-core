@@ -40,7 +40,7 @@ const nearSpellings = <C extends Context>(
 	const { commands } = tree;
 	const landed = landing(commands, words);
 	const run = refusedRun(compiled, tree, words, landed);
-	if (run === undefined) return [];
+	if (!run) return [];
 	const leaves = leavesOf(commands);
 	const after = words.slice(landed.read + 1);
 	const lines = commandsNear(run).map(near => {
@@ -139,12 +139,11 @@ export async function helped<C extends Context, S>(
 	// A `--` that quotes an operand ends no options: one past it counts.
 	const json = flagsJson(options, valued);
 	const words = helpWords(read, argv, HELP_ASIDES);
-	if (words === undefined) {
+	if (!words) {
 		if (!json || !flagsHelp(options, valued)) return undefined;
 		const tree = await whole(stood);
 		const landed = landing(tree.commands, stood);
-		if (landed.read < stood.length && leafOf(landed) === undefined)
-			return undefined;
+		if (landed.read < stood.length && !leafOf(landed)) return undefined;
 		write.out(
 			JSON.stringify(
 				await described(tree, leavesUnder(tree, landed.path)),

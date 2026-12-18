@@ -45,7 +45,7 @@ function edits(a: string, b: string): number {
 				&& a[i - 1] === b[j - 2]
 				&& a[i - 2] === b[j - 1];
 			const row = rows[i];
-			if (row !== undefined)
+			if (row)
 				row[j] = Math.min(
 					at(i - 1, j) + 1,
 					at(i, j - 1) + 1,
@@ -356,8 +356,7 @@ function isReadWith(
 ): boolean {
 	const { argv, stands, landing, leaf } = run;
 	const first = stands[landing.read];
-	if (leaf === undefined || first === undefined || at < first)
-		return true;
+	if (!leaf || first === undefined || at < first) return true;
 	const { valued } = run.options(landing.path);
 
 	const takesNext = (index: number): boolean => {
@@ -499,9 +498,9 @@ const filled = (
 function misplaced(run: RefusedRun): Misplaced | undefined {
 	const { argv, stands, landing, leaf } = run;
 	const site = landing.operands.at(-1);
-	if (site === undefined) return undefined;
+	if (!site) return undefined;
 	const { word: typed } = site;
-	if (leaf !== undefined) {
+	if (leaf) {
 		const at = refusedAt(run);
 		const word = at === undefined ? undefined : argv[at];
 		return at === undefined
@@ -538,7 +537,7 @@ function moved(
 		const here = left.find(
 			other => stands[groupNameAt(other)] === index,
 		);
-		if (here === undefined) return [];
+		if (!here) return [];
 		return here === site
 			? operandShown(site, operandWords(word, verbs))
 			: filled(here, known);
@@ -580,7 +579,7 @@ function inFull(
 			other => siteKey(other.group) === key,
 		);
 		return given?.word === undefined
-			|| (verb !== undefined && siteKey(verb.group) === key)
+			|| (verb && siteKey(verb.group) === key)
 			? undefined
 			: operandShown(given, operandWords(given.word, [], given.quoted));
 	};
@@ -589,7 +588,7 @@ function inFull(
 
 	return found.map(({ path, operands }) => ({
 		sites: operands
-			.filter(({ group }) => typed(group) === undefined)
+			.filter(({ group }) => !typed(group))
 			.map(({ group }) => group),
 		spell: known =>
 			[
@@ -599,9 +598,9 @@ function inFull(
 					const site = operands.find(
 						({ group }) => group.length === depth + 1,
 					);
-					return site === undefined
-						? [name]
-						: [name, ...(typed(site.group) ?? filled(site, known))];
+					return site
+						? [name, ...(typed(site.group) ?? filled(site, known))]
+						: [name];
 				}),
 				...shown(lineOf(run, path, toward), rest),
 			].join(' '),
@@ -618,7 +617,7 @@ export function commandsNear(
 	const at = refusedAt(run);
 	const word = at === undefined ? undefined : run.argv[at];
 	if (word === undefined || isFlag(word)) return [];
-	if (run.leaf !== undefined || word === OPTIONS_END) return [];
+	if (run.leaf || word === OPTIONS_END) return [];
 	const named = run.leaves.filter(({ names }) => names.includes(word));
 	return named.length > 0 ? named : nearCommands(run, word);
 }
@@ -634,7 +633,7 @@ function spellingsOf(
 			wrong.at,
 			wrong.site,
 		);
-	if (wrong !== undefined) return [moved(run, wrong)];
+	if (wrong) return [moved(run, wrong)];
 	const at = refusedAt(run);
 	const word = at === undefined ? undefined : run.argv[at];
 	if (at === undefined || word === undefined) return [];

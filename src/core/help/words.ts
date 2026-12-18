@@ -17,6 +17,4 @@ export const reached = <C extends Context>(
 	placed: { readonly path: readonly string[] } | undefined,
 	landed: Landing<C>,
 ) =>
-	asked === undefined
-		? (placed?.path ?? landed.path)
-		: landing(commands, asked).path;
+	asked ? landing(commands, asked).path : (placed?.path ?? landed.path);

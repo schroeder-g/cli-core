@@ -186,7 +186,7 @@ export const closedFor = <C extends Context, T>(
 		program,
 		lists => closingOf(spec, lists ? listing : 'leaf'),
 		atRoot ? (config.variables ?? []) : [],
-		atRoot && spec.version !== undefined,
+		atRoot && !!spec.version,
 	);
 };
 

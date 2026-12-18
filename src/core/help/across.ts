@@ -47,7 +47,7 @@ export function helpPastOperands<C extends Context>({
 	const asked = named ?? words;
 	const at = landing(commands, asked);
 	if (at.operands.length === 0) return undefined;
-	const lead = named === undefined ? 0 : 1;
+	const lead = named ? 1 : 0;
 	const landedOn = new Set(
 		landedAt(argv, valued).slice(0, lead + at.read),
 	);
@@ -55,7 +55,7 @@ export function helpPastOperands<C extends Context>({
 		at,
 		words: asked,
 		past: argv.filter((_, index) => !landedOn.has(index)),
-		asked: named !== undefined,
+		asked: !!named,
 	};
 }
 
@@ -107,11 +107,8 @@ export async function helpAcross<C extends Context>(
 	const refuse = (message: string, shown: string) =>
 		write.misused(tree, path, { message, detail: [], try: [] }, shown);
 
-	const leaf =
-		command !== undefined && membersOf(command) === undefined
-			? command
-			: undefined;
-	if (leaf !== undefined) {
+	const leaf = command && !membersOf(command) ? command : undefined;
+	if (leaf) {
 		if (
 			await refusedPast(options, write.globals, leaf, helping, refuse)
 		)

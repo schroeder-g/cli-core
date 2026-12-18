@@ -166,7 +166,7 @@ const namedOf = (field: Field): FieldDescription => {
 			...(metavar === undefined ? {} : { metavar }),
 			required: field.required,
 		};
-	if (field.operand !== undefined)
+	if (field.operand)
 		return {
 			kind: 'operand',
 			metavar: metavar ?? '',
@@ -188,7 +188,7 @@ const fieldOf = (field: Field): FieldDescription => {
 	return {
 		...named,
 		...(description === '' ? {} : { description }),
-		...(choices === undefined ? {} : { choices: [...choices] }),
+		...(choices ? { choices: [...choices] } : {}),
 		...(staticDefault === undefined ? {} : { default: staticDefault }),
 		...(field.computedDefault === true ? { computed: true } : {}),
 		required,
@@ -207,18 +207,18 @@ const effectsDescribed = ({
 	writes,
 	flags,
 }: Effects<string, string>): EffectsDescription => ({
-	...(reads === undefined ? {} : { reads: [...reads] }),
-	...(writes === undefined ? {} : { writes: writesDescribed(writes) }),
-	...(flags === undefined
-		? {}
-		: {
+	...(reads ? { reads: [...reads] } : {}),
+	...(writes ? { writes: writesDescribed(writes) } : {}),
+	...(flags
+		? {
 				flags: Object.fromEntries(
 					flagWrites(flags).map(([flag, under]) => [
 						flag,
 						writesDescribed(under),
 					]),
 				),
-			}),
+			}
+		: {}),
 });
 
 /** A field's name: its flag names joined by `between`, else its metavar. */
@@ -238,7 +238,7 @@ const groupsUnder = (
 ): GroupDescription[] =>
 	members.flatMap(parser => {
 		const inside = membersOf(parser);
-		if (inside === undefined) return [];
+		if (!inside) return [];
 		const [name = '', ...aliases] = namesOf(parser);
 		const path = [...above, name];
 		return [
@@ -246,7 +246,7 @@ const groupsUnder = (
 				path,
 				description: declaredDescription(parser) ?? '',
 				...(aliases.length === 0 ? {} : { aliases }),
-				screen: screenAt(commands, path) !== undefined,
+				screen: !!screenAt(commands, path),
 			},
 			...groupsUnder(commands, inside, path),
 		];
@@ -299,7 +299,7 @@ export async function described(
 				...(key === undefined ? {} : { key }),
 			}),
 		),
-		...(records === undefined ? {} : { records: [...records] }),
+		...(records ? { records: [...records] } : {}),
 		// In the order the root's page lists them.
 		globals: [
 			...globals.map(fieldOf),
@@ -313,7 +313,7 @@ export async function described(
 		leaves: await Promise.all(
 			leaves.map(async (leaf): Promise<LeafDescription> => {
 				const found = commandAt(commands, leaf.path);
-				if (found === undefined)
+				if (!found)
 					throw new TypeError(
 						`described: \`${leaf.path.join(' ')}\` is no leaf of the tree it was given`,
 					);
@@ -337,9 +337,7 @@ export async function described(
 						? { core: true }
 						: {}),
 					fields: [...operands, ...own].map(fieldOf),
-					...(effects === undefined
-						? {}
-						: { effects: effectsDescribed(effects) }),
+					...(effects ? { effects: effectsDescribed(effects) } : {}),
 				};
 			}),
 		),
@@ -351,9 +349,7 @@ const recordsAt = (
 	path: readonly string[],
 ): string[] => {
 	const found = commandAt(commands, path);
-	return recordsOf(
-		(found === undefined ? undefined : effectsOf(found)) ?? {},
-	);
+	return recordsOf((found ? effectsOf(found) : undefined) ?? {});
 };
 
 /**
@@ -365,12 +361,11 @@ export const assertKept = (
 	commands: Whole['commands'],
 	records: readonly string[] | undefined,
 ): void => {
-	if (records === undefined) return;
+	if (!records) return;
 	for (const { path } of leavesOf(commands)) {
 		const found = commandAt(commands, path);
-		const effects = found === undefined ? undefined : effectsOf(found);
-		if (effects !== undefined)
-			assertDeclares(path.join(' '), effects, records);
+		const effects = found ? effectsOf(found) : undefined;
+		if (effects) assertDeclares(path.join(' '), effects, records);
 	}
 };
 
@@ -423,7 +418,7 @@ export async function describeProgram<
 	S = undefined,
 >(program: DefinedProgram<C, T, R, S>): Promise<ProgramDescription<R>> {
 	const load = WHOLE.get(program);
-	if (load === undefined)
+	if (!load)
 		throw new TypeError(
 			'describeProgram: not the object program() answered. A copy or a wrapper of a program cannot be described; pass the program itself.',
 		);

@@ -68,7 +68,7 @@ export function refusedRun<C extends Context>(
 	const read = new Map<string, Options>();
 	const also = [
 		...HELP_FLAGS,
-		...(spec.version !== undefined && mistypesRoot(spec, argv, stands)
+		...(spec.version && mistypesRoot(spec, argv, stands)
 			? [VERSION_OPTION]
 			: []),
 	];
@@ -80,25 +80,19 @@ export function refusedRun<C extends Context>(
 		stands,
 		landing: landed,
 		// Past its name: a leaf's usage opens on the command itself.
-		leaf:
-			leaf === undefined
-				? undefined
-				: { words: wordsTaken(leaf.usage.slice(1)) },
+		leaf: leaf ? { words: wordsTaken(leaf.usage.slice(1)) } : undefined,
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
 		options: path => {
 			const key = siteKey(path);
 			const at = commandAt(commands, path);
-			const own =
-				at === undefined || membersOf(at) !== undefined
-					? undefined
-					: at.usage;
+			const own = !at || membersOf(at) ? undefined : at.usage;
 			const found =
 				read.get(key)
 				?? optionsOf(
 					[...(own ?? []), ...globals],
 					also,
 					// A routed leaf may be its stand-in, which reads nothing.
-					own !== undefined && !isRouted(spec.commands, path),
+					!!own && !isRouted(spec.commands, path),
 				);
 			read.set(key, found);
 			return found;
@@ -194,7 +188,7 @@ export function usageRefusals<C extends Context, S>(
 		misused,
 		unparsed: (tree, opened, landed) => async (message, shown) => {
 			const run = refusedRun(compiled, tree, argv, landed);
-			if (run === undefined)
+			if (!run)
 				return misused(tree, opened, { message, detail: [] }, shown);
 			const read = refusalOf(run);
 			const refusal = {
@@ -212,19 +206,16 @@ export function usageRefusals<C extends Context, S>(
 			if (
 				find !== undefined
 				&& refusal.try.length === 0
-				&& run.leaf === undefined
+				&& !run.leaf
 				&& run.stands[landed.read] !== undefined
 			)
 				write.err(find);
 		},
 		displaced: async (tree, opened, landed) => {
-			if (
-				landed.operands.at(-1)?.word === undefined
-				|| leafOf(landed) !== undefined
-			)
+			if (landed.operands.at(-1)?.word === undefined || leafOf(landed))
 				return;
 			const run = refusedRun(compiled, tree, argv, landed);
-			const read = run === undefined ? undefined : refusalOf(run);
+			const read = run ? refusalOf(run) : undefined;
 			if (read?.wrong?.kind !== 'verb') return;
 			const error = unexpected(options, read.wrong.site.word);
 			await misused(

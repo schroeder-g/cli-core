@@ -67,7 +67,7 @@ function withOperands<C extends Context>(
 		at++;
 		prefix.push(term);
 		const read = above.find(({ group }) => group.length === at);
-		if (read !== undefined)
+		if (read)
 			prefix.push({
 				type: 'optional',
 				terms: [{ type: 'argument', metavar: read.metavar }],
@@ -88,8 +88,7 @@ export async function pageAcross<C extends Context>(
 	landed: Landing<C>,
 ): Promise<string> {
 	const doc = await getDocPage(program, [...landed.path]);
-	if (doc === undefined)
-		throw new Error(`no help page at ${landed.path.join(' ')}`);
+	if (!doc) throw new Error(`no help page at ${landed.path.join(' ')}`);
 	const { colors, maxWidth, format } = formatting(options);
 	const shown: DocPageFormatOptions = {
 		messageFormatter: options.messageFormatter,

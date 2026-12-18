@@ -65,7 +65,7 @@ const refusalDocument = <S>(
 ): string | undefined => {
 	const own = () => JSON.stringify(errorJson(report));
 
-	if (refusalJson === undefined) return own();
+	if (!refusalJson) return own();
 	try {
 		// Nothing is the text of `undefined`, whatever the signature says.
 		return JSON.stringify(refusalJson(report, thrown, run));
