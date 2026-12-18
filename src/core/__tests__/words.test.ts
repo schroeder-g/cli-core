@@ -13,7 +13,7 @@ import type { Run, Step } from '../../testing/index.ts';
 import type { LandedWord, Routed } from '../../index.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { ProgramSpec, RunProgramOptions } from '../program.ts';
 import type { Purpose } from '../routes.ts';
 import type { ProgramRun } from '../run.ts';
 import { config } from './fixture.ts';
@@ -357,12 +357,18 @@ describe('a rewrite that throws', () => {
 
 /**
  * `hooked`'s program, `fx spec SPEC show` with a screen at `spec SPEC`
- * and `fx task TASK show`, whose `words` records each routed view it is
- * handed and leaves the argv as given.
+ * and `fx task TASK show`, or `commands` where given, whose `words`
+ * records each routed view it is handed and leaves the argv as given.
  */
-function viewing() {
+function viewing(
+	commands?: ProgramSpec<RunContext, FixtureConfig>['commands'],
+) {
 	const views: Routed[] = [];
 	const program = hooked(() => Promise.resolve(0), undefined, {
+		// Its own commands hold no `spec` for the fallback to read.
+		...(commands === undefined
+			? {}
+			: { commands, fallback: undefined }),
 		words: (argv, _run, routed) => {
 			views.push(routed);
 			return argv;
@@ -439,20 +445,15 @@ describe('the routed view says whether a screen opens', () => {
 
 		expect(await screens(['spec', 'x@T1'], true)).toEqual([true]);
 		expect(await screens(['spec', 'x@T1'], false)).toEqual([false]);
-		for (const tty of [true, false]) {
-			expect(await screens(['spec', 'x@T1', '--dry-run'], tty)).toEqual(
-				[false],
-			);
-			expect(await screens(['spec', 'x@T1', '--help'], tty)).toEqual([
-				false,
-			]);
-			expect(await screens(['help', 'spec', 'x@T1'], tty)).toEqual([
-				false,
-			]);
-			expect(
-				await screens(['spec', 'x@T1', '--dry-run', '--help'], tty),
-			).toEqual([false]);
-		}
+		for (const argv of [
+			['spec', 'x@T1', '--dry-run'],
+			['spec', 'x@T1', '--help'],
+			['help', 'spec', 'x@T1'],
+			// Help asked past a `--` that quotes the operand.
+			['spec', '--', '-x', '--help'],
+			['spec', '--', '-x', '-h'],
+		])
+			expect(await screens(argv, true)).toEqual([false]);
 	});
 
 	test("the routed view says whether a screen opens: true for a leaf's run on a terminal too", async () => {
@@ -488,6 +489,49 @@ describe('the routed view leaves the completed word out', () => {
 			purpose: 'complete',
 			landed: [word('help', 0), word('spec', 1), word('x@T1', 3, true)],
 			lead: 1,
+		});
+	});
+});
+
+/** `deploy apply [--env ENV]`. */
+const deploy = () =>
+	root.group({
+		name: 'deploy',
+		description: 'Deploy.',
+		commands: [
+			root.leaf({
+				name: 'apply',
+				description: 'Apply.',
+				args: object({
+					env: optional(option('--env', string({ metavar: 'ENV' }))),
+				}),
+				plan: () => ({ readOnly: true, run: () => 0 }),
+			}),
+		],
+	});
+
+describe("a routed leaf's options in the view", () => {
+	test("a routed leaf's options in the view: only those known before the routes load", async () => {
+		const argv = ['deploy', 'apply', '--env', 'staging'];
+		const [inline] = await viewing([deploy()]).seen(argv);
+		expect(inline).toMatchObject({
+			landed: [word('deploy', 0), word('apply', 1)],
+			options: ['--env', 'staging'],
+		});
+		const [routed] = await viewing([
+			{
+				name: 'deploy',
+				description: 'Deploy.',
+				group: {
+					members: [{ name: 'apply', description: 'Apply.' }],
+					whole: deploy,
+				},
+			},
+		]).seen(argv);
+		// The stand-in leaf declares no option, so `staging` lands.
+		expect(routed).toMatchObject({
+			landed: [word('deploy', 0), word('apply', 1), word('staging', 3)],
+			options: ['--env'],
 		});
 	});
 });

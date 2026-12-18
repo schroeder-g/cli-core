@@ -109,7 +109,7 @@ export const flagged =
 export const flagsHelp = flagged(HELP_FLAGS);
 
 /** The tokens before `--`, the only ones the reader reads. */
-const beforeTerminator = (
+export const beforeTerminator = (
 	argv: readonly string[],
 ): readonly string[] =>
 	argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
@@ -166,6 +166,12 @@ export interface ArgvReader {
 	 * help command.
 	 */
 	readonly wantsHelp: (argv: readonly string[]) => boolean;
+}
+
+/** A reader of an argv, and the options whose next token is their value. */
+export interface Reading {
+	readonly read: ArgvReader;
+	readonly valued: ReadonlySet<string>;
 }
 
 /**
