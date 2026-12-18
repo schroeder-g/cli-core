@@ -2,7 +2,7 @@ import type { DocEntry } from '@optique/core/doc';
 import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import type { LandedOperand, Landing } from './builders.ts';
-import { OPTIONS_END } from './landed.ts';
+import { groupNameAt, OPTIONS_END, wordAt } from './landed.ts';
 import type { Leaf } from './leaves.ts';
 import { isMarkedSecret } from './marks.ts';
 import { shellWord } from './plan.ts';
@@ -475,9 +475,9 @@ function argvShown(
 	unsureAt?: number,
 ): string[] {
 	const sealed = new Map(
-		run.landing.operands.flatMap(({ word, at, quoted, metavar }) =>
-			word !== undefined && namesSecret([], metavar)
-				? [[run.stands[quoted ? at + 1 : at], `<${metavar}>`] as const]
+		run.landing.operands.flatMap(site =>
+			site.word !== undefined && namesSecret([], site.metavar)
+				? [[run.stands[wordAt(site)], `<${site.metavar}>`] as const]
 				: [],
 		),
 	);
@@ -689,7 +689,9 @@ function moved(
 	);
 
 	const after = (index: number, known: Knowns): string[] => {
-		const here = left.find(other => stands[other.at - 1] === index);
+		const here = left.find(
+			other => stands[groupNameAt(other)] === index,
+		);
 		if (here === undefined) return [];
 		return here === site
 			? operandShown(site, operandWords(word, verbs))

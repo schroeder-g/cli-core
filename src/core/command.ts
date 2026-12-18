@@ -74,8 +74,11 @@ export interface Invocation {
 	readonly words: readonly string[];
 	/**
 	 * Where in `words` the first word after the leaf's name stands,
-	 * re-read on each access; the words' length before the run reads its
-	 * tree. A spread copies the value it reads then.
+	 * re-read on each access. Where the words reach no leaf, a group's
+	 * screen say, it is the index after the last command name read, that
+	 * group's, its typed operand's own index. It is the words' length
+	 * before the run reads its tree, and where the words name no command.
+	 * A spread copies the value it reads then.
 	 */
 	readonly leafAt: number;
 	/**
@@ -85,8 +88,10 @@ export interface Invocation {
 	 */
 	readonly operands: readonly InvokedOperand[];
 	/**
-	 * Inserts `words` at `at`; `completes` makes the run's completed line
-	 * due, unless it is already written.
+	 * Inserts `words` at `at`, as they are given; `completes` makes the
+	 * run's completed line due, unless it is already written. A word
+	 * starting with `-` reads as an option unless a `--` goes in ahead of
+	 * it: an operand's word picked as `-b` is spliced as `['--', '-b']`.
 	 */
 	splice(
 		at: number,
@@ -114,7 +119,8 @@ export interface InvokedOperand {
 	readonly word: string | undefined;
 	/**
 	 * Where in `words` its word stands, past a quoting `--`, or where a
-	 * word for it goes: after its group's name.
+	 * word for it goes: after its group's name. A word spliced there that
+	 * starts with `-` goes in behind a `--`, as `splice` says.
 	 */
 	readonly at: number;
 }
