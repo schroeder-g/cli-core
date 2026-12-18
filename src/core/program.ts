@@ -29,6 +29,7 @@ import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 import { noop } from 'es-toolkit/function';
+import { isEqual } from 'es-toolkit/predicate';
 
 import { copyOf, overriding } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
@@ -324,6 +325,22 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	 */
 	readonly fallback?: Fallback<C, unknown, S>;
 	/**
+	 * Rewrites each argv a caller hands in, globals included, before it
+	 * is routed: `run`'s, a screen's `program.run` and the builder's
+	 * assembled form, once each, never an argv cli-core derives. A
+	 * completion request hands it the words between the shell and the
+	 * word being completed, which stays as typed. `purpose` is what
+	 * routing first reads of the argv as handed in. A screen's and the
+	 * builder's re-run hand it the run's globals as it rewrote them, so
+	 * it must leave its own answer as it is. A `Refusal` it throws ends
+	 * the run as a refusal; any other throw exits 1.
+	 */
+	readonly words?: (
+		argv: readonly string[],
+		run: ProgramRun<S>,
+		purpose: Purpose,
+	) => readonly string[];
+	/**
 	 * `false` prints `Find a command: <name> help <word>` on no help page
 	 * and after no refusal, and `Every command: …` on no root page;
 	 * `help <word>` and `help --all` still answer.
@@ -568,6 +585,14 @@ interface Compiled<C extends Context, T, S = undefined> {
 		argv: readonly string[],
 		onTerminal: boolean,
 	) => Promise<Loaded<C>>;
+	/**
+	 * What `argv`'s words ask of the commands they name, as `load` first
+	 * reads them, before any route loads.
+	 */
+	readonly routing: (
+		argv: readonly string[],
+		onTerminal: boolean,
+	) => { readonly purpose: Purpose };
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
 	/**
@@ -608,7 +633,12 @@ type Hooked<C extends Context, T, S> = Pick<
 /** A spec less the hooks a run is handed to: what its helpers read. */
 type Said<C extends Context> = Omit<
 	ProgramSpec<C, unknown>,
-	'refusal' | 'refusalJson' | 'session' | 'fallback' | typeof STATE
+	| 'refusal'
+	| 'refusalJson'
+	| 'session'
+	| 'fallback'
+	| 'words'
+	| typeof STATE
 >;
 
 /**
@@ -1970,31 +2000,102 @@ interface Reentered<C extends Context> {
 }
 
 /**
- * One run of `argv`, its suggesters in the run's surroundings; the
- * builder's argv runs again under the program and the session it was
- * assembled in.
+ * A completion request's command and shell, and the words after them,
+ * the last the one being completed; none for an argv that asks none.
  */
-const runWith = <C extends Context, T, S>(
+const completionOf = (argv: readonly string[]) =>
+	asksCompletion(argv)
+		? { shell: argv.slice(0, 2), words: argv.slice(2) }
+		: undefined;
+
+/**
+ * `attempt` over the writers of a run started over `argv`, logging at
+ * the level its globals name and no completed line due, or the code
+ * what it threw ends the run on, a refusal reported as `json` asks.
+ */
+async function attempted<C extends Context, T, S, V>(
+	hooked: Hooked<C, T, S>,
+	argv: readonly string[],
+	json: boolean,
+	attempt: (write: RefusalWriters) => Awaitable<V>,
+): Promise<V | { readonly code: number }> {
+	const { writers } = await starting(hooked.spec, argv, hooked.run);
+	try {
+		return await attempt(writers);
+	} catch (error) {
+		return { code: ended(error, hooked, json, writers) };
+	}
+}
+
+/**
+ * `argv` as the program's `words` rewrites it, or the code what it
+ * threw ends the run on. A completion request's shell and the word it
+ * completes are kept as typed.
+ */
+async function rewritten<C extends Context, T, S>(
 	running: Running<C, T, S>,
 	argv: readonly string[],
+): Promise<
+	{ readonly argv: readonly string[] } | { readonly code: number }
+> {
+	const { spec, run } = running;
+	const { words } = spec;
+	if (words === undefined) return { argv };
+	const json = asksJson(spec, argv);
+	// What the rewrite logs, or what it throws, goes where the run's does.
+	return attempted(running, argv, json, () => {
+		const { purpose } = running.routing(
+			argv,
+			interactive(run, 'screen'),
+		);
+		const completion = completionOf(argv);
+		if (completion === undefined)
+			return { argv: words(argv, run, purpose) };
+		return {
+			argv: [
+				...completion.shell,
+				...words(completion.words.slice(0, -1), run, purpose),
+				...completion.words.slice(-1),
+			],
+		};
+	});
+}
+
+/**
+ * One run of the argv a caller handed in, as `words` rewrites it, its
+ * suggesters in the run's surroundings; the builder's argv runs again
+ * under the program and the session it was assembled in, over the tree
+ * it loaded unless the rewrite changed the argv.
+ */
+async function runWith<C extends Context, T, S>(
+	running: Running<C, T, S>,
+	given: readonly string[],
 	opts: RunProgramOptions<C, T, S>,
 	reentered?: Reentered<C>,
-): Promise<number> =>
-	surroundedBy(
+): Promise<number> {
+	const rewrite = await rewritten(running, given);
+	if ('code' in rewrite) return rewrite.code;
+	const { argv } = rewrite;
+	const carried =
+		reentered === undefined || isEqual(argv, given)
+			? reentered
+			: { ...reentered, loaded: undefined };
+	return surroundedBy(
 		{
 			env: running.run.env,
 			cwd: running.run.cwd,
 			budget: running.spec.completion?.budget ?? COMPLETION_BUDGET,
 			request:
-				reentered === undefined && asksCompletion(argv)
+				carried === undefined && asksCompletion(argv)
 					? {
 							startedAt: opts.startedAt ?? Date.now(),
 							warm: running.spec.completion?.warm,
 						}
 					: undefined,
 		},
-		() => noting(running, argv, opts, reentered),
+		() => noting(running, argv, opts, carried),
 	);
+}
 
 /**
  * Where the run's fallback takes `argv`: the argv it runs instead, or
@@ -2033,36 +2134,39 @@ async function versioned<C extends Context, T, S>(
 	const [word = argv.length] = landedAt(argv, valued);
 	const root = argv.slice(0, word);
 	if (!flagsVersion(root, valued)) return undefined;
-	const { writers: write } = await starting(spec, root, run);
 	const json = asksJson(spec, root, { valued });
-	try {
-		if (spec.version === undefined)
-			throw new Refusal(`${spec.name} declares no version`, {
-				try: commands.some(command =>
-					namesOf(command).includes(VERSION_COMMAND),
-				)
-					? [`${spec.name} ${VERSION_COMMAND}`]
-					: [],
-			});
-		const {
-			version,
-			...further
-		}: Record<string, string | boolean | undefined> =
-			await spec.version();
-		if (typeof version !== 'string')
-			throw new Failure(`${spec.name}'s version answered no version`);
-		if (json) write.out(JSON.stringify({ version, ...further }));
-		else
-			for (const [fact, value] of [
-				['version', version],
-				...Object.entries(further),
-			])
-				if (value !== undefined)
-					write.out(visibleText(`${fact}: ${value}`));
-		return 0;
-	} catch (error) {
-		return ended(error, { spec, run }, json, write);
-	}
+	const { code } = await attempted(
+		{ spec, run },
+		root,
+		json,
+		async write => {
+			if (spec.version === undefined)
+				throw new Refusal(`${spec.name} declares no version`, {
+					try: commands.some(command =>
+						namesOf(command).includes(VERSION_COMMAND),
+					)
+						? [`${spec.name} ${VERSION_COMMAND}`]
+						: [],
+				});
+			const {
+				version,
+				...further
+			}: Record<string, string | boolean | undefined> =
+				await spec.version();
+			if (typeof version !== 'string')
+				throw new Failure(`${spec.name}'s version answered no version`);
+			if (json) write.out(JSON.stringify({ version, ...further }));
+			else
+				for (const [fact, value] of [
+					['version', version],
+					...Object.entries(further),
+				])
+					if (value !== undefined)
+						write.out(visibleText(`${fact}: ${value}`));
+			return { code: 0 };
+		},
+	);
+	return code;
 }
 
 /**
@@ -2423,6 +2527,36 @@ function groupWord(
 }
 
 /**
+ * The leaf that opens the builder at the groups `groupNames` name. The
+ * builder opens at a group, so a program of leaves alone has no builder
+ * leaf: nothing for it to open at, and Optique refuses a choice over no
+ * names.
+ */
+const builderOf = (
+	builderLeaf: string,
+	groupNames: readonly string[],
+) =>
+	groupNames.length === 0
+		? []
+		: [
+				command(
+					builderLeaf,
+					object({
+						builder: multiple(
+							argument(groupWord(groupNames), {
+								description: doc(BUILDER_GROUP),
+							}),
+						),
+					}),
+					{
+						description: doc(
+							'Build a command interactively, at a group.',
+						),
+					},
+				),
+			];
+
+/**
  * A program over `config` and `spec`: its tree, with each lazy group's
  * placeholder or the group itself, and the run that parses an argv and
  * prints, runs or describes what the leaf planned.
@@ -2446,29 +2580,7 @@ function defineProgram<C extends Context, T, R extends string, S>(
 	const groupNames = commands.filter(isGroup).map(nameOf);
 	assertFallback(spec.name, spec.fallback, commands);
 
-	// The builder opens at a group, so a program of leaves alone has no
-	// builder leaf: nothing for it to open at, and Optique refuses a
-	// choice over no names.
-	const builder =
-		groupNames.length === 0
-			? []
-			: [
-					command(
-						builderLeaf,
-						object({
-							builder: multiple(
-								argument(groupWord(groupNames), {
-									description: doc(BUILDER_GROUP),
-								}),
-							),
-						}),
-						{
-							description: doc(
-								'Build a command interactively, at a group.',
-							),
-						},
-					),
-				];
+	const builder = builderOf(builderLeaf, groupNames);
 
 	/** The program over `held`, the root's own leaves among them. */
 	const rooted = (
@@ -2503,8 +2615,9 @@ function defineProgram<C extends Context, T, R extends string, S>(
 		readonly purpose: Purpose;
 		readonly words: readonly string[];
 	} => {
-		if (asksCompletion(argv)) {
-			const typed = argv.slice(2);
+		const completion = completionOf(argv);
+		if (completion !== undefined) {
+			const { words: typed } = completion;
 			return {
 				purpose: 'complete',
 				words: helpWords(read, typed) ?? read.landed(typed),
@@ -2621,6 +2734,7 @@ function defineProgram<C extends Context, T, R extends string, S>(
 		config,
 		commands,
 		load,
+		routing,
 		builderLeaf,
 		whole,
 		searched,
