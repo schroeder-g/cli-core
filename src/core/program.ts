@@ -1700,6 +1700,11 @@ async function helpAcross<C extends Context>(
 	return 0;
 }
 
+/** Loads the tree a run parses at `argv`. */
+type TreeLoader<C extends Context> = (
+	argv: readonly string[],
+) => Promise<Loaded<C>>;
+
 /** The program a screen opened by one run reaches. */
 function runningOf<C extends Context>({
 	options,
@@ -1719,7 +1724,7 @@ function runningOf<C extends Context>({
 	) => Program<C>;
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
-	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
+	readonly tree: TreeLoader<C>;
 	readonly at: readonly string[];
 	/** The run's globals, which every argv it runs again carries. */
 	readonly globals: readonly string[];
@@ -2279,10 +2284,10 @@ function contexts<C extends Context, T, S>(
 }
 
 /**
- * A run's two re-entries: `reenter` opens the builder over `loaded` at
- * `path` and runs the argv it assembles, and `opening` calls a screen
- * with its context and the program it reaches, each under this run's
- * program and session.
+ * A run's two re-entries, both in this run's session: `reenter` opens
+ * the builder over `loaded` at `path` and runs the argv the builder
+ * assembles, and `opening` calls a screen with its context and the
+ * program the screen reaches.
  */
 function reentries<C extends Context, T, S>({
 	running,
@@ -2297,16 +2302,20 @@ function reentries<C extends Context, T, S>({
 	readonly running: Running<C, T, S>;
 	readonly opts: RunProgramOptions<C, T, S>;
 	readonly argv: readonly string[];
-	readonly started: Pick<
-		Awaited<ReturnType<typeof starting<C>>>,
-		'invocation' | 'writers'
-	>;
+	/** The run's invocation, and its stderr line writer. */
+	readonly started: {
+		readonly invocation: Invocation;
+		readonly writers: Pick<Context, 'err'>;
+	};
 	readonly options: RunOptions;
-	readonly tree: (next: readonly string[]) => Promise<Loaded<C>>;
-	readonly made: Pick<
-		ReturnType<typeof contexts<C, T, S>>,
-		'session' | 'root' | 'contextOf' | 'lexical'
-	>;
+	readonly tree: TreeLoader<C>;
+	/** The run's session, root, context and lexical context. */
+	readonly made: {
+		readonly session: Session<C>;
+		readonly root: () => string;
+		readonly contextOf: (asked?: Asked) => C;
+		readonly lexical: (argv: readonly string[]) => C;
+	};
 	/** The argv's globals as the run reads them at the call. */
 	readonly typed: () => readonly string[];
 }) {
@@ -2457,7 +2466,8 @@ async function runIn<C extends Context, T, S>(
 			? load(next, terminal)
 			: Promise.resolve({ program: opts.program, commands });
 
-	// `typed` is read at each call, as the tree loaded reassigns it.
+	// `typed` is read at each call, since `runIn` reassigns it once the
+	// tree loads.
 	const { reenter, opening } = reentries({
 		running,
 		opts,
