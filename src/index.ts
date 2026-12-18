@@ -70,9 +70,9 @@ export {
 	BUILDER,
 	commands,
 	findCommandLine,
-	tryLines,
 	withGlobals,
 } from './core/program.ts';
+export { tryLines } from './core/help/report.ts';
 export type {
 	Commands,
 	CommandsOptions,
