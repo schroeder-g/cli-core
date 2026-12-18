@@ -3,7 +3,6 @@ import { Readable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
 import { merge, object, or } from '@optique/core/constructs';
-import type { SourceContext } from '@optique/core/context';
 import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
 import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
@@ -13,7 +12,6 @@ import {
 	optional,
 	withDefault,
 } from '@optique/core/modifiers';
-import type { FluentParser } from '@optique/core/modifiers';
 import type { Mode, Parser } from '@optique/core/parser';
 import {
 	argument,
@@ -39,6 +37,16 @@ import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
 import { offeringFlags } from './completion.ts';
 import { pageAcross, unexpected, unplaced } from './operand-help.ts';
+import type {
+	BuilderRequest,
+	DefinedProgram,
+	Program,
+	ProgramSpec,
+	RefusalReport,
+	RunProgramOptions,
+	Said,
+	Session,
+} from './spec.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -97,7 +105,6 @@ import type {
 	CommandParser,
 	Context,
 	Invocation,
-	Member,
 	RunningProgram,
 	Screen,
 	Tolerated,
@@ -143,13 +150,8 @@ import {
 } from './spelling.ts';
 import type { Known, Options, RefusedRun } from './spelling.ts';
 import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
-import type {
-	Fallback,
-	FallbackNote,
-	FallbackRun,
-} from './fallback.ts';
+import type { FallbackNote, FallbackRun } from './fallback.ts';
 import { asksDryRun, routedOf, unquotedOf } from './routed.ts';
-import type { Routed } from './routed.ts';
 import { assertRoutes, isRouted, routed } from './routes.ts';
 import type { Purpose } from './routes.ts';
 import type { Streams } from './streams.ts';
@@ -158,7 +160,6 @@ import {
 	COMPLETION_BUDGET,
 	surroundedBy,
 } from './surroundings.ts';
-import type { CompletionSpec } from './surroundings.ts';
 import { invocationOf, reading } from './resolve.ts';
 import type { WordsRead } from './resolve.ts';
 import { disposeState, programRun } from './run.ts';
@@ -221,208 +222,6 @@ const ASKS_NOTHING: Pick<Context, 'prompt' | 'stdin'> = {
 	stdin: Readable.from([]),
 };
 
-/** A refusal as the program reports it: its reason, detail and code. */
-export interface RefusalReport {
-	readonly message: string;
-	readonly detail: readonly string[];
-	readonly code: number;
-	/** Optional so a report a program builds itself still type-checks. */
-	readonly try?: readonly string[];
-	/** Whether it is a usage error, Optique's or a `UsageError`. */
-	readonly usage?: boolean;
-}
-
-/** What `--version` prints: the version, then any further fact. */
-export type VersionReport = { readonly version: string } & Readonly<
-	Record<string, string | boolean>
->;
-
-/** What one run sets up, once its config is known to the loader. */
-export interface Session<C extends Context> {
-	/** Sources beside the config's, registered unless help is asked. */
-	readonly contexts?: readonly SourceContext[];
-	/**
-	 * The run's context over what the runner owns, `root` included.
-	 * Called only for a leaf about to plan, a screen about to open or
-	 * the builder about to open, so help and completion never reach
-	 * what it reads.
-	 */
-	context(base: Context): C;
-}
-
-/**
- * A program: its name, prose, globals, commands and hooks. `S` is the
- * state each run holds, which every hook is handed in its run.
- */
-export interface ProgramSpec<C extends Context, T, S = undefined> {
-	/** The program's name, as usage and the builder spell it. */
-	readonly name: string;
-	/** One line opening the root help, above its usage line. */
-	readonly brief?: string;
-	/** A paragraph after the root help's usage line, before its sections. */
-	readonly description?: string;
-	/** Text closing every help page, after its sections. */
-	readonly footer?: string;
-	/** The globals the program takes beside cli-core's own. */
-	readonly globals?: DeclaredGlobals;
-	/** What each exit code means, as help closes; `EXIT_CODES` by default. */
-	readonly exits?: readonly ExitMeaning[];
-	/**
-	 * Writes a refusal to stderr one line per `write`; by default `error:
-	 * <message>`, then its detail indented, control characters shown as
-	 * text. cli-core writes the report's `Try: ` lines after it: a writer
-	 * that prints them prints them twice. `run` is the outer run the
-	 * refusal ends.
-	 */
-	readonly refusal?: (
-		report: RefusalReport,
-		write: (line: string) => void,
-		run: ProgramRun<S>,
-	) => void;
-	/**
-	 * The JSON document a refused `--json` run prints, in place of the
-	 * default. `undefined` prints none; a throw or an answer JSON cannot
-	 * hold prints the default. `thrown` is `undefined` for a parse
-	 * refusal; `run` is the outer run the refusal ends.
-	 */
-	readonly refusalJson?: (
-		report: RefusalReport,
-		thrown: Refusal | undefined,
-		run: ProgramRun<S>,
-	) => unknown;
-	/**
-	 * The top-level commands, in help's order; a route stands in until
-	 * the words name it.
-	 */
-	readonly commands: readonly Member<C>[];
-	/** The leaf that opens the builder. */
-	readonly builder?: string;
-	/**
-	 * What globals alone open on a terminal, with no dry run, in place of
-	 * the builder, handed the run third.
-	 */
-	readonly screen?: Screen<C, S>;
-	/**
-	 * The root the run's steps resolve against, located from the
-	 * working directory; the working directory itself by default. It is
-	 * called once per run, and only when the context is built, so help
-	 * and completion never locate it; what it throws ends the run.
-	 */
-	readonly root?: (cwd: string) => string;
-	/**
-	 * Sets up a run over `config`, which answers the config loaded so
-	 * far, and the outer run it serves.
-	 *
-	 * @deprecated Use `cli`, removed before `0.2.0`.
-	 */
-	readonly session: SessionFactory<C, T, S>;
-	/** How its completion requests run: their budget and warm work. */
-	readonly completion?: CompletionSpec;
-	/**
-	 * The line written to stderr, once, for a run a pick or a screen's
-	 * request makes due: ahead of its first output after that, a prompt's
-	 * question and a plan's first step among them, or as its action ends;
-	 * an `Exit` thrown while it is still due drops it. `→ <name> <words>`
-	 * by default.
-	 */
-	readonly completed?: (words: readonly string[]) => string;
-	/**
-	 * Where a root word naming no root command goes: looked up as the
-	 * operand of one operand group.
-	 */
-	readonly fallback?: Fallback<C, unknown, S>;
-	/**
-	 * Rewrites each argv a caller hands in, globals included, before it
-	 * is routed: `run`'s, a screen's `program.run` and the builder's
-	 * assembled form, once each, never an argv cli-core derives. A
-	 * completion request hands it the words between the shell and the
-	 * word being completed, which stays as typed. `routed` is what
-	 * routing read of the argv it is handed: the purpose, read from the
-	 * argv as handed in, the words landed with their indexes there and
-	 * their quoting, the lead cli-core consumes, the options, and whether
-	 * a group's screen would open. A screen's and the builder's re-run
-	 * hand it the run's globals as it rewrote them, so it must leave its
-	 * own answer as it is. A `Refusal` it throws ends the run as a
-	 * refusal; any other throw exits 1.
-	 */
-	readonly words?: (
-		argv: readonly string[],
-		run: ProgramRun<S>,
-		routed: Routed,
-	) => readonly string[];
-	/**
-	 * `false` prints `Find a command: <name> help <word>` on no help page
-	 * and after no refusal, and `Every command: …` on no root page;
-	 * `help <word>` and `help --all` still answer.
-	 */
-	readonly search?: false;
-	/**
-	 * What `--version` answers as a root option, before any command word:
-	 * one `key: value` line per fact, `version` first, or the object
-	 * under `--json`. It runs ahead of the session, the context and the
-	 * config. A program with none refuses `--version`.
-	 */
-	readonly version?: () => Awaitable<VersionReport>;
-}
-
-/**
- * What sets up one run: the spec's, or a caller's over it. Each inner
- * run that sets up its own calls it, handed the outer run; a screen's
- * `program.run` and the builder's run reuse the session they opened in.
- */
-export type SessionFactory<
-	C extends Context,
-	T,
-	S = undefined,
-> = (given: {
-	readonly config: () => T;
-	readonly run: ProgramRun<S>;
-}) => Session<C>;
-
-export interface RunProgramOptions<
-	C extends Context,
-	T,
-	S = undefined,
-> extends Partial<Streams> {
-	/**
-	 * The config loader, over the spec's: what `--config` named, or
-	 * nothing.
-	 */
-	readonly load?: (path: string | undefined) => LoadedConfig<T>;
-	/** The tree, over the spec's, as the fixtures run under one. */
-	readonly program?: Program<C>;
-	readonly session?: SessionFactory<C, T, S>;
-	/** The directory the root is located from, the process's by default. */
-	readonly cwd?: string;
-	/**
-	 * The variables the run and its config read, the process's by
-	 * default.
-	 */
-	readonly env?: Environment;
-	/** The root, when the caller located it already, over the spec's. */
-	readonly root?: string;
-	/**
-	 * When the run's request began, ms since the epoch; a completion
-	 * request's budget counts from it. The run's own start by default.
-	 */
-	readonly startedAt?: number;
-}
-
-// A type literal, not an interface: merge() admits only values with an
-// implicit index signature.
-type BuilderRequest = {
-	readonly builder: readonly string[];
-};
-
-/** What the globals parse to, beside the leaf or the builder request. */
-type Globals = {
-	readonly dryRun: boolean;
-	readonly json: boolean;
-	readonly yes: boolean;
-	readonly config: string | undefined;
-	readonly level: LogLevel;
-};
-
 /** The flag `name` where the program declares it, else always false. */
 const optIn = (
 	takes: boolean | undefined,
@@ -482,13 +281,6 @@ export function withGlobals<C extends Context>(
 	);
 }
 
-/** @public */
-export type Program<C extends Context> = FluentParser<
-	'async',
-	Globals & (Command<C> | BuilderRequest),
-	Record<string | symbol, unknown>
->;
-
 // The first pass hands the context what it parsed, or a partial value
 // when it stopped short; only `--config` is read from it.
 const configPath = (parsed: unknown): string | undefined => {
@@ -519,46 +311,6 @@ const namesGroup = <C extends Context>(
 		&& membersOf(command) !== undefined
 	);
 };
-
-/** A program: its tree, its run and what routing reads of an argv. */
-export interface DefinedProgram<
-	C extends Context,
-	T,
-	R extends string = string,
-	S = undefined,
-> {
-	/**
-	 * The records its commands were configured with, in the order given;
-	 * absent where they were given none.
-	 */
-	readonly records?: readonly R[];
-	/**
-	 * The tree and the builder's leaf under the globals, each route a
-	 * stand-in.
-	 */
-	readonly build: () => Program<C>;
-	/**
-	 * The tree a run of `argv` parses: each route its words name
-	 * loaded, and under `i GROUP…`, or globals alone on a terminal that
-	 * open the builder, every command under the group it opens at.
-	 */
-	readonly tree: (
-		argv: readonly string[],
-		onTerminal?: boolean,
-	) => Promise<Program<C>>;
-	/**
-	 * The one entry for the flag path, the builder and the tests: parses
-	 * `argv`, then prints, runs or describes what the leaf planned.
-	 */
-	readonly run: (
-		argv: readonly string[],
-		opts?: RunProgramOptions<C, T, S>,
-	) => Promise<number>;
-	/** The argv as the stand-ins read it, before any route loads. */
-	readonly reader: ArgvReader;
-	/** The groups' names, as the builder's leaf completes them. */
-	readonly groupNames: readonly string[];
-}
 
 /** The tree a run parses, and the top-level commands it holds. */
 interface Loaded<C extends Context> {
@@ -625,17 +377,6 @@ type Running<C extends Context, T, S = undefined> = Compiled<
 type Hooked<C extends Context, T, S> = Pick<
 	Running<C, T, S>,
 	'spec' | 'run'
->;
-
-/** A spec less the hooks a run is handed to: what its helpers read. */
-type Said<C extends Context> = Omit<
-	ProgramSpec<C, unknown>,
-	| 'refusal'
-	| 'refusalJson'
-	| 'session'
-	| 'fallback'
-	| 'words'
-	| 'screen'
 >;
 
 /** What a program's runs share, its spec less the hooks. */
@@ -3000,3 +2741,12 @@ export function commands<
 		}),
 	};
 }
+
+export type {
+	DefinedProgram,
+	ProgramSpec,
+	RunProgramOptions,
+	Session,
+	SessionFactory,
+	VersionReport,
+} from './spec.ts';

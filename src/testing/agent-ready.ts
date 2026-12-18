@@ -4,7 +4,7 @@ import type {
 	FieldDescription,
 	LeafDescription,
 } from '../core/describe.ts';
-import type { DefinedProgram } from '../core/program.ts';
+import type { DefinedProgram } from '../core/spec.ts';
 
 const NO_RECORDS =
 	'its leaves declare effects and it was given no records: `cli({ config, records })` names them';

@@ -11,16 +11,14 @@ import type { Effects } from './effects.ts';
 import type { Fallback } from './fallback.ts';
 import type { Plan } from './plan.ts';
 import { commands, defineProgram } from './program.ts';
+import type { Commands, CommandsOptions, NoViews } from './program.ts';
 import type {
-	Commands,
-	CommandsOptions,
 	DefinedProgram,
-	NoViews,
 	ProgramSpec,
 	RunProgramOptions,
 	Session,
 	SessionFactory,
-} from './program.ts';
+} from './spec.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 
 /** Where a kit's type holds what it was built over; never a value. */

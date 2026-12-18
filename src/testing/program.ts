@@ -12,7 +12,7 @@ import type {
 } from '../core/config.ts';
 import { REFUSED } from '../core/exit.ts';
 import { withGlobals } from '../core/program.ts';
-import type { Program } from '../core/program.ts';
+import type { Program } from '../core/spec.ts';
 import { OFF_TERMINAL, terminalStreams } from './streams.ts';
 import type { StreamName } from './streams.ts';
 

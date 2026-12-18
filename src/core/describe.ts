@@ -22,7 +22,7 @@ import type { Effects, Write, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
-import type { DefinedProgram } from './program.ts';
+import type { DefinedProgram } from './spec.ts';
 import { isUnder } from './spelling.ts';
 
 interface FieldFacts {

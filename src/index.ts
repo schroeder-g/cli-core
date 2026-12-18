@@ -78,6 +78,8 @@ export type {
 	Commands,
 	CommandsOptions,
 	ConfiguredCommands,
+} from './core/program.ts';
+export type {
 	DefinedProgram,
 	Program,
 	ProgramSpec,
@@ -86,7 +88,7 @@ export type {
 	Session,
 	SessionFactory,
 	VersionReport,
-} from './core/program.ts';
+} from './core/spec.ts';
 export * from './core/prompt.ts';
 export { manifestAt } from './core/routes.ts';
 export type { LandedWord, Routed } from './core/routed.ts';
