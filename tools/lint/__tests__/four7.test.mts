@@ -4,6 +4,14 @@ import { RuleTester } from 'oxlint/plugins-dev';
 
 import plugin from '../four7.mts';
 
+const LAYERS = [
+	{
+		root: 'src/core',
+		layers: ['tree', 'routing', 'help', 'runner'],
+		entries: ['program.ts', 'cli.ts'],
+	},
+];
+
 RuleTester.describe = describe;
 RuleTester.it = it;
 
@@ -192,6 +200,116 @@ tester.run('function-by-body', plugin.rules['function-by-body'], {
 				'};',
 			),
 			errors: [{ messageId: 'declaration', data: { name: 'outer' } }],
+		},
+	],
+});
+
+const layered = (filename: string, code: string) => ({
+	code,
+	filename,
+	options: LAYERS,
+});
+
+tester.run('import-layers', plugin.rules['import-layers'], {
+	valid: [
+		layered('src/core/spec.ts', "import { a } from './text.ts';"),
+		layered(
+			'src/core/program.ts',
+			"import { a } from './runner/entry.ts';",
+		),
+		layered(
+			'src/core/tree/landing.ts',
+			"import type { Spec } from '../spec.ts';",
+		),
+		layered(
+			'src/core/help/page.ts',
+			lines(
+				"import { a } from '../tree/landing.ts';",
+				"import { b } from '../routing/json.ts';",
+				"import { c } from './words.ts';",
+			),
+		),
+		layered(
+			'src/core/runner/entry.ts',
+			"export * from '../help/page.ts';",
+		),
+		layered(
+			'src/core/tree/landing.ts',
+			"import { a } from '../../args/index.ts';",
+		),
+		layered('src/core/tree/landing.ts', "import { a } from 'node:fs';"),
+		layered(
+			'src/core/__tests__/landing.test.ts',
+			"import { a } from '../runner/entry.ts';",
+		),
+		layered('src/args/index.ts', "import { a } from '../core/cli.ts';"),
+	],
+	invalid: [
+		{
+			...layered(
+				'src/core/spec.ts',
+				"import type { Landing } from './tree/landing.ts';",
+			),
+			errors: [
+				{
+					messageId: 'rootToLayer',
+					data: {
+						target: 'tree/landing.ts',
+						layer: 'tree',
+						entries: 'program.ts, cli.ts',
+					},
+				},
+			],
+		},
+		{
+			...layered(
+				'src/core/tree/landing.ts',
+				"import { a } from '../help/page.ts';",
+			),
+			errors: [
+				{
+					messageId: 'laterLayer',
+					data: {
+						layer: 'tree',
+						later: 'help',
+						target: 'help/page.ts',
+						order: 'tree/ ← routing/ ← help/ ← runner/',
+					},
+				},
+			],
+		},
+		{
+			...layered(
+				'src/core/routing/json.ts',
+				"export { a } from '../runner/entry.ts';",
+			),
+			errors: [{ messageId: 'laterLayer' }],
+		},
+		{
+			...layered(
+				'src/core/help/page.ts',
+				"const a = await import('../runner/entry.ts');",
+			),
+			errors: [{ messageId: 'laterLayer' }],
+		},
+		{
+			...layered(
+				'src/core/tree/landing.ts',
+				"type A = import('../routing/json.ts').A;",
+			),
+			errors: [{ messageId: 'laterLayer' }],
+		},
+		{
+			...layered(
+				'src/core/runner/entry.ts',
+				"import type { Program } from '../program.ts';",
+			),
+			errors: [
+				{
+					messageId: 'entry',
+					data: { layer: 'runner', target: 'program.ts' },
+				},
+			],
 		},
 	],
 });

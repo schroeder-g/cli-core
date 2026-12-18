@@ -47,6 +47,15 @@
 			"files": ["src/core/**"],
 			"rules": {
 				"four7/function-by-body": "error",
+				// The root's vocabulary under its layers, the entries above them.
+				"four7/import-layers": [
+					"error",
+					{
+						"root": "src/core",
+						"layers": ["tree", "routing", "help", "runner"],
+						"entries": ["program.ts", "cli.ts", "commands.ts"]
+					}
+				],
 				"logical-assignment-operators": [
 					"error",
 					"always",

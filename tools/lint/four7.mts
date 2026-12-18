@@ -3,6 +3,7 @@ import {
 	dirname,
 	isAbsolute,
 	join,
+	normalize,
 	relative,
 	sep,
 } from 'node:path';
@@ -424,11 +425,112 @@ const functionByBody: Rule = {
 	}),
 };
 
+interface LayerOptions {
+	readonly root: string;
+	readonly layers: readonly string[];
+	readonly entries: readonly string[];
+}
+
+/**
+ * Where a path under `root` sits: `root` for a file directly in it, a
+ * layer's name for a file below that layer, or `undefined` elsewhere.
+ */
+const placeOf = (
+	{ root, layers }: LayerOptions,
+	path: string,
+): string | undefined => {
+	const inside = relative(root, path);
+	if (inside.startsWith('..') || isAbsolute(inside)) return undefined;
+	const [head, ...rest] = inside.split(sep);
+	if (head && layers.includes(head)) return head;
+	return rest.length === 0 ? 'root' : undefined;
+};
+
+const importLayers: Rule = {
+	meta: {
+		type: 'problem',
+		docs: {
+			description:
+				"Imports under a root point down its layers: a root file imports only root files, except the entries, which may import any layer; a layer imports the root's other files and the layers listed before it, never a later layer or an entry. Type imports count.",
+		},
+		schema: [
+			{
+				type: 'object',
+				properties: {
+					root: { type: 'string' },
+					layers: { type: 'array', items: { type: 'string' } },
+					entries: { type: 'array', items: { type: 'string' } },
+				},
+				required: ['root', 'layers', 'entries'],
+				additionalProperties: false,
+			},
+		],
+		messages: {
+			rootToLayer:
+				'A root file imports only the root: {{target}} is in {{layer}}/, and only {{entries}} import from the layers.',
+			laterLayer:
+				'{{layer}}/ imports {{target}} from {{later}}/, a later layer: the layers run {{order}}.',
+			entry:
+				'{{layer}}/ imports the entry {{target}}: an entry imports the layers, never the reverse.',
+		},
+	},
+	create: context => {
+		// The schema has checked the options' shape.
+		const options = context.options[0] as unknown as LayerOptions;
+		const path = repositoryPath(context);
+		const place = placeOf(options, path);
+		if (!place) return {};
+
+		const rank = (layer: string) => options.layers.indexOf(layer);
+
+		const isEntry = (file: string) =>
+			dirname(file) === normalize(options.root)
+			&& options.entries.includes(basename(file));
+
+		const check = (source: Node) => {
+			const specifier = source?.value;
+			if (typeof specifier !== 'string' || !specifier.startsWith('.'))
+				return;
+			const target = normalize(join(dirname(path), specifier));
+			const reached = placeOf(options, target);
+			if (!reached) return;
+			const data = {
+				target: relative(options.root, target),
+				layer: place,
+				later: reached,
+				entries: options.entries.join(', '),
+				order: options.layers.map(layer => `${layer}/`).join(' ← '),
+			};
+			if (place === 'root') {
+				if (reached !== 'root' && !isEntry(path))
+					context.report({
+						node: source,
+						messageId: 'rootToLayer',
+						data: { ...data, layer: reached },
+					});
+			} else if (reached === 'root') {
+				if (isEntry(target))
+					context.report({ node: source, messageId: 'entry', data });
+			} else if (rank(reached) > rank(place))
+				context.report({ node: source, messageId: 'laterLayer', data });
+		};
+
+		return {
+			ImportDeclaration: (node: Node) => check(node.source),
+			ExportNamedDeclaration: (node: Node) => check(node.source),
+			ExportAllDeclaration: (node: Node) => check(node.source),
+			ImportExpression: (node: Node) => check(node.source),
+			TSImportType: (node: Node) => check(node.source),
+		};
+	},
+};
+
 const plugin = {
 	meta: { name: 'four7' },
 	rules: {
 		'constants-first': constantsFirst,
 		'function-by-body': functionByBody,
+		'import-layers': importLayers,
 		'padded-declarations': paddedDeclarations,
 		'tests-in-tests-dir': testsInTestsDir,
 	},
