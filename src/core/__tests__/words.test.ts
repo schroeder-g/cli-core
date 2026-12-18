@@ -10,9 +10,10 @@ import {
 	shown,
 } from '../../testing/index.ts';
 import type { Run, Step } from '../../testing/index.ts';
+import type { LandedWord, Routed } from '../../index.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { ProgramSpec, RunProgramOptions } from '../program.ts';
 import type { Purpose } from '../routes.ts';
 import type { ProgramRun } from '../run.ts';
 import { config } from './fixture.ts';
@@ -144,8 +145,8 @@ function rewriting({
 			explain: note => `no task ${note.word}`,
 		},
 		refusal: (report, write) => write(`refused: ${report.message}`),
-		words: (argv, run, purpose) => {
-			calls.push({ argv: [...argv], run, purpose });
+		words: (argv, run, routed) => {
+			calls.push({ argv: [...argv], run, purpose: routed.purpose });
 			return words(argv);
 		},
 	});
@@ -351,5 +352,186 @@ describe('a rewrite that throws', () => {
 		expect(broken.code).toBe(1);
 		expect(broken.stdout).toBe('');
 		expect(broken.stderr).toContain('the rewrite broke');
+	});
+});
+
+/**
+ * `hooked`'s program, `fx spec SPEC show` with a screen at `spec SPEC`
+ * and `fx task TASK show`, or `commands` where given, whose `words`
+ * records each routed view it is handed and leaves the argv as given.
+ */
+function viewing(
+	commands?: ProgramSpec<RunContext, FixtureConfig>['commands'],
+) {
+	const views: Routed[] = [];
+	const program = hooked(() => Promise.resolve(0), undefined, {
+		// Its own commands hold no `spec` for the fallback to read.
+		...(commands === undefined
+			? {}
+			: { commands, fallback: undefined }),
+		words: (argv, _run, routed) => {
+			views.push(routed);
+			return argv;
+		},
+	});
+	return {
+		/** The views of one run of `argv`, on a terminal where `tty`. */
+		seen: async (argv: readonly string[], tty = false) => {
+			views.length = 0;
+			await runCaptured(program.run, argv, opts, { tty });
+			return [...views];
+		},
+	};
+}
+
+const word = (
+	said: string,
+	at: number,
+	quoted = false,
+): LandedWord => ({
+	word: said,
+	at,
+	quoted,
+});
+
+describe('words is handed the routed view', () => {
+	test('words is handed the routed view: the landed words, the lead and the options past a help lead', async () => {
+		const [view] = await viewing().seen([
+			'-q',
+			'help',
+			'spec',
+			'--',
+			'x@T1',
+			'--dry-run',
+		]);
+		expect(view).toEqual({
+			purpose: 'help',
+			landed: [word('help', 1), word('spec', 2), word('x@T1', 4, true)],
+			lead: 1,
+			options: ['-q', '--dry-run'],
+			screens: false,
+		});
+	});
+
+	test("words is handed the routed view: the builder's leaf leads, and a run with neither has no lead", async () => {
+		const fx = viewing();
+		const [built] = await fx.seen(['i', 'spec']);
+		expect(built).toMatchObject({
+			purpose: 'builder',
+			landed: [word('i', 0), word('spec', 1)],
+			lead: 1,
+		});
+		const [ran] = await fx.seen(['spec', '--', '-x', 'show', '--json']);
+		expect(ran).toMatchObject({
+			purpose: 'run',
+			landed: [word('spec', 0), word('-x', 2, true), word('show', 3)],
+			lead: 0,
+			options: ['--json'],
+		});
+		const [quoted] = await fx.seen(['--', 'help']);
+		expect(quoted).toMatchObject({
+			landed: [word('help', 1, true)],
+			lead: 0,
+		});
+	});
+});
+
+describe('the routed view says whether a screen opens', () => {
+	test('the routed view says whether a screen opens: on a terminal, with no --dry-run and no help asked', async () => {
+		const fx = viewing();
+
+		const screens = async (argv: readonly string[], tty: boolean) =>
+			(await fx.seen(argv, tty)).map(view => view.screens);
+
+		expect(await screens(['spec', 'x@T1'], true)).toEqual([true]);
+		expect(await screens(['spec', 'x@T1'], false)).toEqual([false]);
+		for (const argv of [
+			['spec', 'x@T1', '--dry-run'],
+			['spec', 'x@T1', '--help'],
+			['help', 'spec', 'x@T1'],
+			// Help asked past a `--` that quotes the operand.
+			['spec', '--', '-x', '--help'],
+			['spec', '--', '-x', '-h'],
+		])
+			expect(await screens(argv, true)).toEqual([false]);
+	});
+
+	test("the routed view says whether a screen opens: true for a leaf's run on a terminal too", async () => {
+		const [view] = await viewing().seen(['spec', 'x@T1', 'show'], true);
+		expect(view).toMatchObject({ purpose: 'run', screens: true });
+	});
+});
+
+describe('the routed view leaves the completed word out', () => {
+	test('the routed view leaves the completed word out: its landed words are those words is handed', async () => {
+		const fx = viewing();
+		expect(await fx.seen(['completion', 'bash', 'x@T1', 'sh'])).toEqual(
+			[
+				{
+					purpose: 'complete',
+					landed: [word('x@T1', 0)],
+					lead: 0,
+					options: [],
+					screens: false,
+				},
+			],
+		);
+		const [helped] = await fx.seen([
+			'completion',
+			'bash',
+			'help',
+			'spec',
+			'--',
+			'x@T1',
+			'',
+		]);
+		expect(helped).toMatchObject({
+			purpose: 'complete',
+			landed: [word('help', 0), word('spec', 1), word('x@T1', 3, true)],
+			lead: 1,
+		});
+	});
+});
+
+/** `deploy apply [--env ENV]`. */
+const deploy = () =>
+	root.group({
+		name: 'deploy',
+		description: 'Deploy.',
+		commands: [
+			root.leaf({
+				name: 'apply',
+				description: 'Apply.',
+				args: object({
+					env: optional(option('--env', string({ metavar: 'ENV' }))),
+				}),
+				plan: () => ({ readOnly: true, run: () => 0 }),
+			}),
+		],
+	});
+
+describe("a routed leaf's options in the view", () => {
+	test("a routed leaf's options in the view: only those known before the routes load", async () => {
+		const argv = ['deploy', 'apply', '--env', 'staging'];
+		const [inline] = await viewing([deploy()]).seen(argv);
+		expect(inline).toMatchObject({
+			landed: [word('deploy', 0), word('apply', 1)],
+			options: ['--env', 'staging'],
+		});
+		const [routed] = await viewing([
+			{
+				name: 'deploy',
+				description: 'Deploy.',
+				group: {
+					members: [{ name: 'apply', description: 'Apply.' }],
+					whole: deploy,
+				},
+			},
+		]).seen(argv);
+		// The stand-in leaf declares no option, so `staging` lands.
+		expect(routed).toMatchObject({
+			landed: [word('deploy', 0), word('apply', 1), word('staging', 3)],
+			options: ['--env'],
+		});
 	});
 });
