@@ -35,7 +35,7 @@ async function rewritten<C extends Context, T, S>(
 	const json = asksJson(spec, argv, { at: 'typed' });
 	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
-		const { commands, reader, builderLeaf, onTerminal } = running;
+		const { commands, reading, builderLeaf, onTerminal } = running;
 		const { purpose } = running.routing(argv, onTerminal);
 
 		// The view is over the argv `words` is handed.
@@ -46,7 +46,7 @@ async function rewritten<C extends Context, T, S>(
 				routedOf({
 					argv: given,
 					commands,
-					reader,
+					reader: reading,
 					builderLeaf,
 					purpose,
 					onTerminal,

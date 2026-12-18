@@ -29,7 +29,7 @@ interface Compiled<C extends Context, T, S = undefined> {
 	 * The reader `routing` reads the argv with, before any route loads,
 	 * and the options it knows take a value.
 	 */
-	readonly reader: Reading;
+	readonly reading: Reading;
 	/** The globals the spec declares, read once. */
 	readonly globals: GlobalsReading;
 	/** The leaf that opens the builder. */

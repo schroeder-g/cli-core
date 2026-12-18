@@ -62,7 +62,7 @@ export const completionOf = (argv: readonly string[]) =>
  * opens in its place.
  */
 interface Routing<C extends Context, S> {
-	readonly reader: Reading;
+	readonly reading: Reading;
 	readonly builderLeaf: string;
 	readonly spec: Pick<ProgramSpec<C, unknown, S>, 'screen'>;
 }
@@ -78,10 +78,10 @@ interface Purposed {
  * read by `read`; a description's path by the program's own reader.
  */
 export function purposeOf<C extends Context, S>(
-	{ reader, builderLeaf, spec }: Routing<C, S>,
+	{ reading, builderLeaf, spec }: Routing<C, S>,
 	argv: readonly string[],
 	onTerminal: boolean,
-	read: ArgvReader = reader.read,
+	read: ArgvReader = reading.read,
 ): Purposed {
 	const completion = completionOf(argv);
 	if (completion) {
@@ -91,7 +91,7 @@ export function purposeOf<C extends Context, S>(
 			words: helpWords(read, typed) ?? read.landed(typed),
 		};
 	}
-	const asked = describedPath(reader.read, argv, reader.valued);
+	const asked = describedPath(reading.read, argv, reading.valued);
 	if (asked) return { purpose: 'describe', words: asked };
 	const help = helpWords(read, argv);
 	if (help) return { purpose: 'help', words: help };

@@ -89,7 +89,7 @@ export function defineProgram<
 
 	const reading = { read: reader, valued: standing };
 
-	const routes = { reader: reading, builderLeaf, spec };
+	const routes = { reading, builderLeaf, spec };
 
 	const routing = (
 		argv: readonly string[],
@@ -123,7 +123,7 @@ export function defineProgram<
 		load: (argv: readonly string[], onTerminal: boolean) =>
 			load(programTree, argv, onTerminal),
 		routing,
-		reader: reading,
+		reading,
 		globals: globalsReading(spec.globals),
 		builderLeaf,
 		whole: (words?: readonly string[], argv?: readonly string[]) =>

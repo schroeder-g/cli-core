@@ -33,7 +33,7 @@ import { lineReader } from '../prompt.ts';
 import { readOperands } from '../tree/scopes.ts';
 import { readArgv, unquotedOf } from '../routing/routed.ts';
 import type { ReadArgv } from '../routing/routed.ts';
-import { reading } from '../resolve.ts';
+import { tellWordsRead } from '../resolve.ts';
 import { streamsContext } from '../terminal.ts';
 import type { Loaded } from '../tree/whole.ts';
 import { fallenBack } from '../routing/fallback.ts';
@@ -178,9 +178,9 @@ export async function runIn<C extends Context, T, S>(
 		const read = argvReader(valued, spec.globals);
 		const program = closedFor(running, loaded.program, argv, read);
 		const closed = { ...loaded, program };
-		reading(invocation, wordsRead(loaded.commands, valued));
-		const reader = { read, valued };
-		const argvRead = readArgv(loaded.commands, reader, argv);
+		tellWordsRead(invocation, wordsRead(loaded.commands, valued));
+		const reading = { read, valued };
+		const argvRead = readArgv(loaded.commands, reading, argv);
 		// A `--` that quotes an operand ends no options: the globals typed
 		// past it are the run's, as its parse would read them.
 		typed = argvRead.unquoted;

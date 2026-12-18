@@ -161,7 +161,7 @@ export function invocationOf(
 }
 
 /** Tells `invocation` how its run reads its words. */
-export const reading = (
+export const tellWordsRead = (
 	invocation: Invocation,
 	wordsRead: WordsRead,
 ): void => {
