@@ -49,7 +49,7 @@ function runningOf<C extends Context>({
 		path: readonly string[],
 	) => Promise<number>;
 }): RunningProgram {
-	const atPath = async (path: readonly string[]) => {
+	async function atPath(path: readonly string[]) {
 		const { program, commands } = await loadTree(path);
 		const landed = landing(commands, path);
 		return {
@@ -58,13 +58,13 @@ function runningOf<C extends Context>({
 			names: landed.path,
 			found: landed.read === path.length ? landed.command : undefined,
 		};
-	};
+	}
 
-	const page = async (path: readonly string[]) => {
+	async function page(path: readonly string[]) {
 		const asked = [HELP, ...path];
 		const loaded = await loadTree(asked);
 		return { ...loaded, program: closed(loaded.program, asked) };
-	};
+	}
 
 	const argv = (words: readonly string[]) => [...globals, ...words];
 
@@ -126,11 +126,11 @@ export function reentries<C extends Context, T, S>({
 	const { spec, builderLeaf, run } = running;
 	const { stdin, stdout, stderr } = run;
 
-	const reenter = async (
+	async function reenter(
 		loaded: Loaded<C>,
 		read: ArgvReader,
 		path: readonly string[],
-	) => {
+	) {
 		// A context the run cannot build refuses before the form opens.
 		contextOf();
 		invocation.flush();
@@ -147,16 +147,16 @@ export function reentries<C extends Context, T, S>({
 			session,
 			root,
 		});
-	};
+	}
 
 	// No parse precedes a screen, so its config is read lexically. Each
 	// operand on its words scopes its context, as a verb's run would.
-	const opening = async (
+	async function opening(
 		screen: Screen<C, S>,
 		read: ArgvReader,
 		commands: readonly CommandParser<C>[] = [],
 		words: readonly string[] = [],
-	) => {
+	) {
 		const ctx = await scopedAt(commands, words, lexical(typed()));
 		invocation.flush();
 		return screen(
@@ -174,7 +174,7 @@ export function reentries<C extends Context, T, S>({
 			}),
 			run,
 		);
-	};
+	}
 
 	return { reenter, opening };
 }

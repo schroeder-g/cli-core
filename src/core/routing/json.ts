@@ -42,11 +42,11 @@ const switchesJson = <C extends Context>(
 	&& !valuedOptions(leaf.usage).has(JSON_OPTION);
 
 /** The one reader of whether a run asks for JSON. */
-export const asksJson = <C extends Context>(
+export function asksJson<C extends Context>(
 	spec: Said<C>,
 	argv: readonly string[],
 	phase: JsonPhase<C>,
-): boolean => {
+): boolean {
 	const declared = spec.globals?.json === true;
 	if (declared && phase.at === 'parsed') return phase.parsed;
 	const leaf = 'landed' in phase ? leafOf(phase.landed) : undefined;
@@ -54,4 +54,4 @@ export const asksJson = <C extends Context>(
 		(declared || switchesJson(leaf))
 		&& flagsJson(argv, 'valued' in phase ? phase.valued : undefined)
 	);
-};
+}

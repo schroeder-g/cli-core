@@ -172,10 +172,10 @@ const ownCall = ({ request, ...frame }: Frame, deadline: number) =>
  * A suggester's surroundings: its completion request's, else its own,
  * ending at its budget from the call or when `end` is called.
  */
-export const suggesting = (): Bounded => {
+export function suggesting(): Bounded {
 	const frame = frames.getStore() ?? outside();
 	return ownCall(frame, Date.now() + frame.budget);
-};
+}
 
 /** Runs `ask` so that no source wrapped by `offering` offers a value. */
 export const askingFlags = <T>(ask: () => T): T =>

@@ -91,7 +91,7 @@ export async function load<C extends Context>(
 	const { purpose, words } = routing(argv, onTerminal);
 	const loads = new Map<() => unknown, Promise<unknown>>();
 
-	const walked = async (as: Purpose, read: readonly string[]) => {
+	async function walked(as: Purpose, read: readonly string[]) {
 		const loaded = await routed(spec.commands, read, {
 			purpose: as,
 			above: [],
@@ -99,7 +99,7 @@ export async function load<C extends Context>(
 		});
 		if (as === 'describe') loadedFor.set(argv, loaded);
 		return { program: over(loaded), commands: loaded };
-	};
+	}
 
 	const found = await walked(purpose, words);
 	if (purpose !== 'help') return found;

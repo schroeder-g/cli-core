@@ -98,7 +98,7 @@ export const programRun = <S>(
 	factory: StateFactory<S> | undefined,
 ): ProgramRun<S> => new OuterRun(given, factory);
 
-const disposerOf = (value: unknown): (() => unknown) | undefined => {
+function disposerOf(value: unknown): (() => unknown) | undefined {
 	if (
 		(typeof value !== 'object' && typeof value !== 'function')
 		|| value === null
@@ -110,7 +110,7 @@ const disposerOf = (value: unknown): (() => unknown) | undefined => {
 	return typeof dispose === 'function'
 		? () => dispose.call(value)
 		: undefined;
-};
+}
 
 /**
  * Disposes `run`'s state where it was built and is disposable. A

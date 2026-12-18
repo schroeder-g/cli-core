@@ -13,7 +13,7 @@ import { landedAt, OPTIONS_END } from '../landed.ts';
 import type { Purpose, LandedWord, Routed } from '../spec.ts';
 
 /** `argv` less its first `count` `--` and the word each quotes. */
-const unquoted = (argv: readonly string[], count: number): string[] => {
+function unquoted(argv: readonly string[], count: number): string[] {
 	const kept: string[] = [];
 	let left = count;
 	for (let i = 0; i < argv.length; i++) {
@@ -23,7 +23,7 @@ const unquoted = (argv: readonly string[], count: number): string[] => {
 		} else kept.push(argv[i] ?? '');
 	}
 	return kept;
-};
+}
 
 /**
  * A `--` that quotes an operand ends no options: `argv` less each such
@@ -106,10 +106,10 @@ interface RoutedFrom<C extends Context> {
 }
 
 /** Each `--` is left out, and the word after it marked `quoted`. */
-const landedWords = (
+function landedWords(
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
-): LandedWord[] => {
+): LandedWord[] {
 	const found: LandedWord[] = [];
 	const stands = landedAt(argv, valued);
 	for (let i = 0; i < stands.length; i++) {
@@ -121,7 +121,7 @@ const landedWords = (
 			found.push({ word: argv[kept] ?? '', at: kept, quoted });
 	}
 	return found;
-};
+}
 
 /**
  * Quoting `--` are counted past the lead: neither `help` nor the

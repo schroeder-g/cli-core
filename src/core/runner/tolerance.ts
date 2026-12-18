@@ -3,17 +3,17 @@ import type { Config, LoadedConfig } from '../config.ts';
 import { Refusal } from '../errors.ts';
 import type { Environment } from '../xdg.ts';
 
-const pastRefusal = <V>(
+function pastRefusal<V>(
 	attempt: () => V,
 	instead: (message: string) => V,
-): V => {
+): V {
 	try {
 		return attempt();
 	} catch (error) {
 		if (!(error instanceof Refusal)) throw error;
 		return instead(error.message);
 	}
-};
+}
 
 /**
  * Once `applies`, a refused config falls back to the variables, else
@@ -31,7 +31,7 @@ export function tolerance<T>(
 } {
 	let tolerated: Tolerated = {};
 
-	const fallBack = (message: string): LoadedConfig<T> => {
+	function fallBack(message: string): LoadedConfig<T> {
 		const variables = pastRefusal(
 			() => config.loadVariables(env),
 			// oxlint-disable-next-line unicorn/no-useless-undefined -- no variables is a value here; `() => {}` would type it void
@@ -51,7 +51,7 @@ export function tolerance<T>(
 				value: config.defaults,
 			}
 		);
-	};
+	}
 
 	return {
 		context: () => (applies() ? { tolerated } : {}),

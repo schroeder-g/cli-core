@@ -32,11 +32,11 @@ const leavesUnder = (
  * after it where they reach a leaf. An operand prints as its metavar,
  * never as the word typed.
  */
-const nearSpellings = <C extends Context>(
+function nearSpellings<C extends Context>(
 	compiled: Refusing<C>,
 	whole: Whole,
 	words: readonly string[],
-): string[] => {
+): string[] {
 	const { commands } = whole;
 	const landed = landing(commands, words);
 	const attempt = refusedRun(compiled, whole, words, landed);
@@ -54,7 +54,7 @@ const nearSpellings = <C extends Context>(
 		return spelled(compiled.spec.name, leaf ?? near);
 	});
 	return [...new Set(lines)];
-};
+}
 
 interface Searching<C extends Context, S> extends Reporting<C, S> {
 	readonly searched: () => Promise<

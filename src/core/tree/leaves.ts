@@ -29,9 +29,7 @@ export interface Leaf {
 
 type Sites = Leaf['operands'];
 
-const listed = (
-	parser: Exclude<Member<never>, Route<never>>,
-): string => {
+function listed(parser: Exclude<Member<never>, Route<never>>): string {
 	const { fragments } = parser.getDocFragments({ kind: 'unavailable' });
 	for (const fragment of fragments)
 		if (fragment.type === 'entry')
@@ -40,7 +38,7 @@ const listed = (
 				quotes: false,
 			});
 	return '';
-};
+}
 
 /** Where a walk stands: the groups it came through, and their operands. */
 interface Above {
@@ -52,11 +50,11 @@ interface Above {
 const TOP: Above = { path: [], groups: [], sites: [] };
 
 /** `above`, then the group `names` name, with the operand it takes. */
-const within = (
+function within(
 	above: Above,
 	names: readonly string[],
 	operand: { readonly metavar: string } | undefined,
-): Above => {
+): Above {
 	const path = [...above.path, names[0] ?? ''];
 	return {
 		path,
@@ -65,9 +63,9 @@ const within = (
 			? [...above.sites, { group: path, metavar: operand.metavar }]
 			: above.sites,
 	};
-};
+}
 
-const routed = (route: Route<never>, above: Above): Leaf[] => {
+function routed(route: Route<never>, above: Above): Leaf[] {
 	const names = [route.name, ...(route.aliases ?? [])];
 	if (!route.group)
 		return [
@@ -83,9 +81,9 @@ const routed = (route: Route<never>, above: Above): Leaf[] => {
 	const { operand, members } = route.group;
 	const inside = within(above, names, operand);
 	return members.flatMap(member => routed(member, inside));
-};
+}
 
-const under = (member: Member<never>, above: Above): Leaf[] => {
+function under(member: Member<never>, above: Above): Leaf[] {
 	if (isRoute(member)) return routed(member, above);
 	const names = namesOf(member);
 	// A parser that names no command, such as a root's hidden argument,
@@ -105,7 +103,7 @@ const under = (member: Member<never>, above: Above): Leaf[] => {
 		];
 	const inside = within(above, names, declared.operand);
 	return declared.members.flatMap(inner => under(inner, inside));
-};
+}
 
 /**
  * Every leaf under `members`, in declared order, a member that names

@@ -11,11 +11,11 @@ import type { ReadArgv } from './routed.ts';
  * `placed` it, or, past an operand group, which no page places, as its
  * words land.
  */
-export const namesGroup = <C extends Context>(
+export function namesGroup<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	placed: Place | undefined,
 	path: readonly string[],
-): boolean => {
+): boolean {
 	if (path.length === 0) return false;
 	if (placed)
 		return (
@@ -23,21 +23,21 @@ export const namesGroup = <C extends Context>(
 		);
 	const { command, read: consumed } = landing(commands, path);
 	return consumed === path.length && !!command && isGroup(command);
-};
+}
 
 /**
  * The screen of the group `argv`'s words name, at any depth and past
  * any operand; none on no words, a dry run, a help flag, or another
  * option or `--` beside the globals.
  */
-export const screenOf = <C extends Context>({
+export function screenOf<C extends Context>({
 	commands,
 	reading: { read },
 	landed: words,
 	unquoted: plain,
 }: ReadArgv<C>):
 	| { readonly screen: Screen<C>; readonly words: readonly string[] }
-	| undefined => {
+	| undefined {
 	if (
 		read.plainWords(plain).length === 0
 		|| asksDryRun(read.optionTokens(plain))
@@ -46,7 +46,7 @@ export const screenOf = <C extends Context>({
 		return undefined;
 	const screen = screenAt(commands, words);
 	return screen ? { screen, words } : undefined;
-};
+}
 
 /**
  * `argv` with its operand group's `alone` verb put after the typed

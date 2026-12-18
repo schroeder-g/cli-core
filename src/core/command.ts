@@ -304,6 +304,7 @@ export const secret = <P extends AnyParser>(parser: P): P =>
  * `withDefault` does, more than once and on runs it then refuses, so
  * `compute` must be cheap, repeatable and ask nothing.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const computed = <M extends Mode, V, S>(
 	parser: Parser<M, V, S>,
 	compute: () => V,
@@ -324,6 +325,7 @@ export const computed = <M extends Mode, V, S>(
  * A command parser's name: the first term of its usage; empty where
  * that is no command.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const nameOf = (parser: CommandParser<never>): string => {
 	const [term] = parser.usage;
 	return term?.type === 'command' ? term.name : '';

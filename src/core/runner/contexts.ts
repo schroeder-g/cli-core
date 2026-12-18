@@ -14,11 +14,11 @@ const NOTHING_ASKED: Asked = { dryRun: false, json: false, yes: false };
 
 // The first pass hands over what it parsed, or a partial value where
 // it stopped short.
-const configPath = (parsed: unknown): string | undefined => {
+function configPath(parsed: unknown): string | undefined {
 	const path = (parsed as { config?: unknown } | null | undefined)
 		?.config;
 	return typeof path === 'string' ? path : undefined;
-};
+}
 
 /** A run's config load, session, root and context builders. */
 export function contexts<C extends Context, T, S>(
@@ -54,7 +54,7 @@ export function contexts<C extends Context, T, S>(
 	let tolerant = false;
 	const past = tolerance(config, env, cwd, () => tolerant);
 
-	const loadConfig = (parsed: unknown): LoadedConfig<T> => {
+	function loadConfig(parsed: unknown): LoadedConfig<T> {
 		const path = configPath(parsed);
 		configFile = config.fileOf(path, env);
 		const loaded = past.load(
@@ -62,7 +62,7 @@ export function contexts<C extends Context, T, S>(
 		);
 		current = loaded.value;
 		return loaded;
-	};
+	}
 
 	const session =
 		reentered?.session

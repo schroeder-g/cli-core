@@ -18,16 +18,16 @@ export const opensBuilder = (
  * `help` does not lead. With `asides`, also none where `argv` holds an
  * option other than them and the globals, which help refuses itself.
  */
-export const helpWords = (
+export function helpWords(
 	read: ArgvReader,
 	argv: readonly string[],
 	asides?: readonly string[],
-): string[] | undefined => {
+): string[] | undefined {
 	const [lead, ...words] = asides
 		? read.plainWords(argv.filter(token => !asides.includes(token)))
 		: read.landed(argv);
 	return lead === HELP ? words : undefined;
-};
+}
 
 /**
  * The path `help [<command path>] --json` asks about, if `argv` asks

@@ -147,11 +147,11 @@ export function usageRefusals<C extends Context, S>(
 	};
 
 	/** Fills each operand the run left out that can be filled. */
-	const written = async (
+	async function written(
 		tree: Loaded<C>,
 		landed: Landing<C>,
 		{ wrong, spellings }: ReturnType<typeof refusalOf>,
-	) => {
+	) {
 		const sites = new Map(
 			spellings
 				.flatMap(({ sites: passed }) => passed)
@@ -172,7 +172,7 @@ export function usageRefusals<C extends Context, S>(
 			typed,
 		);
 		return spellings.map(({ spell }) => spell(known));
-	};
+	}
 
 	return {
 		misused,

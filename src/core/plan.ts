@@ -110,6 +110,7 @@ const dollarEscape = (char: string): string =>
  * on one line as text. A word starting with `=` is quoted, since zsh
  * expands it.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const shellWord = (word: string): string => {
 	const backslashed = word.replaceAll(/[\\']/g, '\\$&');
 	const escaped = escapeHidden(backslashed, dollarEscape);

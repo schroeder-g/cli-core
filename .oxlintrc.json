@@ -46,6 +46,7 @@
 		{
 			"files": ["src/core/**"],
 			"rules": {
+				"four7/function-by-body": "error",
 				"logical-assignment-operators": [
 					"error",
 					"always",
@@ -86,6 +87,7 @@
 			"files": ["**/__tests__/**"],
 			"rules": {
 				"typescript/await-thenable": "off",
+				"four7/function-by-body": "off",
 				"unicorn/no-useless-undefined": "off",
 				"typescript/strict-boolean-expressions": "off",
 				"max-lines": "off",

@@ -148,14 +148,14 @@ const WHOLE = new WeakMap<
 	(words?: readonly string[]) => Promise<Whole>
 >();
 
-export const declareWhole = (
+export function declareWhole(
 	program: object,
 	whole: (words?: readonly string[]) => Promise<Whole>,
-): void => {
+): void {
 	WHOLE.set(program, whole);
-};
+}
 
-const namedOf = (field: Field): FieldDescription => {
+function namedOf(field: Field): FieldDescription {
 	const { names, metavar } = field;
 	if (field.kind === 'passthrough')
 		return { kind: 'passthrough', required: field.required };
@@ -179,9 +179,9 @@ const namedOf = (field: Field): FieldDescription => {
 		metavar: metavar ?? '',
 		required: field.required,
 	};
-};
+}
 
-const fieldOf = (field: Field): FieldDescription => {
+function fieldOf(field: Field): FieldDescription {
 	const { description, choices, staticDefault } = field;
 	const { secret } = field;
 	const { required, ...named } = namedOf(field);
@@ -195,7 +195,7 @@ const fieldOf = (field: Field): FieldDescription => {
 		...(field.kind === 'multi' ? { repeats: true } : {}),
 		...(secret ? { secret: true } : {}),
 	};
-};
+}
 
 const writesDescribed = (
 	writes: readonly Write[],
@@ -260,27 +260,27 @@ export async function described(
 	const { exits, variables, versioned, core, records } = whole;
 	const pages = new Map<string, Promise<Field[]>>();
 
-	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
+	function fieldsAt(path: readonly string[]): Promise<Field[]> {
 		const key = path.join(' ');
 		const page =
 			pages.get(key)
 			?? describe(program, path).then(({ fields }) => fields);
 		pages.set(key, page);
 		return page;
-	};
+	}
 
 	const globals = await fieldsAt([]);
 	const global = new Set(globals.map(field => fieldName(field)));
 
 	// The builder says which operands a leaf takes; its group's page
 	// says the rest, since no leaf's page lists an operand.
-	const operandOf = async (asked: Field): Promise<Field> => {
+	async function operandOf(asked: Field): Promise<Field> {
 		const listed = (await fieldsAt(asked.operand?.group ?? [])).find(
 			field =>
 				field.names.length === 0 && field.metavar === asked.metavar,
 		);
 		return { ...asked, ...listed, kind: 'operand' };
-	};
+	}
 
 	return {
 		version: DESCRIPTION_VERSION,
@@ -339,30 +339,30 @@ export async function described(
 	};
 }
 
-const recordsAt = (
+function recordsAt(
 	commands: Whole['commands'],
 	path: readonly string[],
-): string[] => {
+): string[] {
 	const found = commandAt(commands, path);
 	return recordsOf((found ? effectsOf(found) : undefined) ?? {});
-};
+}
 
 /**
  * Throws, naming the leaf by its path, where a leaf of `commands`
  * declares a record outside `records`: a builder checks a leaf as it
  * is built only when it was given the list.
  */
-export const assertKept = (
+export function assertKept(
 	commands: Whole['commands'],
 	records: readonly string[] | undefined,
-): void => {
+): void {
 	if (!records) return;
 	for (const { path } of leavesOf(commands)) {
 		const found = commandAt(commands, path);
 		const effects = found ? effectsOf(found) : undefined;
 		if (effects) assertDeclares(path.join(' '), effects, records);
 	}
-};
+}
 
 export const declaredRecords = (
 	commands: Whole['commands'],

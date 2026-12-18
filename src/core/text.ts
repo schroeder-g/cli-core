@@ -13,6 +13,7 @@ const PICTURED = /^[\p{Emoji}--[\0-\x7f]]$/v;
 const TEXT_PRESENTATION = '\ufe0e';
 
 /** Whether `char` is a C0 control character or DEL. */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const isControl = (char: string): boolean => {
 	const code = char.charCodeAt(0);
 	return code < 0x20 || code === 0x7f;
@@ -124,6 +125,7 @@ function formatBytes(bytes: number): string {
  * Rows of each name padded to the widest, its size right-aligned in B,
  * kB, MB or GB, 1024 apart, then `rest`.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const sizeRows = (
 	rows: readonly {
 		readonly name: string;

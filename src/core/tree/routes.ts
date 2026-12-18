@@ -50,16 +50,16 @@ interface Walk {
 }
 
 /** What `load` answers, loaded once for every walk sharing `loads`. */
-const once = <T>(
+function once<T>(
 	{ loads }: Walk,
 	load: () => Awaitable<T>,
-): Promise<T> => {
+): Promise<T> {
 	const held = loads?.get(load) as Promise<T> | undefined;
 	if (held) return held;
 	const loaded = Promise.resolve().then(load);
 	loads?.set(load, loaded);
 	return loaded;
-};
+}
 
 const builtUnder = (route: Route<never>): boolean =>
 	leavesOf([route]).some(({ built }) => built);
@@ -112,34 +112,32 @@ export function manifestAt(
 }
 
 /** Throws unless every route among `members` loads something. */
-export const assertRoutes = (
-	members: readonly Member<never>[],
-): void => {
+export function assertRoutes(members: readonly Member<never>[]): void {
 	for (const member of members)
 		if (isRoute(member)) assertLoads(member);
-};
+}
 
 /**
  * The words from a group's member on: past its operand, typed or
  * quoted by `--`, unless a member's name comes first, and past a `--`
  * where the group reads no operand.
  */
-const pastOperand = (
+function pastOperand(
 	operand: boolean,
 	members: readonly Member<never>[],
 	words: readonly string[],
-): readonly string[] => {
+): readonly string[] {
 	const [first] = words;
 	if (first === undefined || members.some(m => names(m, first)))
 		return words;
 	if (first === '--') return words.slice(operand ? 2 : 1);
 	return operand ? words.slice(1) : words;
-};
+}
 
-const loading = async <C extends Context>(
+async function loading<C extends Context>(
 	walk: Walk,
 	load: () => CommandParser<C> | Promise<CommandParser<C>>,
-): Promise<CommandParser<C>> => {
+): Promise<CommandParser<C>> {
 	const command = walk.above.join(' ');
 	log.debug('loading {command}', { command });
 	if (!LOADS[walk.purpose].all) return once(walk, load);
@@ -157,7 +155,7 @@ const loading = async <C extends Context>(
 			thrown.message = `${named}${thrown.message}`;
 		throw thrown;
 	}
-};
+}
 
 /** Whether a route stands on `path` among `members`, at any depth. */
 export function isRouted<C extends Context>(
@@ -177,11 +175,11 @@ export function isRouted<C extends Context>(
 }
 
 /** What `route` loads: its group's whole, or its command. */
-const loadedBy = <C extends Context>(route: Route<C>, walk: Walk) => {
+function loadedBy<C extends Context>(route: Route<C>, walk: Walk) {
 	const load = route.group?.whole ?? route.load;
 	if (!load) throw new Error(`${route.name} loads nothing`);
 	return loading(walk, load);
-};
+}
 
 /** `member` with every route under it loaded, at any depth. */
 async function everything<C extends Context>(
@@ -204,16 +202,16 @@ async function everything<C extends Context>(
 }
 
 /** `parser`, remade over `members` where any differs from its own. */
-const remade = <C extends Context>(
+function remade<C extends Context>(
 	parser: CommandParser<C>,
 	members: readonly CommandParser<C>[],
-): CommandParser<C> => {
+): CommandParser<C> {
 	const declared = declaredOf(parser);
 	const own = declared?.members ?? [];
 	return !declared || members.every((member, at) => member === own[at])
 		? parser
 		: (declared.remake(members) as CommandParser<C>);
-};
+}
 
 /**
  * `members` for a run of `read`: the member it names loaded and walked

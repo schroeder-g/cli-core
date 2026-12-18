@@ -103,9 +103,9 @@ export const declaredDescription = (
  * Flattens a Message description to text: untyped code may pass one,
  * as a leaf's argument takes.
  */
-const worded = <O extends { readonly description?: string }>(
+function worded<O extends { readonly description?: string }>(
 	operand: O,
-): O => {
+): O {
 	const description: unknown = operand.description;
 	return Array.isArray(description)
 		? {
@@ -116,7 +116,7 @@ const worded = <O extends { readonly description?: string }>(
 				}),
 			}
 		: operand;
-};
+}
 
 const footerMessage = (
 	footer: string | readonly string[] | undefined,
@@ -156,9 +156,9 @@ const opening = <M extends Mode, T>(
 	});
 
 /** Shared by every program, so `plan === notBuilt` marks a leaf unbuilt. */
-const notBuilt = () => {
+function notBuilt(): never {
 	throw new Refusal('not built yet');
-};
+}
 
 export const isRoute = <C extends Context>(
 	member: Member<C>,
@@ -169,17 +169,17 @@ export const names = (member: Member<never>, word: string): boolean =>
 		? member.name === word || (member.aliases ?? []).includes(word)
 		: namesOf(member).includes(word);
 
-export const assertLoads = (
+export function assertLoads(
 	route: Route<never>,
 	above: readonly string[] = [],
-): void => {
+): void {
 	if (!route.load && !route.group)
 		throw new Error(
 			`${[...above, route.name].join(' ')} has nothing to load`,
 		);
-};
+}
 
-export const declaredOf = (parser: object): Declared | undefined => {
+export function declaredOf(parser: object): Declared | undefined {
 	const built = GROUPS.get(parser);
 	return built
 		? {
@@ -195,7 +195,7 @@ export const declaredOf = (parser: object): Declared | undefined => {
 							},
 			}
 		: undefined;
-};
+}
 
 export const scopeOf = (
 	parser: object | undefined,
@@ -207,6 +207,7 @@ export const scopeOf = (
  * group with at least one built command. A route's stand-in answers for
  * its route.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
 	return members ? anyBuilt(members) : !UNBUILT.has(parser);
@@ -321,7 +322,7 @@ export function builders<C extends Context, R extends string = string>(
 		return built;
 	}
 
-	const named = (
+	function named(
 		{
 			name,
 			description,
@@ -333,7 +334,7 @@ export function builders<C extends Context, R extends string = string>(
 		>,
 		inner: Parser<Mode, Command<C>, unknown>,
 		built: Built,
-	): CommandParser<C, R> => {
+	): CommandParser<C, R> {
 		const [alias, ...more] = aliases;
 		const parsed = command(name, inner, {
 			description: described(description, anyBuilt(built.commands)),
@@ -347,9 +348,9 @@ export function builders<C extends Context, R extends string = string>(
 		DECLARED.set(found, description);
 		// Its members were held to `R` where the spec was given.
 		return found as CommandParser<C, R>;
-	};
+	}
 
-	const group = (spec: GroupSpec<C, R>): CommandParser<C, R> => {
+	function group(spec: GroupSpec<C, R>): CommandParser<C, R> {
 		const commands = standingIn(spec.name, spec.commands);
 		const [first, ...rest] = commands;
 		if (!first) throw new Error(`${spec.name} holds no command`);
@@ -364,11 +365,11 @@ export function builders<C extends Context, R extends string = string>(
 				}),
 			footer: spec.footer,
 		});
-	};
+	}
 
-	const operandGroup = <V, D extends C>(
+	function operandGroup<V, D extends C>(
 		given: OperandGroupSpec<C, V, D, R>,
-	): CommandParser<C, R> => {
+	): CommandParser<C, R> {
 		const spec = { ...given, operand: worded(given.operand) };
 		const commands = standingIn(spec.name, spec.commands);
 		const { alone } = spec;
@@ -404,12 +405,12 @@ export function builders<C extends Context, R extends string = string>(
 			footer: spec.footer,
 			operandDescription: spec.operand.description,
 		});
-	};
+	}
 
-	const refusingGroup = (
+	function refusingGroup(
 		manifest: GroupManifest,
 		plan: Planner<unknown, C>,
-	): CommandParser<C, R> => {
+	): CommandParser<C, R> {
 		const { name, description, aliases, operand } = manifest;
 		if (operand)
 			throw new Error(
@@ -442,7 +443,7 @@ export function builders<C extends Context, R extends string = string>(
 				...nested.map(([, inner]) => refusingGroup(inner, plan)),
 			],
 		});
-	};
+	}
 
 	return {
 		leaf,

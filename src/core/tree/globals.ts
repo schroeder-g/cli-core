@@ -99,10 +99,10 @@ export interface GlobalsReading extends Reading {
 	readonly usage: Usage;
 }
 
-export const globalsReading = (
+export function globalsReading(
 	declared?: DeclaredGlobals,
-): GlobalsReading => {
+): GlobalsReading {
 	const { usage } = globalsOf(declared);
 	const valued = valuedOptions(usage);
 	return { usage, valued, read: argvReader(valued, declared) };
-};
+}

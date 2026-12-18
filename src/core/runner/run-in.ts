@@ -184,7 +184,7 @@ export async function runIn<C extends Context, T, S>(
 		});
 		if (fallen) return await runIn(scope, fallen);
 
-		const landedIn = async (at: ReadArgv<C>) => {
+		async function landedIn(at: ReadArgv<C>) {
 			const landed = at.landing;
 			json = asksJson(spec, argv, { at: 'landed', valued, landed });
 			// Optique's page past an operand group would parse the operand.
@@ -243,7 +243,7 @@ export async function runIn<C extends Context, T, S>(
 					}).catch(refusedUsage(closed, opened));
 				},
 			);
-		};
+		}
 
 		return await firstAnswer(
 			argvRead,

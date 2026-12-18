@@ -61,15 +61,15 @@ export function namedFiles({
 	noun,
 	listHint,
 }: NamedFilesSpec): NamedFiles {
-	const fileOf = (name: string): string => {
+	function fileOf(name: string): string {
 		if (!NAME.test(name))
 			throw new Refusal(
 				`${JSON.stringify(name)} is no ${noun} name: lower-case letters, digits, - and _, a letter or digit first`,
 			);
 		return join(dir(), `${name}${extension}`);
-	};
+	}
 
-	const list = (): NamedFile[] => {
+	function list(): NamedFile[] {
 		const at = dir();
 		let names: string[];
 		try {
@@ -90,21 +90,21 @@ export function namedFiles({
 				};
 			})
 			.sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
-	};
+	}
 
-	const assertSaved = (name: string): void => {
+	function assertSaved(name: string): void {
 		if (!list().some(saved => saved.name === name))
 			throw new Refusal(
 				`no ${noun} is named ${name}${listHint === undefined ? '' : `; ${listHint}`}`,
 			);
-	};
+	}
 
 	// The temporary name starts with a dot and lacks `extension`, so a
 	// listing never shows it.
-	const saveCommand = (
+	function saveCommand(
 		name: string,
 		argv: readonly string[],
-	): string[] => {
+	): string[] {
 		const file = fileOf(name);
 		const at = shellWord(dir());
 		const partial = shellWord(join(dir(), `.${name}.XXXXXX`));
@@ -113,7 +113,7 @@ export function namedFiles({
 			'-c',
 			`mkdir -p ${at} && partial=$(mktemp ${partial}) && trap 'rm -f -- "$partial"' EXIT && ${shellLine(argv)} > "$partial" && mv -f -- "$partial" ${shellWord(file)}`,
 		];
-	};
+	}
 
 	return {
 		dir,

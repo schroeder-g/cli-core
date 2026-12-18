@@ -368,10 +368,67 @@ const testsInTestsDir: Rule = {
 	}),
 };
 
+/** Whether a subtree reads the `this` an arrow would inherit. */
+const readsThis = (node: Node): boolean => {
+	if (Array.isArray(node)) return node.some(readsThis);
+	if (!node || typeof node !== 'object') return false;
+	if (node.type === 'ThisExpression') return true;
+	if (
+		node.type === 'FunctionDeclaration'
+		|| node.type === 'FunctionExpression'
+		|| node.type === 'ClassBody'
+	)
+		return false;
+	return Object.entries(node).some(
+		([key, child]) => key !== 'parent' && readsThis(child),
+	);
+};
+
+const functionByBody: Rule = {
+	meta: {
+		type: 'suggestion',
+		docs: {
+			description:
+				'A function with a block body is a function declaration, and an arrow bound to a const has an expression body. A const whose type annotation the function needs, or whose arrow reads `this`, is exempt.',
+		},
+		messages: {
+			declaration:
+				'{{name}} has a block body: declare it as `function {{name}}`, and keep arrow consts for expression bodies.',
+		},
+	},
+	create: context => ({
+		VariableDeclaration: (declaration: Node) => {
+			if (declaration.kind !== 'const') return;
+			for (const declarator of declaration.declarations) {
+				const { id, init } = declarator;
+				if (
+					id.type !== 'Identifier'
+					|| id.typeAnnotation
+					|| !init
+					|| init.body?.type !== 'BlockStatement'
+					|| init.generator
+				)
+					continue;
+				if (
+					init.type === 'FunctionExpression'
+					|| (init.type === 'ArrowFunctionExpression'
+						&& !readsThis(init.body))
+				)
+					context.report({
+						node: declarator,
+						messageId: 'declaration',
+						data: { name: id.name },
+					});
+			}
+		},
+	}),
+};
+
 const plugin = {
 	meta: { name: 'four7' },
 	rules: {
 		'constants-first': constantsFirst,
+		'function-by-body': functionByBody,
 		'padded-declarations': paddedDeclarations,
 		'tests-in-tests-dir': testsInTestsDir,
 	},

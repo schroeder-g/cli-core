@@ -127,16 +127,16 @@ function set(
 	set(next, rest, value);
 }
 
-const describeIssue = (
+function describeIssue(
 	issue: z.core.$ZodIssue,
 	variables: ReadonlyMap<string, string>,
-): string => {
+): string {
 	const path = issue.path.map(String).join('.');
 	const variable = variables.get(path);
 	const where = path === '' ? 'the top level' : path;
 	const source = variable === undefined ? '' : ` (${variable})`;
 	return `  ${where}${source}: ${issue.message}`;
-};
+}
 
 /**
  * A program's config: a TOML file, the first of `--config`,
@@ -159,10 +159,10 @@ export function defineConfig<
 
 	const context = createConfigContext({ schema });
 
-	const locate = (
+	function locate(
 		path: string | undefined,
 		env: Environment,
-	): Location => {
+	): Location {
 		// An empty variable names no file, as an empty overlay one sets no key.
 		const fromEnv = env[fullName(CONFIG_VARIABLE)];
 		const named = path ?? (fromEnv === '' ? undefined : fromEnv);
@@ -172,16 +172,16 @@ export function defineConfig<
 					explicit: false,
 				}
 			: { file: resolve(named), explicit: true };
-	};
+	}
 
 	/** Lays the variables over a copy of `read`, never mutating it. */
-	const overlay = (
+	function overlay(
 		read: Table | undefined,
 		env: Environment,
 	): {
 		readonly table: Table;
 		readonly written: ReadonlyMap<string, string>;
-	} => {
+	} {
 		const table: Table = { ...read };
 		const written = new Map<string, string>();
 		for (const [key, variable] of Object.entries<Variable<I>>(
@@ -195,16 +195,16 @@ export function defineConfig<
 			written.set(path.join('.'), variableName);
 		}
 		return { table, written };
-	};
+	}
 
 	/**
 	 * A table the schema refuses throws a `Refusal` naming `read`'s file,
 	 * or the environment when `read` is absent, and each failing key.
 	 */
-	const validated = (
+	function validated(
 		read: { readonly table: Table; readonly file: string } | undefined,
 		env: Environment,
-	): LoadedConfig<T> => {
+	): LoadedConfig<T> {
 		const { table, written } = overlay(read?.table, env);
 		const result = schema.safeParse(table);
 		if (!result.success) {
@@ -223,7 +223,7 @@ export function defineConfig<
 				: undefined,
 			value: result.data,
 		};
-	};
+	}
 
 	function load(
 		path?: string,
@@ -246,13 +246,13 @@ export function defineConfig<
 		env: Environment = process.env,
 	): string => locate(path, env).file;
 
-	const sourceOf = (key: keyof V & string): Source => {
+	function sourceOf(key: keyof V & string): Source {
 		const variable: Variable<I> = variables[key]!;
 		return {
 			key: (variable.path as readonly string[]).join('.'),
 			variable: fullName(key),
 		};
-	};
+	}
 
 	function configured<M extends Mode, U, S>(
 		option: Parser<M, U, S>,

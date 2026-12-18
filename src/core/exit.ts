@@ -50,6 +50,7 @@ export const EXIT_CODES: readonly ExitMeaning[] = [
  * its message at error, then a refusal answers its code, a failure 1,
  * and any other error 1 with its stack at debug.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const exitCode = (error: unknown): number => {
 	if (error instanceof Exit) return error.code;
 	log.error(messageOf(error));

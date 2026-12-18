@@ -68,10 +68,10 @@ export function pending<T>(
 	return held as Pending<T>;
 }
 
-const isPlain = (value: object): boolean => {
+function isPlain(value: object): boolean {
 	const prototype: unknown = Object.getPrototypeOf(value);
 	return prototype === Object.prototype || prototype === null;
-};
+}
 
 async function settledIn(
 	value: unknown,
@@ -151,13 +151,13 @@ export function invocationOf(
 	return invocation;
 }
 
-export const tellWordsRead = (
+export function tellWordsRead(
 	invocation: Invocation,
 	wordsRead: WordsRead,
-): void => {
+): void {
 	const invoked = INVOKED.get(invocation);
 	if (invoked) invoked.wordsRead = wordsRead;
-};
+}
 
 const endsOptions = (invocation: Invocation): boolean =>
 	INVOKED.get(invocation)?.wordsRead?.ended(invocation.words)

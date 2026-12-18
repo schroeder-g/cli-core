@@ -186,7 +186,7 @@ export function argvReader(
 	const runsAsGiven = (token: string): boolean =>
 		isGlobal(token, declared) && !isHelp(token);
 
-	const words = (argv: readonly string[]): string[] => {
+	function words(argv: readonly string[]): string[] {
 		const found: string[] = [];
 		for (let i = 0; i < argv.length; i++) {
 			const token = argv[i] ?? '';
@@ -194,7 +194,7 @@ export function argvReader(
 			else if (!isOption(token)) found.push(token);
 		}
 		return found;
-	};
+	}
 
 	const landed = (argv: readonly string[]): string[] =>
 		landedAt(argv, valued).map(at => argv[at] ?? '');
@@ -232,6 +232,7 @@ export function argvReader(
  * The file the first `--config FILE` or `--config=FILE` before any
  * `--` names, read lexically for a run that skips the parse.
  */
+// oxlint-disable-next-line four7/function-by-body -- public API: its .d.ts declares a const
 export const configFromArgv = (
 	argv: readonly string[],
 ): string | undefined => {

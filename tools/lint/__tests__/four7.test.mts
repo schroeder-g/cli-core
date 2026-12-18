@@ -140,6 +140,62 @@ tester.run('constants-first', plugin.rules['constants-first'], {
 	],
 });
 
+tester.run('function-by-body', plugin.rules['function-by-body'], {
+	valid: [
+		'const add = (x: number) => x + 1;',
+		lines('function add(x: number) {', '\treturn x + 1;', '}'),
+		lines('export async function load() {', '\tawait ready();', '}'),
+		lines('let run = () => {', '\tstart();', '};'),
+		lines('const run: Handler = () => {', '\tstart();', '};'),
+		lines('const bound = () => {', '\treturn this.value;', '};'),
+		lines('const counts = function* () {', '\tyield 1;', '};'),
+		lines('rows.map(row => {', '\treturn row.id;', '});'),
+		'const handler = memo(() => {});',
+	],
+	invalid: [
+		{
+			code: lines('const run = () => {', '\tstart();', '};'),
+			errors: [
+				{ messageId: 'declaration', line: 1, data: { name: 'run' } },
+			],
+		},
+		{
+			code: lines(
+				'export const load = async (path: string) => {',
+				'\tawait read(path);',
+				'};',
+			),
+			errors: [{ messageId: 'declaration', data: { name: 'load' } }],
+		},
+		{
+			code: lines('const run = function () {', '\tstart();', '};'),
+			errors: [{ messageId: 'declaration', data: { name: 'run' } }],
+		},
+		{
+			code: lines(
+				'function outer() {',
+				'\tconst inner = () => {',
+				'\t\tstart();',
+				'\t};',
+				'}',
+			),
+			errors: [
+				{ messageId: 'declaration', line: 2, data: { name: 'inner' } },
+			],
+		},
+		{
+			code: lines(
+				'const outer = () => {',
+				'\tfunction inner() {',
+				'\t\treturn this;',
+				'\t}',
+				'};',
+			),
+			errors: [{ messageId: 'declaration', data: { name: 'outer' } }],
+		},
+	],
+});
+
 tester.run('padded-declarations', plugin.rules['padded-declarations'], {
 	valid: [
 		lines(

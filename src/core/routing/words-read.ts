@@ -7,11 +7,11 @@ export function wordsRead<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	valued: ReadonlySet<string>,
 ): WordsRead {
-	const landedIn = (argv: readonly string[]) => {
+	function landedIn(argv: readonly string[]) {
 		const at = landedAt(argv, valued);
 		const words = at.map(index => argv[index] ?? '');
 		return { at, words, landed: landing(commands, words) };
-	};
+	}
 
 	return {
 		ended: argv => {

@@ -100,10 +100,10 @@ function slotOf<V, C extends Context>(
 	const atGroup = (context: ParserContext<unknown>) =>
 		commandPathOf(context)?.at(-1) === name;
 
-	const read = (
+	function read(
 		context: ParserContext<unknown>,
 		result: ParserResult<unknown>,
-	): ParserResult<unknown> => {
+	): ParserResult<unknown> {
 		if (!result.success) return result;
 		const word = result.consumed.at(-1);
 		const { state } = result.next;
@@ -122,7 +122,7 @@ function slotOf<V, C extends Context>(
 					},
 				}
 			: result;
-	};
+	}
 
 	return overriding(inner, {
 		parse: context =>
@@ -238,15 +238,15 @@ const runOver = <D extends Context>(
 	ctx: D,
 ): Action<D> => overriding(action, { run: () => action.run(ctx) });
 
-const boundTo = <D extends Context>(
+function boundTo<D extends Context>(
 	result: Plan<D> | Action<D>,
 	ctx: D,
-): Plan<D> | Action<D> => {
+): Plan<D> | Action<D> {
 	if (isAction(result)) return runOver(result, ctx);
 	return result.then
 		? overriding(result, { then: runOver(result.then, ctx) })
 		: result;
-};
+}
 
 /**
  * `typed`, or when left out, the word `resolve` supplies, parsed by

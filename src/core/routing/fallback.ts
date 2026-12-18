@@ -50,13 +50,13 @@ interface Reached {
 	readonly site: OperandSite;
 }
 
-const verbsOf = <C extends Context>(
+function verbsOf<C extends Context>(
 	group: string,
 	commands: readonly CommandParser<C>[],
-): readonly CommandParser<C>[] => {
+): readonly CommandParser<C>[] {
 	const found = commandAt(commands, [group]);
 	return (found ? membersOf(found) : undefined) ?? [];
-};
+}
 
 /** Whether `word` names a top-level command or is a word cli-core keeps. */
 export const isRootWord = <C extends Context>(
@@ -154,10 +154,10 @@ function reachedAt<C extends Context, S>(
  * Every name, aliases included, read as a command where `group`'s
  * operand goes: its verbs and the leaves below it.
  */
-export const wordsBelow = <C extends Context>(
+export function wordsBelow<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	group: readonly string[],
-): string[] => {
+): string[] {
 	const found = commandAt(commands, group);
 	const verbs = (found ? membersOf(found) : undefined) ?? [];
 	return [
@@ -168,7 +168,7 @@ export const wordsBelow = <C extends Context>(
 			),
 		]),
 	];
-};
+}
 
 // A quoted word is dropped with its `--`.
 const indexesOf = ({ at, quoted }: LandedWord): number[] =>

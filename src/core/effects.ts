@@ -102,12 +102,12 @@ const kept = ({ reads, writes, flags }: Declared): Declared =>
 			: {}),
 	});
 
-export const declareEffects = (
+export function declareEffects(
 	parser: object,
 	effects: Declared,
-): void => {
+): void {
 	EFFECTS.set(parser, kept(effects));
-};
+}
 
 export const recordsOf = ({
 	reads = [],
@@ -131,10 +131,10 @@ export const writing =
  * Guards code that is not type-checked, which may declare a write as a
  * record's bare name or with a mode there is none of.
  */
-export const assertModes = (
+export function assertModes(
 	leaf: string,
 	{ writes = [], flags }: Declared,
-): void => {
+): void {
 	const declared: [string, readonly unknown[]][] = [
 		['', writes],
 		...flagWrites(flags).map(
@@ -155,17 +155,17 @@ export const assertModes = (
 					`${leaf} declares a write of ${record}${where} with no mode: ${WRITE_MODES.slice(0, -1).join(', ')} or ${WRITE_MODES.at(-1)}`,
 				);
 		}
-};
+}
 
 /**
  * `own` holds the leaf's option names. Guards code that is not
  * type-checked, which may key writes by another flag.
  */
-export const assertFlags = (
+export function assertFlags(
 	leaf: string,
 	{ flags }: Declared,
 	own: ReadonlySet<string>,
-): void => {
+): void {
 	const stray = Object.keys(flags ?? {}).find(flag => !own.has(flag));
 	if (stray !== undefined)
 		throw new Error(
@@ -173,21 +173,21 @@ export const assertFlags = (
 				? `${leaf} declares writes under ${stray}, and it has no flag`
 				: `${leaf} declares writes under ${stray}, which is none of its flags: ${[...own].join(', ')}`,
 		);
-};
+}
 
-export const assertDistinct = (records: readonly string[]): void => {
+export function assertDistinct(records: readonly string[]): void {
 	const twice = records.find(
 		(record, at) => records.indexOf(record) < at,
 	);
 	if (twice !== undefined)
 		throw new Error(`records names ${twice} twice`);
-};
+}
 
-export const assertDeclares = (
+export function assertDeclares(
 	leaf: string,
 	effects: Declared,
 	records: readonly string[],
-): void => {
+): void {
 	const stray = recordsOf(effects).find(
 		record => !records.includes(record),
 	);
@@ -197,7 +197,7 @@ export const assertDeclares = (
 				? `${leaf} declares the record ${stray}, and the program was given no records`
 				: `${leaf} declares the record ${stray}, which is none of the program's: ${records.join(', ')}`,
 		);
-};
+}
 
 /**
  * The effects the leaf `parser` declared: `undefined` where it declared

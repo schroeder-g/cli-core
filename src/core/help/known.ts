@@ -17,17 +17,17 @@ const ASKS_NOTHING: Pick<Context, 'prompt' | 'stdin'> = {
 	stdin: Readable.from([]),
 };
 
-export const verbsAt = <C extends Context>(
+export function verbsAt<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	group: readonly string[] | undefined,
-): string[] => {
+): string[] {
 	const parser = group ? commandAt(commands, group) : undefined;
 	return parser
 		? (membersOf(parser) ?? []).flatMap(member =>
 				namesOf(member as CommandParser<never>),
 			)
 		: [];
-};
+}
 
 /** What a run's refusal spells its operands from. */
 export interface Spelt<C extends Context> {

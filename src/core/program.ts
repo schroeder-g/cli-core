@@ -61,19 +61,19 @@ export function defineProgram<
 
 	const builder = builderOf(builderLeaf, groupNames);
 
-	const rooted = (
+	function rooted(
 		held: readonly Parser<Mode, Command<C> | BuilderRequest, unknown>[],
-	): Program<C> => {
+	): Program<C> {
 		const [first, ...rest] = held;
 		if (!first) throw new Error(`${spec.name} declares no command`);
 		return withGlobals<C>(or(first, ...rest), spec.globals);
-	};
+	}
 
-	const over = (members: readonly CommandParser<C>[]): Program<C> => {
+	function over(members: readonly CommandParser<C>[]): Program<C> {
 		if (members.length === 0)
 			throw new Error(`${spec.name} declares no command`);
 		return rooted([...members, ...builder]);
-	};
+	}
 
 	for (const own of builder) declareEffects(own, {});
 
@@ -129,10 +129,10 @@ export function defineProgram<
 
 	// One run per call, shared by every inner run: its state is disposed
 	// once the code is known, or as a throw passes.
-	const run = async (
+	async function run(
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T, S> = {},
-	): Promise<number> => {
+	): Promise<number> {
 		const streams = streamsOf(opts);
 		const running = {
 			...compiled,
@@ -154,7 +154,7 @@ export function defineProgram<
 		);
 		const clean = await disposeState(running.run);
 		return clean || code !== 0 ? code : FAILED;
-	};
+	}
 
 	const defined = {
 		...(records ? { records } : {}),

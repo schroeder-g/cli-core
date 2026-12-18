@@ -56,14 +56,14 @@ function edits(a: string, b: string): number {
 	return at(a.length, b.length);
 }
 
-const isNear = (word: string, name: string): boolean => {
+function isNear(word: string, name: string): boolean {
 	const count = edits(word, name);
 	return (
 		count > 0
 		&& count <= MAX_EDITS
 		&& count <= Math.max(word.length, name.length) * MAX_EDIT_SHARE
 	);
-};
+}
 
 /** Within two edits and half the longer word's length; never `word`. */
 export const near = (
@@ -72,12 +72,12 @@ export const near = (
 ): string[] => names.filter(name => isNear(word, name));
 
 /** `error` without the paragraph Optique appends to suggest a name. */
-export const withoutHint = (error: string): string => {
+export function withoutHint(error: string): string {
 	const at = error.lastIndexOf(PARAGRAPH_BREAK);
 	return at >= 0 && HINT.test(error.slice(at + PARAGRAPH_BREAK.length))
 		? error.slice(0, at)
 		: error;
-};
+}
 
 /** The one key an operand group is looked up by: its path. */
 export const siteKey = (group: readonly string[]): string =>
@@ -362,13 +362,13 @@ function isReadWith(
 	if (!leaf || first === undefined || at < first) return true;
 	const { valued } = attempt.options(landing.path);
 
-	const takesNext = (index: number): boolean => {
+	function takesNext(index: number): boolean {
 		const token = argv[index] ?? '';
 		return (
 			!token.includes(VALUE_SIGN)
 			&& valued.has(index === at ? flag : token)
 		);
-	};
+	}
 
 	let words = 0;
 	for (let index = first; index < argv.length; index++) {
@@ -482,15 +482,15 @@ const operandWords = (
  * An operand left out: its fill, else `<METAVAR>`, as for an empty fill
  * or a `--`, which no run can read as one.
  */
-const filled = (
+function filled(
 	site: Leaf['operands'][number],
 	known: Knowns,
-): string[] => {
+): string[] {
 	const { fill, verbs = [] } = known.get(siteKey(site.group)) ?? {};
 	return fill === undefined || fill === '' || fill === OPTIONS_END
 		? [`<${site.metavar}>`]
 		: operandShown(site, operandWords(fill, verbs));
-};
+}
 
 /**
  * The word `attempt` typed on the wrong side of an operand group's
@@ -536,7 +536,7 @@ function moved(
 		({ word: given }) => given === undefined,
 	);
 
-	const after = (index: number, known: Knowns): string[] => {
+	function after(index: number, known: Knowns): string[] {
 		const here = left.find(
 			other => stands[groupNameAt(other)] === index,
 		);
@@ -544,7 +544,7 @@ function moved(
 		return here === site
 			? operandShown(site, operandWords(word, verbs))
 			: filled(here, known);
-	};
+	}
 
 	return {
 		sites: left
@@ -578,7 +578,7 @@ function inFull(
 		.filter((_, i) => !words.has(i));
 	const rest = attempt.argv.slice(at + 1);
 
-	const typed = (group: readonly string[]): string[] | undefined => {
+	function typed(group: readonly string[]): string[] | undefined {
 		const key = siteKey(group);
 		const given = attempt.landing.operands.find(
 			other => siteKey(other.group) === key,
@@ -587,7 +587,7 @@ function inFull(
 			|| (verb && siteKey(verb.group) === key)
 			? undefined
 			: operandShown(given, operandWords(given.word, [], given.quoted));
-	};
+	}
 
 	const toward = found.map(({ path }) => path);
 

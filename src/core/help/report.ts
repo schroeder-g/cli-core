@@ -53,11 +53,11 @@ interface ReportTarget<S> extends RefusalHooks<S> {
 	readonly json: boolean;
 }
 
-const refusalDocument = <S>(
+function refusalDocument<S>(
 	{ spec: { refusalJson }, run }: RefusalHooks<S>,
 	report: RefusalReport,
 	thrown?: Refusal,
-): string | undefined => {
+): string | undefined {
 	const own = () => JSON.stringify(errorJson(report));
 
 	if (!refusalJson) return own();
@@ -68,7 +68,7 @@ const refusalDocument = <S>(
 	} catch {
 		return own();
 	}
-};
+}
 
 /** A `Try: ` line per spelling, its control characters escaped. */
 export const tryLines = ({
@@ -77,26 +77,23 @@ export const tryLines = ({
 	spellings.map(spelling => visibleText(`${TRY_LABEL}${spelling}`));
 
 /** The one writer of a refusal's `Try: ` lines and JSON document. */
-export const reported = <S>(
+export function reported<S>(
 	target: ReportTarget<S>,
 	report: RefusalReport,
 	thrown?: Refusal,
-) => {
+) {
 	for (const line of tryLines(report)) target.write.err(line);
 	const document = target.json
 		? refusalDocument(target, report, thrown)
 		: undefined;
 	if (document !== undefined) target.write.out(document);
-};
+}
 
 /**
  * Reports `refusal` to stderr, by the spec's `refusal` hook if any, and
  * as JSON to stdout when `target.json`; answers its exit code.
  */
-export const refused = <S>(
-	refusal: Refusal,
-	target: ReportTarget<S>,
-) => {
+export function refused<S>(refusal: Refusal, target: ReportTarget<S>) {
 	const report: RefusalReport = {
 		message: refusal.message,
 		detail: refusal.detail,
@@ -111,7 +108,7 @@ export const refused = <S>(
 	);
 	reported(target, report, refusal);
 	return report.code;
-};
+}
 
 /** The exit code of what a run threw, a refusal reported by `refused`. */
 export const ended = <S>(

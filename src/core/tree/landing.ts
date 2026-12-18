@@ -64,12 +64,12 @@ export interface LandedOperand {
 export const GROUPS = new WeakMap<object, Built>();
 
 /** `parser`'s name, then its aliases; none for a non-command. */
-export const namesOf = (parser: CommandParser<never>) => {
+export function namesOf(parser: CommandParser<never>) {
 	const [term] = parser.usage;
 	return term?.type === 'command'
 		? [term.name, ...(term.aliases ?? [])]
 		: [];
-};
+}
 
 /** Whether group() built `parser`: a group the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);

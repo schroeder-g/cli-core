@@ -56,15 +56,15 @@ const wantsFlags = <S>(
 	context.buffer.length === 0
 	&& (prefix === '-' || (prefix === '' && suggestions.length === 0));
 
-const unseen = (
+function unseen(
 	flags: readonly Suggestion[],
 	suggestions: readonly Suggestion[],
-): Suggestion[] => {
+): Suggestion[] {
 	const seen = offered(suggestions);
 	return flags.filter(
 		flag => flag.kind === 'literal' && !seen.has(flag.text),
 	);
-};
+}
 
 /**
  * `suggestions` yielded by the completion request's deadline; all of
@@ -150,9 +150,9 @@ export function offeringFlags<M extends Mode, T, S>(
 	);
 }
 
-export const completionStandIn = <
+export function completionStandIn<
 	C extends Context,
->(): CommandParser<C> => {
+>(): CommandParser<C> {
 	const standIn = command(
 		COMPLETION,
 		object({
@@ -171,4 +171,4 @@ export const completionStandIn = <
 	);
 	declareEffects(standIn, {});
 	return standIn as unknown as CommandParser<C>;
-};
+}

@@ -117,7 +117,7 @@ export function optionsOf(
  * The most positional words `usage` reads: `Infinity` once a
  * word-taking term repeats or a passthrough appears.
  */
-export const wordsTaken = (usage: Usage): number => {
+export function wordsTaken(usage: Usage): number {
 	let most = 0;
 	for (const term of usage)
 		switch (term.type) {
@@ -139,4 +139,4 @@ export const wordsTaken = (usage: Usage): number => {
 			default:
 		}
 	return most;
-};
+}

@@ -61,7 +61,7 @@ export const searchLine = <C extends Context>({
 }: Said<C>): string | undefined =>
 	search === false ? undefined : findCommandLine(name);
 
-const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
+function closingOf<C extends Context>(spec: Said<C>, page: Page) {
 	const { name } = spec;
 	const exits = exitsOf(spec)
 		.map(({ code, means }) => `${code} ${means}`)
@@ -77,7 +77,7 @@ const closingOf = <C extends Context>(spec: Said<C>, page: Page) => {
 		prose(find),
 		doc(`Exit codes: ${exits}.`),
 	);
-};
+}
 
 // Optique writes its own usage above an invalid help command despite
 // aboveError; the run writes the usage it reached instead.
@@ -160,12 +160,12 @@ interface Closing<C extends Context, T> {
 	readonly config: Config<T>;
 }
 
-export const closedFor = <C extends Context, T>(
+export function closedFor<C extends Context, T>(
 	{ spec, config }: Closing<C, T>,
 	program: Program<C>,
 	argv: readonly string[],
 	read = argvReader(valuedOptions(program.usage), spec.globals),
-): Program<C> => {
+): Program<C> {
 	const atRoot =
 		(helpWords(read, argv) ?? read.landed(argv)).length === 0;
 	const listing = atRoot ? 'root' : 'group';
@@ -175,7 +175,7 @@ export const closedFor = <C extends Context, T>(
 		atRoot ? (config.variables ?? []) : [],
 		atRoot && !!spec.version,
 	);
-};
+}
 
 export const sharedOptions = <C extends Context>(
 	spec: Said<C>,

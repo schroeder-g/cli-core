@@ -47,19 +47,19 @@ export function dependencyGraph<N extends Dependent>(
 	for (const { name, needs } of nodes)
 		for (const need of needs) neededBy.get(need)?.push(name);
 
-	const node = (name: string): N => {
+	function node(name: string): N {
 		const found = byName.get(name);
 		if (!found) throw unknown(name, names);
 		return found;
-	};
+	}
 
 	const ordered = (seen: ReadonlySet<string>): string[] =>
 		names.filter(name => seen.has(name));
 
-	const reach = (
+	function reach(
 		from: readonly string[],
 		next: (name: string) => readonly string[],
-	): Set<string> => {
+	): Set<string> {
 		const seen = new Set<string>();
 		const stack = [...from];
 		for (let name = stack.pop(); name !== undefined; name = stack.pop())
@@ -69,12 +69,12 @@ export function dependencyGraph<N extends Dependent>(
 					stack.push(other);
 				}
 		return seen;
-	};
+	}
 
-	const dependentsOf = (name: string): Set<string> => {
+	function dependentsOf(name: string): Set<string> {
 		node(name);
 		return reach([name], other => neededBy.get(other) ?? []);
-	};
+	}
 
 	return {
 		nodes,
