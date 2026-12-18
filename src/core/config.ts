@@ -324,6 +324,11 @@ export interface Config<T> {
 	 * file read.
 	 */
 	readonly loadVariables: (env?: Environment) => LoadedConfig<T>;
+	/**
+	 * The file a load of `path` under `env` reads, whether or not it
+	 * exists; a run's context names it as `configFile`.
+	 */
+	readonly fileOf: (path?: string, env?: Environment) => string;
 }
 
 /**

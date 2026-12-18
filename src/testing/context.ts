@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import type { Context } from '../core/command.ts';
 import { invocationOf } from '../core/resolve.ts';
 import { writersOver } from '../core/writers.ts';
@@ -5,8 +7,9 @@ import { capture, stdin } from './streams.ts';
 
 /**
  * A base context at `root`, off a terminal, over an empty environment
- * and no words, that expects no prompt; its line writers and colours
- * follow the streams and env it is given.
+ * and no words, that logs at `info`, names `config.toml` under `root`
+ * as its config file and expects no prompt; its line writers and
+ * colours follow the streams and env it is given.
  */
 export const testContext = (
 	root: string,
@@ -19,6 +22,8 @@ export const testContext = (
 		dryRun: false,
 		json: false,
 		yes: false,
+		level: 'info' as const,
+		configFile: join(root, 'config.toml'),
 		stdin: stdin({ tty: false }),
 		stdout: capture(),
 		stderr: capture(),

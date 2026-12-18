@@ -1955,8 +1955,24 @@ function announcing<C extends Context>(
 }
 
 /**
+ * The level a run logs at, the one cell its logging and its contexts
+ * both read: `at` moves it, reconfiguring logging only when it changes.
+ */
+function levelCell(start: LogLevel, write: (line: string) => void) {
+	let current = start;
+	return {
+		level: () => current,
+		at: async (next: LogLevel) => {
+			if (next === current) return;
+			await configureLogging(next, write);
+			current = next;
+		},
+	};
+}
+
+/**
  * A run's start: its invocation and writers, and its logging at the
- * level `argv`'s globals name, which is answered.
+ * level `argv`'s globals name, held in the cell answered as `logging`.
  */
 async function starting<C extends Context>(
 	spec: Said<C>,
@@ -1968,7 +1984,10 @@ async function starting<C extends Context>(
 	const announced = announcing(spec, argv, run, reentered);
 	const level = levelFromArgv(typed);
 	await configureLogging(level, announced.writers.err);
-	return { ...announced, level };
+	return {
+		...announced,
+		logging: levelCell(level, announced.writers.err),
+	};
 }
 
 /**
@@ -2234,23 +2253,30 @@ function contexts<C extends Context, T, S>(
 		invocation,
 		writers,
 		prompts,
+		level,
 	}: {
 		readonly env: Environment;
 		readonly cwd: string;
 		readonly invocation: Invocation;
 		readonly writers: Pick<Context, 'out' | 'err' | 'colour'>;
 		readonly prompts: { prompt(question: string): Promise<string> };
+		/** The level the run logs at as each context is built. */
+		readonly level: () => LogLevel;
 	},
 ) {
 	const { stdin, stdout, stderr } = run;
 	// One load serves the configured flags and the session, so neither
 	// can read a config the other did not.
 	let current = config.defaults;
+	// The file the spec's config reads, named before any load and
+	// whether or not a load reads it.
+	let configFile = config.fileOf(undefined, env);
 	let tolerant = false;
 	const past = tolerance(config, env, cwd, () => tolerant);
 
 	const loadConfig = (parsed: unknown): LoadedConfig<T> => {
 		const path = configPath(parsed);
+		configFile = config.fileOf(path, env);
 		const loaded = past.load(
 			() => opts.load?.(path) ?? config.load(path, env),
 		);
@@ -2280,6 +2306,8 @@ function contexts<C extends Context, T, S>(
 			dryRun,
 			json,
 			yes,
+			level: level(),
+			configFile,
 			stdin,
 			stdout,
 			stderr,
@@ -2420,7 +2448,7 @@ async function runIn<C extends Context, T, S>(
 	// of its options; `typed` is read again over the tree loaded.
 	let typed = unquotedOf(commands, globalsReader(spec), argv);
 	const started = await starting(spec, argv, run, reentered, typed);
-	const { invocation, writers } = started;
+	const { invocation, writers, logging } = started;
 	const { out: writeOut, err: writeErr } = writers;
 
 	const made = contexts(running, opts, reentered, {
@@ -2429,6 +2457,7 @@ async function runIn<C extends Context, T, S>(
 		invocation,
 		writers,
 		prompts,
+		level: logging.level,
 	});
 	const { loadConfig, session, contextOf, lexical, tolerate } = made;
 
@@ -2512,8 +2541,7 @@ async function runIn<C extends Context, T, S>(
 		// A `--` that quotes an operand ends no options: the globals typed
 		// past it are the run's, as its parse would read them.
 		typed = unquotedOf(loaded.commands, read, argv);
-		if (levelFromArgv(typed) !== started.level)
-			await configureLogging(levelFromArgv(typed), writeErr);
+		await logging.at(levelFromArgv(typed));
 		const fallen = await fellBack(running, argv, notes, {
 			commands: loaded.commands,
 			read,
@@ -2576,8 +2604,7 @@ async function runIn<C extends Context, T, S>(
 			);
 		const value = await parse(closed, read, opened, landed);
 		json = asksJson(spec, argv, { valued, landed, parsed: value.json });
-		if (value.level !== levelFromArgv(typed))
-			await configureLogging(value.level, writeErr);
+		await logging.at(value.level);
 		// The words past the leaf, each `--` that quotes an operand kept.
 		if ('builder' in value)
 			return await reenter(loaded, read, read.landed(argv).slice(1));

@@ -32,6 +32,7 @@ export {
 export type { Landing, LandedOperand } from './core/builders.ts';
 export * from './core/confirm.ts';
 export type { VariableDescription } from './core/config.ts';
+export type { Environment } from './core/xdg.ts';
 export {
 	describeProgram,
 	isCommandPath,
