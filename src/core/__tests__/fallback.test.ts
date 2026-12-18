@@ -56,7 +56,10 @@ const lookups: unknown[] = [];
 /** Each completion asked: its word, and whether it had a deadline. */
 const completions: unknown[] = [];
 
-/** Each completion asked: its word and the next word it was handed. */
+/**
+ * Each completion asked: its word, the next word and whether it is
+ * quoted.
+ */
 const nexts: unknown[] = [];
 
 const FALLBACK: Fallback<RunContext, string> = {
@@ -69,12 +72,18 @@ const FALLBACK: Fallback<RunContext, string> = {
 	},
 	explain: (note, { env }) =>
 		`! ${JSON.stringify(note)}${env.FX_MARK === undefined ? '' : ' marked'}`,
-	complete: (word: string, around: Surroundings, _run, next) => {
+	complete: (
+		word: string,
+		around: Surroundings,
+		_run,
+		next,
+		nextQuoted,
+	) => {
 		completions.push({
 			word,
 			deadline: Number.isFinite(around.deadline),
 		});
-		nexts.push({ word, next });
+		nexts.push({ word, next, nextQuoted });
 		if (word === 'alpha@p2')
 			return {
 				words: ['alpha', 'page', 'p2', 'show'],
@@ -857,7 +866,7 @@ describe.each([false, true])(
 					await run(['completion', 'zsh', 'alpha@p2', 'show', '--']),
 				).toEqual(long);
 				expect(nexts).toStrictEqual([
-					{ word: 'alpha@p2', next: 'show' },
+					{ word: 'alpha@p2', next: 'show', nextQuoted: false },
 				]);
 				expect(lookups).toEqual([]);
 				expect(
@@ -876,7 +885,7 @@ describe.each([false, true])(
 				);
 			});
 
-			test('consumes a quoted next word whole, handed the word itself', async () => {
+			test('consumes a quoted next word whole, handed the word itself and told a -- quotes it', async () => {
 				expect(
 					await run([
 						'completion',
@@ -890,8 +899,8 @@ describe.each([false, true])(
 					await run(['completion', 'zsh', 'alpha@p2', 'show', '--']),
 				);
 				expect(nexts).toStrictEqual([
-					{ word: 'alpha@p2', next: 'show' },
-					{ word: 'alpha@p2', next: 'show' },
+					{ word: 'alpha@p2', next: 'show', nextQuoted: true },
+					{ word: 'alpha@p2', next: 'show', nextQuoted: false },
 				]);
 			});
 
@@ -902,7 +911,7 @@ describe.each([false, true])(
 					await runPlain(['completion', 'zsh', 'alpha@p2', '']),
 				);
 				expect(nexts).toStrictEqual([
-					{ word: 'alpha@p2', next: undefined },
+					{ word: 'alpha@p2', next: undefined, nextQuoted: false },
 				]);
 			});
 
@@ -922,7 +931,7 @@ describe.each([false, true])(
 					]),
 				);
 				expect(nexts).toStrictEqual([
-					{ word: 'alpha~p2', next: 'show' },
+					{ word: 'alpha~p2', next: 'show', nextQuoted: false },
 				]);
 			});
 		});
