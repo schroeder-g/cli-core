@@ -55,9 +55,8 @@ export interface WordsRead {
 	) => Pick<Invocation, 'leafAt' | 'operands'>;
 }
 
-/** What one run's invocation reports to the run that made it. */
+/** What one run's invocation is told by the run that made it. */
 interface Invoked {
-	readonly flush: () => void;
 	read?: WordsRead;
 }
 
@@ -119,8 +118,9 @@ export const settled = <T>(
 ): Promise<Settled<T>> => settledIn(value, ctx) as Promise<Settled<T>>;
 
 /**
- * The invocation of `program` over `argv`, `announce`d once due: from
- * the start when it `completes`, else once a splice completes it.
+ * The invocation of `program` over `argv`, `announce`d at most once, at
+ * the flush after it falls due: from the start when it `completes`,
+ * else once a splice completes it.
  */
 export function invocationOf(
 	program: string,
@@ -130,13 +130,8 @@ export function invocationOf(
 ): Invocation {
 	const words = [...argv];
 	let due = completes;
-	const invoked: Invoked = {
-		flush: () => {
-			if (!due) return;
-			due = false;
-			announce(words);
-		},
-	};
+	let written = false;
+	const invoked: Invoked = {};
 
 	// Re-read from the words as they stand: no splice leaves one behind.
 	const placed = () => invoked.read?.placed(words);
@@ -152,7 +147,13 @@ export function invocationOf(
 		},
 		splice: (at, more, completing) => {
 			words.splice(at, 0, ...more);
-			due ||= completing;
+			due ||= completing && !written;
+		},
+		flush: () => {
+			if (!due) return;
+			due = false;
+			written = true;
+			announce(words);
 		},
 	};
 	INVOKED.set(invocation, invoked);
@@ -167,10 +168,6 @@ export const reading = (
 	const invoked = INVOKED.get(invocation);
 	if (invoked !== undefined) invoked.read = read;
 };
-
-/** Writes `invocation`'s completed line, if one is due. */
-export const flushCompleted = (invocation: Invocation): void =>
-	INVOKED.get(invocation)?.flush();
 
 /** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>

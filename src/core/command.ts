@@ -85,14 +85,22 @@ export interface Invocation {
 	 */
 	readonly operands: readonly InvokedOperand[];
 	/**
-	 * Inserts `words` at `at`; `completes` marks the run for its
-	 * completed line.
+	 * Inserts `words` at `at`; `completes` makes the run's completed line
+	 * due, unless it is already written.
 	 */
 	splice(
 		at: number,
 		words: readonly string[],
 		completes: boolean,
 	): void;
+	/**
+	 * Writes the completed line to stderr if it is due, ahead of what the
+	 * caller writes next; a second call, or one with nothing due, writes
+	 * nothing. A command calls it before it writes to `stdout` or
+	 * `stderr` itself, or spawns a child onto the run's streams, which no
+	 * line writer sees.
+	 */
+	flush(): void;
 }
 
 /** An operand group's operand, as the invocation's words hold it. */
