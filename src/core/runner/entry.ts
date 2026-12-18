@@ -7,7 +7,6 @@ import { attempted } from './start.ts';
 import type { Ended } from './start.ts';
 import type { Context } from '../command.ts';
 import { routedOf } from '../routing/routed.ts';
-import { interactive } from '../terminal.ts';
 import { versioned } from './version.ts';
 import type { RunProgramOptions, FallbackNote } from '../spec.ts';
 import { REFUSED } from '../exit.ts';
@@ -36,9 +35,8 @@ async function rewritten<C extends Context, T, S>(
 	const json = asksJson(spec, argv, { at: 'typed' });
 	// What the rewrite logs, or what it throws, goes where the run's does.
 	return attempted(running, argv, json, () => {
-		const onTerminal = interactive(run, 'screen');
+		const { commands, reader, builderLeaf, onTerminal } = running;
 		const { purpose } = running.routing(argv, onTerminal);
-		const { commands, reader, builderLeaf } = running;
 
 		// The view is over the argv `words` is handed.
 		const handed = (given: readonly string[]) =>

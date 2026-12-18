@@ -34,7 +34,7 @@ import { readOperands } from '../tree/scopes.ts';
 import { readArgv, unquotedOf } from '../routing/routed.ts';
 import type { ReadArgv } from '../routing/routed.ts';
 import { reading } from '../resolve.ts';
-import { interactive, streamsContext } from '../terminal.ts';
+import { streamsContext } from '../terminal.ts';
 import type { Loaded } from '../tree/whole.ts';
 import { fallenBack } from '../routing/fallback.ts';
 import type { FallbackRun } from '../routing/fallback.ts';
@@ -75,9 +75,8 @@ export async function runIn<C extends Context, T, S>(
 	argv: readonly string[],
 ): Promise<number> {
 	const { running, opts, reentered, notes, rerun } = scope;
-	const { spec, config, commands, load, run } = running;
+	const { spec, config, commands, load, run, onTerminal } = running;
 	const { stdin, stdout, stderr, env, cwd } = run;
-	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
 	const prompts = lineReader(stdin, stderr);
 	// The lexical level serves what is logged before the parse. Ahead of
 	// the load each route is a stand-in, which knows its operand and none

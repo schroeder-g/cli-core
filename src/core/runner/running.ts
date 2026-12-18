@@ -61,6 +61,8 @@ export type Running<C extends Context, T, S = undefined> = Compiled<
 	S
 > & {
 	readonly run: ProgramRun<S>;
+	/** Whether the run's streams can show a screen, read once. */
+	readonly onTerminal: boolean;
 };
 
 /** What a run the builder or a screen starts again carries over. */

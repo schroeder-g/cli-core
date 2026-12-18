@@ -28,6 +28,7 @@ import { assertFallback } from './routing/fallback.ts';
 import { assertRoutes } from './tree/routes.ts';
 import { disposeState, programRun } from './run.ts';
 import type { StateFactory } from './run.ts';
+import { interactive } from './terminal.ts';
 
 /**
  * A program over `config` and `spec`: its tree, with each lazy group's
@@ -137,16 +138,18 @@ export function defineProgram<
 		argv: readonly string[],
 		opts: RunProgramOptions<C, T, S> = {},
 	): Promise<number> => {
+		const streams = streamsOf(opts);
 		const running = {
 			...compiled,
 			run: programRun(
 				{
-					...streamsOf(opts),
+					...streams,
 					env: opts.env ?? process.env,
 					cwd: opts.cwd ?? process.cwd(),
 				},
 				state,
 			),
+			onTerminal: interactive(streams, 'screen'),
 		};
 		const code = await runWith(running, argv, opts).catch(
 			async (error: unknown) => {
