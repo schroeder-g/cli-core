@@ -66,12 +66,9 @@ export type {
 } from './core/spec.ts';
 export * from './core/logging.ts';
 export * from './core/plan.ts';
-export {
-	BUILDER,
-	commands,
-	findCommandLine,
-	withGlobals,
-} from './core/program.ts';
+export { commands, findCommandLine } from './core/program.ts';
+export { BUILDER } from './core/tree/builder-leaf.ts';
+export { withGlobals } from './core/tree/globals.ts';
 export { tryLines } from './core/help/report.ts';
 export type {
 	Commands,

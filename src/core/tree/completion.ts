@@ -1,4 +1,6 @@
-import { fluent } from '@optique/core/modifiers';
+import { object } from '@optique/core/constructs';
+import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
+import { fluent, multiple, optional } from '@optique/core/modifiers';
 import type { FluentParser } from '@optique/core/modifiers';
 import type {
 	Mode,
@@ -6,11 +8,32 @@ import type {
 	ParserContext,
 	Suggestion,
 } from '@optique/core/parser';
+import { argument, command } from '@optique/core/primitives';
+import { string } from '@optique/core/valueparser';
 
 import { overriding } from '../../args/copy.ts';
+import { COMPLETION } from '../argv.ts';
+import { doc } from '../command.ts';
+import type { CommandParser, Context } from '../command.ts';
+import { declareEffects } from '../effects.ts';
 import { askingFlags, requestDeadline } from '../surroundings.ts';
 
 const LONG = '--';
+
+// Optique builds its completion command inside a run and exports none
+// of it: these are its shells and its page's words, held to that page
+// by a test.
+const COMPLETION_SHELLS = [bash, fish, nu, pwsh, zsh].map(
+	({ name }) => name,
+);
+
+const COMPLETION_DESCRIPTION =
+	'Generate shell completion script or provide completions.';
+
+const COMPLETION_SHELL = `Shell type (${COMPLETION_SHELLS.join(', ')}). Generate completion script when used alone, or provide completions when followed by arguments.`;
+
+const COMPLETION_ARGS =
+	"Command line arguments for completion suggestions (used by shell integration; you usually don't need to provide this).";
 
 const offered = (
 	suggestions: readonly Suggestion[],
@@ -128,3 +151,26 @@ export function offeringFlags<M extends Mode, T, S>(
 		overriding(inner, { suggest } as Partial<Parser<M, T, S>>),
 	);
 }
+
+export const completionStandIn = <
+	C extends Context,
+>(): CommandParser<C> => {
+	const standIn = command(
+		COMPLETION,
+		object({
+			shell: optional(
+				argument(string({ metavar: 'SHELL' }), {
+					description: doc(COMPLETION_SHELL),
+				}),
+			),
+			args: multiple(
+				argument(string({ metavar: 'ARG' }), {
+					description: doc(COMPLETION_ARGS),
+				}),
+			),
+		}),
+		{ description: doc(COMPLETION_DESCRIPTION) },
+	);
+	declareEffects(standIn, {});
+	return standIn as unknown as CommandParser<C>;
+};

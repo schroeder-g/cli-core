@@ -15,7 +15,7 @@ import { candidates } from '../../testing/index.ts';
 import { builders } from '../tree/builders.ts';
 import type { Context } from '../command.ts';
 import { offeringFlags } from '../tree/completion.ts';
-import { withGlobals } from '../program.ts';
+import { withGlobals } from '../tree/globals.ts';
 import { programs } from './programs.ts';
 import { surroundedBy } from '../surroundings.ts';
 import type { Surroundings } from '../surroundings.ts';

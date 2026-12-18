@@ -2,34 +2,17 @@ import type { LogLevel } from '@logtape/logtape';
 import { Readable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
-import { merge, object, or } from '@optique/core/constructs';
-import { bash, fish, nu, pwsh, zsh } from '@optique/core/completion';
+import { or } from '@optique/core/constructs';
 import type { DocFragment } from '@optique/core/doc';
 import type { Message } from '@optique/core/message';
-import {
-	map,
-	multiple,
-	optional,
-	withDefault,
-} from '@optique/core/modifiers';
 import type { Mode, Parser } from '@optique/core/parser';
-import {
-	argument,
-	command,
-	constant,
-	flag,
-	option,
-} from '@optique/core/primitives';
 import { extractOptionNames } from '@optique/core/usage';
-import { string } from '@optique/core/valueparser';
-import type { ValueParser } from '@optique/core/valueparser';
-import { verbosity } from '@optique/logtape';
 import { runAsync } from '@optique/run';
 import type { RunOptions } from '@optique/run';
 import { noop } from 'es-toolkit/function';
 import { isEqual } from 'es-toolkit/predicate';
 
-import { copyOf, overriding } from '../args/copy.ts';
+import { copyOf } from '../args/copy.ts';
 import { openBuilder } from '../builder/index.ts';
 import { form, place } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
@@ -42,7 +25,6 @@ import {
 	writeUsageError,
 } from './help/report.ts';
 import type { LineWriters } from './help/report.ts';
-import { offeringFlags } from './tree/completion.ts';
 import {
 	pageAcross,
 	unexpected,
@@ -60,10 +42,16 @@ import type {
 	Purpose,
 	FallbackNote,
 } from './spec.ts';
+import { BUILDER, builderOf } from './tree/builder-leaf.ts';
+import { completionStandIn } from './tree/completion.ts';
+import {
+	globalsOf,
+	globalsReader,
+	withGlobals,
+} from './tree/globals.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
-	section,
 	synopsisOver,
 	VARIABLES_SECTION,
 } from './tree/synopsis.ts';
@@ -72,11 +60,7 @@ import { presenter } from '../ui/views.ts';
 import {
 	argvReader,
 	ALL_OPTION,
-	BASE_LEVEL,
-	COMPLETION,
-	CONFIG_OPTION,
 	configFromArgv,
-	DRY_RUN_OPTION,
 	flagged,
 	flagsHelp,
 	HELP,
@@ -85,12 +69,8 @@ import {
 	isKept,
 	JSON_OPTION,
 	levelFromArgv,
-	QUIET_FLAGS,
 	valuedOptions,
-	VERBOSE_LONG,
-	VERBOSE_SHORT,
 	VERSION_OPTION,
-	YES_OPTION,
 } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals, Reading } from './argv.ts';
 import {
@@ -124,7 +104,6 @@ import type {
 	Screen,
 	Tolerated,
 } from './command.ts';
-import { CONFIG_FILE_DESCRIPTION } from './config.ts';
 import type {
 	Config,
 	LoadedConfig,
@@ -195,9 +174,6 @@ const USAGE_LABEL = 'Usage:';
 /** What the globals ask of a leaf's run, as its context carries it. */
 type Asked = Pick<Context, 'dryRun' | 'json' | 'yes'>;
 
-/** The leaf that opens the builder, unless the program names another. */
-export const BUILDER = 'i';
-
 const VERSION_COMMAND = 'version';
 
 const HELP_ASIDES: readonly string[] = [
@@ -205,23 +181,6 @@ const HELP_ASIDES: readonly string[] = [
 	ALL_OPTION,
 	...HELP_FLAGS,
 ];
-
-// Optique builds its completion command inside a run and exports none
-// of it: these are its shells and its page's words, held to that page
-// by a test.
-const COMPLETION_SHELLS = [bash, fish, nu, pwsh, zsh].map(
-	({ name }) => name,
-);
-
-const COMPLETION_DESCRIPTION =
-	'Generate shell completion script or provide completions.';
-
-const COMPLETION_SHELL = `Shell type (${COMPLETION_SHELLS.join(', ')}). Generate completion script when used alone, or provide completions when followed by arguments.`;
-
-const COMPLETION_ARGS =
-	"Command line arguments for completion suggestions (used by shell integration; you usually don't need to provide this).";
-
-const BUILDER_GROUP = 'The group to build a command at.';
 
 const ERROR_LABEL = /^Error: /;
 
@@ -234,65 +193,6 @@ const ASKS_NOTHING: Pick<Context, 'prompt' | 'stdin'> = {
 	prompt: () => Promise.reject(new Refusal('A fill asks nothing.')),
 	stdin: Readable.from([]),
 };
-
-/** The flag `name` where the program declares it, else always false. */
-const optIn = (
-	takes: boolean | undefined,
-	name: `--${string}`,
-	description: string,
-): Parser<'sync', boolean, unknown> =>
-	takes === true
-		? option(name, { description: doc(description) })
-		: constant(false);
-
-const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
-	object({
-		dryRun: option(DRY_RUN_OPTION, {
-			description: doc('Print what would run and run nothing.'),
-		}),
-		json: optIn(json, JSON_OPTION, 'Print the result alone, as JSON.'),
-		yes: optIn(yes, YES_OPTION, 'Answer yes to every confirmation.'),
-		config: optional(
-			option(CONFIG_OPTION, string({ metavar: 'FILE' }), {
-				description: doc(CONFIG_FILE_DESCRIPTION),
-			}),
-		),
-		level: withDefault(
-			or(
-				map(
-					flag(...QUIET_FLAGS, {
-						description: doc('Log errors only.'),
-					}),
-					(): LogLevel => 'error',
-				),
-				verbosity({
-					short: VERBOSE_SHORT,
-					long: VERBOSE_LONG,
-					baseLevel: BASE_LEVEL,
-				}),
-			),
-			BASE_LEVEL,
-		),
-	});
-
-/**
- * The globals over a tree of leaves: the shape every program has. Help
- * lists the tree under Commands and the globals under Flags, after the
- * flags of the leaf it opened on.
- *
- * @public
- */
-export function withGlobals<C extends Context>(
-	tree: Parser<Mode, Command<C> | BuilderRequest, unknown>,
-	declared?: DeclaredGlobals,
-): Program<C> {
-	return offeringFlags(
-		merge(
-			section(COMMANDS_SECTION, tree),
-			section(FLAGS_SECTION, globalsOf(declared)),
-		),
-	);
-}
 
 // The first pass hands the context what it parsed, or a partial value
 // when it stopped short; only `--config` is read from it.
@@ -396,12 +296,6 @@ type Hooked<C extends Context, T, S> = Pick<
 type Shared<C extends Context, T> = Omit<Compiled<C, T>, 'spec'> & {
 	readonly spec: Said<C>;
 };
-
-/** The reader of an argv that knows the globals' options alone. */
-const globalsReader = <C extends Context>({
-	globals,
-}: Said<C>): ArgvReader =>
-	argvReader(valuedOptions(globalsOf(globals).usage), globals);
 
 /**
  * The screen `argv` opens, and the words that open it: that of the
@@ -1123,27 +1017,6 @@ async function helped<C extends Context, T, S>(
 	else for (const line of leafLines(spec.name, under)) write.out(line);
 	return 0;
 }
-
-const completionStandIn = <C extends Context>(): CommandParser<C> => {
-	const standIn = command(
-		COMPLETION,
-		object({
-			shell: optional(
-				argument(string({ metavar: 'SHELL' }), {
-					description: doc(COMPLETION_SHELL),
-				}),
-			),
-			args: multiple(
-				argument(string({ metavar: 'ARG' }), {
-					description: doc(COMPLETION_ARGS),
-				}),
-			),
-		}),
-		{ description: doc(COMPLETION_DESCRIPTION) },
-	);
-	declareEffects(standIn, {});
-	return standIn as unknown as CommandParser<C>;
-};
 
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
@@ -2286,51 +2159,6 @@ async function runIn<C extends Context, T, S>(
 		prompts.close();
 	}
 }
-
-/**
- * A word of the builder's path, completed from the groups' names: any
- * word passes, as an operand may stand among them.
- */
-function groupWord(
-	groupNames: readonly string[],
-): ValueParser<'sync', string> {
-	return overriding(string({ metavar: 'GROUP' }), {
-		*suggest(prefix: string) {
-			for (const text of groupNames)
-				if (text.startsWith(prefix)) yield { kind: 'literal', text };
-		},
-	});
-}
-
-/**
- * The leaf that opens the builder at the groups `groupNames` name. The
- * builder opens at a group, so a program of leaves alone has no builder
- * leaf: nothing for it to open at, and Optique refuses a choice over no
- * names.
- */
-const builderOf = (
-	builderLeaf: string,
-	groupNames: readonly string[],
-) =>
-	groupNames.length === 0
-		? []
-		: [
-				command(
-					builderLeaf,
-					object({
-						builder: multiple(
-							argument(groupWord(groupNames), {
-								description: doc(BUILDER_GROUP),
-							}),
-						),
-					}),
-					{
-						description: doc(
-							'Build a command interactively, at a group.',
-						),
-					},
-				),
-			];
 
 /**
  * A program over `config` and `spec`: its tree, with each lazy group's
