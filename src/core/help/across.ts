@@ -2,9 +2,9 @@ import { or } from '@optique/core/constructs';
 import type { RunOptions } from '@optique/run';
 import { noop } from 'es-toolkit/function';
 
-import { helpPage, parseError, parsedBy } from './page.ts';
+import { parseError, parsedBy } from './page.ts';
 import type { LineWriters } from './report.ts';
-import { unplaced } from './operand-help.ts';
+import { pageAcross, unplaced } from './operand-help.ts';
 import type { Misused } from './usage.ts';
 import { helpWords } from '../routing/purpose.ts';
 import { withGlobals } from '../tree/globals.ts';
@@ -118,6 +118,6 @@ export async function helpAcross<C extends Context>(
 		await refuse(parseError([error]), error);
 		return REFUSED;
 	}
-	await helpPage(options, tree, path, write.out);
+	write.out(await pageAcross(options, tree.program, helping.at));
 	return 0;
 }
