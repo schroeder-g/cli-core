@@ -3,7 +3,7 @@ import type { Usage, UsageTerm } from '@optique/core/usage';
 
 import { isMarkedSecret } from '../marks.ts';
 
-const SECRET_NAME = /password|passphrase|secret|token|credential/i;
+const SECRET_SUBSTRING = /password|passphrase|secret|token|credential/i;
 
 /**
  * Secret only as a whole word of a name: `--api-key`, never
@@ -34,7 +34,7 @@ export const namesSecret = (
 ): boolean =>
 	[...names, metavar].some(
 		name =>
-			SECRET_NAME.test(name)
+			SECRET_SUBSTRING.test(name)
 			|| name
 				.toLowerCase()
 				.split(WORD_BREAK)
