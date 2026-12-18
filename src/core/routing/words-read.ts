@@ -7,17 +7,24 @@ export function wordsRead<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	valued: ReadonlySet<string>,
 ): WordsRead {
+	// A leading `--` ends the options of the whole line, and the parser
+	// routes past it: the walk starts after it.
 	function landedIn(argv: readonly string[]) {
-		const at = landedAt(argv, valued);
+		const found = landedAt(argv, valued);
+		const lead = argv[found[0] ?? -1] === '--' ? 1 : 0;
+		const at = found.slice(lead);
 		const words = at.map(index => argv[index] ?? '');
-		return { at, words, landed: landing(commands, words) };
+		return { at, words, lead, landed: landing(commands, words) };
 	}
 
 	return {
 		ended: argv => {
-			const { words, landed } = landedIn(argv);
+			const { words, lead, landed } = landedIn(argv);
 			const quotes = landed.operands.filter(({ quoted }) => quoted);
-			return words.filter(word => word === '--').length > quotes.length;
+			return (
+				lead > 0
+				|| words.filter(word => word === '--').length > quotes.length
+			);
 		},
 		placed: argv => {
 			const { at, landed } = landedIn(argv);

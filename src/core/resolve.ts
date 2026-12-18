@@ -159,9 +159,17 @@ export function tellWordsRead(
 	if (invoked) invoked.wordsRead = wordsRead;
 }
 
-const endsOptions = (invocation: Invocation): boolean =>
-	INVOKED.get(invocation)?.wordsRead?.ended(invocation.words)
-	?? invocation.words.includes(OPTIONS_END);
+/** Whether a `--` before `at`, the words' end by default, ends options. */
+function endsOptions(
+	invocation: Invocation,
+	at = invocation.words.length,
+): boolean {
+	const before = invocation.words.slice(0, at);
+	return (
+		INVOKED.get(invocation)?.wordsRead?.ended(before)
+		?? before.includes(OPTIONS_END)
+	);
+}
 
 const quoted = (word: string, ended = false): string[] =>
 	word.startsWith('-') && !ended ? [OPTIONS_END, word] : [word];
@@ -206,7 +214,8 @@ export function appended(
 
 /**
  * Splices the resolved word where group `name`'s missing operand goes,
- * else after every word; behind a `--` where it starts with `-`.
+ * else after every word; behind a `--` where it starts with `-`, unless
+ * a `--` before it ended the options.
  */
 export function operandSpliced(
 	invocation: Invocation,
@@ -217,9 +226,10 @@ export function operandSpliced(
 		({ group, word: typed }) =>
 			group.at(-1) === name && typed === undefined,
 	);
+	const at = left?.at ?? invocation.words.length;
 	invocation.splice(
-		left?.at ?? invocation.words.length,
-		quoted(word),
+		at,
+		quoted(word, endsOptions(invocation, at)),
 		completes,
 	);
 }

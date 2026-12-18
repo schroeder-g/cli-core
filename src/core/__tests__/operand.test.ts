@@ -704,6 +704,29 @@ describe('an operand left out, with a resolver', () => {
 		);
 	});
 
+	test("past a leading --, is spliced bare after its group's name, the completed line running the same again", async () => {
+		for (const word of ['1', '-1']) {
+			const { resolver } = answering(picked(word), picked('a'));
+			const ran = await runNotes(noteProgram(resolver), [
+				'--',
+				'note',
+				'show',
+			]);
+			const line = `-- note ${word} show a`;
+			expect(ran).toEqual({
+				code: 0,
+				stdout: `{"word":"${word}","value":${word}} a after ${line}\n`,
+				stderr: `→ nt ${line}\n`,
+			});
+			const announced = ran.stderr.slice('→ nt '.length, -1).split(' ');
+			const again = answering();
+			expect(
+				await runNotes(noteProgram(again.resolver), announced),
+			).toEqual({ ...ran, stderr: '' });
+			expect(again.asked).toEqual([]);
+		}
+	});
+
 	test('a cancel ends the run, exit 0, with nothing printed', async () => {
 		const { resolver } = answering(undefined);
 		expect(
