@@ -57,7 +57,7 @@ type Step<C extends Context> = (
 	argvRead: ReadArgv<C>,
 ) => Promise<number | undefined>;
 
-/** The first of `steps` to answer `read`, else what `last` answers. */
+/** The first of `steps` to answer `argvRead`, else what `last` answers. */
 async function firstAnswer<C extends Context>(
 	argvRead: ReadArgv<C>,
 	steps: readonly Step<C>[],

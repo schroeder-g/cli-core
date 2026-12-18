@@ -324,7 +324,10 @@ const operandShown = (
 	words: string[],
 ): string[] => (namesSecret([], metavar) ? [`<${metavar}>`] : words);
 
-/** `run`'s argv as `line` shows it, each secret operand typed masked. */
+/**
+ * `attempt`'s argv as `line` shows it, each secret operand typed
+ * masked.
+ */
 function argvShown(
 	attempt: RefusedRun,
 	line: Line,
@@ -344,10 +347,10 @@ function argvShown(
 }
 
 /**
- * Whether the leaf `run` landed on reads its words with `flag` in place
- * of the option at `at`. Asked only of an option past the leaf's first
- * word, where a word more than the leaf takes, or a value `flag` is
- * left without, is refused in the option's place.
+ * Whether the leaf `attempt` landed on reads its words with `flag` in
+ * place of the option at `at`. Asked only of an option past the leaf's
+ * first word, where a word more than the leaf takes, or a value `flag`
+ * is left without, is refused in the option's place.
  */
 function isReadWith(
 	attempt: RefusedRun,
@@ -490,9 +493,9 @@ const filled = (
 };
 
 /**
- * The word `run` typed on the wrong side of an operand group's verbs.
- * An operand after its verb is read only for a leaf that takes no word
- * of its own and only where the innermost operand was left out:
+ * The word `attempt` typed on the wrong side of an operand group's
+ * verbs. An operand after its verb is read only for a leaf that takes
+ * no word of its own and only where the innermost operand was left out:
  * elsewhere the word Optique refused cannot be told from here.
  */
 function misplaced(attempt: RefusedRun): Misplaced | undefined {
@@ -610,8 +613,8 @@ function inFull(
 }
 
 /**
- * The commands the word `run` was refused at names, else those near it;
- * none for an option, or under a leaf.
+ * The commands the word `attempt` was refused at names, else those near
+ * it; none for an option, or under a leaf.
  */
 export function commandsNear(
 	attempt: RefusedRun,
@@ -646,8 +649,8 @@ function spellingsOf(
 }
 
 /**
- * What `run` was refused for, read once: the word on the wrong side of
- * an operand group's verbs, if one, and the command lines to try. A
+ * What `attempt` was refused for, read once: the word on the wrong side
+ * of an operand group's verbs, if one, and the command lines to try. A
  * spelling is written over what is `Known` of its `sites`, so no caller
  * can spell one without them.
  */
