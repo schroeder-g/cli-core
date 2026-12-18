@@ -7,7 +7,7 @@ import { helpPage, usageLine, closedFor } from '../help/page.ts';
 import type { Program, Session } from '../spec.ts';
 import { HELP } from '../argv.ts';
 import { isBuilt } from '../tree/builders.ts';
-import { commandAt, landing, membersOf } from '../tree/landing.ts';
+import { commandAt, isLeaf, landing } from '../tree/landing.ts';
 import type {
 	Context,
 	RunningProgram,
@@ -88,7 +88,7 @@ function runningOf<C extends Context>({
 		},
 		asks: async path => {
 			const { program, commands, names, found } = await atPath(path);
-			if (!found || membersOf(found)) return false;
+			if (!isLeaf(found)) return false;
 			return (
 				operandsAsked(commands, path).length > 0
 				|| (await form(program, names)).some(field => field.required)

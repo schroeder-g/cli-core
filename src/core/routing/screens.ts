@@ -1,6 +1,6 @@
 import type { Place } from '../../builder/fields.ts';
 import { scopeOf, screenAt } from '../tree/builders.ts';
-import { landing, membersOf } from '../tree/landing.ts';
+import { isGroup, landing } from '../tree/landing.ts';
 import type { CommandParser, Context, Screen } from '../command.ts';
 import { landedAt } from '../landed.ts';
 import { asksDryRun } from './routed.ts';
@@ -22,7 +22,7 @@ export const namesGroup = <C extends Context>(
 			placed.path.length === path.length && placed.levels.length > 0
 		);
 	const { command, read } = landing(commands, path);
-	return read === path.length && !!command && !!membersOf(command);
+	return read === path.length && !!command && isGroup(command);
 };
 
 /**

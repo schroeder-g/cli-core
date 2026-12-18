@@ -3,10 +3,10 @@ import type { LineWriters } from './report.ts';
 import { refusedRun } from './usage.ts';
 import type { Refusing, Reporting } from './usage.ts';
 import { HELP_ASIDES } from './words.ts';
-import { flagsAll, flagsJson, leafOf } from '../routing/json.ts';
+import { flagsAll, flagsJson } from '../routing/json.ts';
 import { helpWords } from '../routing/purpose.ts';
 import { ALL_OPTION, flagsHelp, HELP } from '../argv.ts';
-import { landing } from '../tree/landing.ts';
+import { isLeaf, landing } from '../tree/landing.ts';
 import type { CommandParser, Context } from '../command.ts';
 import {
 	declaredRecords,
@@ -142,7 +142,8 @@ export async function helped<C extends Context, S>(
 		if (!json || !flagsHelp(options, valued)) return undefined;
 		const tree = await whole(stood);
 		const landed = landing(tree.commands, stood);
-		if (landed.read < stood.length && !leafOf(landed)) return undefined;
+		if (landed.read < stood.length && !isLeaf(landed.command))
+			return undefined;
 		write.out(
 			JSON.stringify(
 				await described(tree, leavesUnder(tree, landed.path)),

@@ -76,6 +76,15 @@ export const namesOf = (parser: CommandParser<never>) => {
 /** Whether `parser` is a group, which the builder can open at. */
 export const isGroup = (parser: object): boolean => GROUPS.has(parser);
 
+export const isLeaf = <C extends Context>(
+	parser: CommandParser<C> | undefined,
+): parser is CommandParser<C> => !!parser && !isGroup(parser);
+
+export const leafOf = <C extends Context>({
+	command,
+}: Landing<C>): CommandParser<C> | undefined =>
+	isLeaf(command) ? command : undefined;
+
 /**
  * The commands of the group `parser` is, in help's order; none for a
  * leaf, or a parser no group() built.

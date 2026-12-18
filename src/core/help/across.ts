@@ -10,7 +10,7 @@ import { helpWords } from '../routing/purpose.ts';
 import { withGlobals } from '../tree/globals.ts';
 import { HELP } from '../argv.ts';
 import type { DeclaredGlobals } from '../argv.ts';
-import { landing, membersOf } from '../tree/landing.ts';
+import { landing, leafOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import { nameOf } from '../command.ts';
 import type { CommandParser, Context } from '../command.ts';
@@ -101,13 +101,13 @@ export async function helpAcross<C extends Context>(
 		readonly globals: DeclaredGlobals | undefined;
 	},
 ): Promise<number> {
-	const { command, path, read } = helping.at;
+	const { path, read } = helping.at;
 	const word = helping.words[read];
 
 	const refuse = (message: string, shown: string) =>
 		write.misused(tree, path, { message, detail: [], try: [] }, shown);
 
-	const leaf = command && !membersOf(command) ? command : undefined;
+	const leaf = leafOf(helping.at);
 	if (leaf) {
 		if (
 			await refusedPast(options, write.globals, leaf, helping, refuse)

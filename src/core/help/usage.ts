@@ -6,7 +6,6 @@ import { parseError, searchLine, usageLine } from './page.ts';
 import { reported, writeUsageError } from './report.ts';
 import type { LineWriters, RefusalHooks } from './report.ts';
 import { unexpected } from './operand-help.ts';
-import { leafOf } from '../routing/json.ts';
 import type { RefusalReport, Said } from '../spec.ts';
 import type { GlobalsReading } from '../tree/globals.ts';
 import {
@@ -16,7 +15,7 @@ import {
 	valuedOptions,
 	VERSION_OPTION,
 } from '../argv.ts';
-import { commandAt, membersOf } from '../tree/landing.ts';
+import { commandAt, isLeaf, leafOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import type { Context } from '../command.ts';
 import { Refusal, UsageError } from '../errors.ts';
@@ -85,7 +84,7 @@ export function refusedRun<C extends Context>(
 		options: path => {
 			const key = siteKey(path);
 			const at = commandAt(commands, path);
-			const own = !at || membersOf(at) ? undefined : at.usage;
+			const own = isLeaf(at) ? at.usage : undefined;
 			const found =
 				read.get(key)
 				?? optionsOf(
@@ -212,7 +211,10 @@ export function usageRefusals<C extends Context, S>(
 				write.err(find);
 		},
 		displaced: async (tree, opened, landed) => {
-			if (landed.operands.at(-1)?.word === undefined || leafOf(landed))
+			if (
+				landed.operands.at(-1)?.word === undefined
+				|| isLeaf(landed.command)
+			)
 				return;
 			const run = refusedRun(compiled, tree, argv, landed);
 			const read = run ? refusalOf(run) : undefined;

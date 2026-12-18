@@ -1,6 +1,6 @@
 import { Refusal } from '../core/errors.ts';
 import { scopeOf } from '../core/tree/builders.ts';
-import { commandAt, landing, membersOf } from '../core/tree/landing.ts';
+import { commandAt, isLeaf, landing } from '../core/tree/landing.ts';
 import type { CommandParser } from '../core/command.ts';
 import { wordsBelow } from '../core/routing/fallback.ts';
 import { spares } from '../core/tree/operands.ts';
@@ -52,7 +52,7 @@ export function openedAt(
 		throw new Refusal(
 			`\`${words.slice(0, read + 1).join(' ')}\` names no command group`,
 		);
-	if (command !== undefined && membersOf(command) === undefined)
+	if (isLeaf(command))
 		throw new Refusal(
 			`\`${words.join(' ')}\` is a command, not a group; run it with its options`,
 		);

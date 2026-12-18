@@ -8,14 +8,9 @@ import {
 	valuedOptions,
 	VERSION_OPTION,
 } from '../argv.ts';
-import { membersOf } from '../tree/landing.ts';
+import { leafOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import type { CommandParser, Context } from '../command.ts';
-
-export const leafOf = <C extends Context>({
-	command,
-}: Landing<C>): CommandParser<C> | undefined =>
-	!command || membersOf(command) ? undefined : command;
 
 /**
  * How far a run has read its argv when it asks whether JSON is wanted:
