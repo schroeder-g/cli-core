@@ -17,7 +17,7 @@ import {
 	usageLine,
 } from './help/page.ts';
 import { ended } from './help/report.ts';
-import type { LineWriters } from './help/report.ts';
+import type { LineWriters, RefusalHooks } from './help/report.ts';
 import { helped } from './help/search.ts';
 import { usageRefusals } from './help/usage.ts';
 import { reached } from './help/words.ts';
@@ -184,12 +184,6 @@ type Running<C extends Context, T, S = undefined> = Compiled<
 > & {
 	readonly run: ProgramRun<S>;
 };
-
-/** What a hook's caller reads: the spec, and the run the hook is handed. */
-type Hooked<C extends Context, T, S> = Pick<
-	Running<C, T, S>,
-	'spec' | 'run'
->;
 
 /** The streams `opts` injects, or the process's. */
 const streamsOf = (opts: Partial<Streams>): Streams => ({
@@ -481,12 +475,20 @@ interface Reentered<C extends Context> {
 }
 
 /**
+ * What an attempt reads: the spec it starts and reports under, and the
+ * run.
+ */
+interface Attempting<C extends Context, S> extends RefusalHooks<S> {
+	readonly spec: Said<C> & RefusalHooks<S>['spec'];
+}
+
+/**
  * `attempt` over the writers of a run started over `argv`, logging at
  * the level its globals name and no completed line due, or the code
  * what it threw ends the run on, a refusal reported as `json` asks.
  */
-async function attempted<C extends Context, T, S, V>(
-	hooked: Hooked<C, T, S>,
+async function attempted<C extends Context, S, V>(
+	hooked: Attempting<C, S>,
 	argv: readonly string[],
 	json: boolean,
 	attempt: (write: LineWriters) => Awaitable<V>,
