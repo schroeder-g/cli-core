@@ -15,6 +15,7 @@ import { lineWriter } from '../core/streams.ts';
 import { visibleText } from '../core/text.ts';
 import { LOOKS } from '../ui/glyphs.ts';
 import { LOG_MODE, spawnChild, SpawnFailure } from './spawn.ts';
+import type { RunStreams } from './spawn.ts';
 
 /** How much of a failed logged check's output its report shows. */
 const TAIL_LINES = 20;
@@ -144,14 +145,18 @@ export async function checkOutcomes(
 }
 
 /**
- * Reports each of `checkOutcomes` on `stdout` as `✓ name detail` or
- * `✗ name detail — fix` over its output, then the failures by name.
- * Answers `FAILED` when any check failed, else 0.
+ * Reports each of `checkOutcomes` on `out`'s stdout, or on `out`, as
+ * `✓ name detail` or `✗ name detail — fix` over its output, then the
+ * failures by name, after flushing `out`'s invocation when it carries
+ * one. Answers `FAILED` when any check failed, else 0.
  */
 export async function runChecks(
 	checks: readonly Check[],
-	stdout: OutputStream,
+	out: OutputStream | Pick<RunStreams, 'stdout' | 'invocation'>,
 ): Promise<number> {
+	const { stdout, invocation } =
+		'stdout' in out ? out : { stdout: out, invocation: undefined };
+	invocation?.flush();
 	const write = lineWriter(stdout);
 	const outcomes = await checkOutcomes(checks, outcome => {
 		for (const line of reportLines(outcome)) write(line);

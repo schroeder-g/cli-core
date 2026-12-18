@@ -145,7 +145,7 @@ function startChild(
 		`const { configureLogging } = await import(${JSON.stringify(LOGGING)});`,
 		`const fs = await import('node:fs');`,
 		'await configureLogging("info");',
-		`const ctx = { ...${JSON.stringify({ ...ctx, stdin: undefined, stdout: undefined, stderr: undefined })}, stdin: process.stdin, stdout: process.stdout, stderr: process.stderr };`,
+		`const ctx = { ...${JSON.stringify({ ...ctx, stdin: undefined, stdout: undefined, stderr: undefined, invocation: undefined })}, stdin: process.stdin, stdout: process.stdout, stderr: process.stderr };`,
 		`const plan = ${JSON.stringify(opts.plan ?? { steps: [] })};`,
 		opts.body ?? 'process.exitCode = await runPlan(plan, ctx);',
 	].join('\n');
