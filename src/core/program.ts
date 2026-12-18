@@ -37,9 +37,9 @@ import {
 } from './routing/json.ts';
 import {
 	completionOf,
-	describedPath,
 	helpWords,
 	opensBuilder,
+	purposeOf,
 } from './routing/purpose.ts';
 import { aloneOf, namesGroup, screenOf } from './routing/screens.ts';
 import { wordsRead } from './routing/words-read.ts';
@@ -2015,41 +2015,15 @@ export function defineProgram<
 
 	const reader = argvReader(standing, spec.globals);
 
-	/** What `argv`'s words ask of the commands they name, and the words. */
+	const reading = { read: reader, valued: standing };
+
+	const routes = { reader: reading, builderLeaf, spec };
+
 	const routing = (
 		argv: readonly string[],
 		onTerminal: boolean,
 		read = reader,
-	): {
-		readonly purpose: Purpose;
-		readonly words: readonly string[];
-	} => {
-		const completion = completionOf(argv);
-		if (completion !== undefined) {
-			const { words: typed } = completion;
-			return {
-				purpose: 'complete',
-				words: helpWords(read, typed) ?? read.landed(typed),
-			};
-		}
-		const asked = describedPath(reader, argv, standing);
-		if (asked !== undefined)
-			return { purpose: 'describe', words: asked };
-		const help = helpWords(read, argv);
-		if (help !== undefined) return { purpose: 'help', words: help };
-		const words = read.landed(argv);
-		const [head] = words;
-		if (read.wantsHelp(argv)) return { purpose: 'help', words };
-		if (head === builderLeaf)
-			return { purpose: 'builder', words: words.slice(1) };
-		if (
-			head === undefined
-			&& spec.screen === undefined
-			&& opensBuilder(read, argv, onTerminal)
-		)
-			return { purpose: 'builder', words };
-		return { purpose: 'run', words };
-	};
+	) => purposeOf(routes, argv, onTerminal, read);
 
 	// What a load for a description answered, by the argv it was for.
 	const loadedFor = new WeakMap<
@@ -2144,7 +2118,7 @@ export function defineProgram<
 		commands,
 		load,
 		routing,
-		reader: { read: reader, valued: standing },
+		reader: reading,
 		builderLeaf,
 		whole,
 		searched,

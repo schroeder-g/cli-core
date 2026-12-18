@@ -1,6 +1,8 @@
 import { flagsJson } from './json.ts';
 import { HELP, JSON_OPTION } from '../argv.ts';
-import type { ArgvReader } from '../argv.ts';
+import type { ArgvReader, Reading } from '../argv.ts';
+import type { Context } from '../command.ts';
+import type { ProgramSpec, Purpose } from '../spec.ts';
 import { asksDryRun } from './routed.ts';
 import { asksCompletion } from '../surroundings.ts';
 
@@ -37,7 +39,7 @@ export const helpWords = (
  * a flag, `help` its lead word, and no option help does not take, which
  * is help's to refuse.
  */
-export const describedPath = (
+const describedPath = (
 	read: ArgvReader,
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
@@ -54,3 +56,56 @@ export const completionOf = (argv: readonly string[]) =>
 	asksCompletion(argv)
 		? { shell: argv.slice(0, 2), words: argv.slice(2) }
 		: undefined;
+
+/**
+ * What routing reads of a program: the reader of an argv before any
+ * route loads, the leaf that opens the builder, and whether a screen
+ * opens in its place.
+ */
+interface Routing<C extends Context, S> {
+	readonly reader: Reading;
+	readonly builderLeaf: string;
+	readonly spec: Pick<ProgramSpec<C, unknown, S>, 'screen'>;
+}
+
+/** What an argv asks of the commands its words name, and the words. */
+interface Purposed {
+	readonly purpose: Purpose;
+	readonly words: readonly string[];
+}
+
+/**
+ * What `argv`'s words ask of the commands they name, and the words,
+ * read by `read`; a description's path by the program's own reader.
+ */
+export function purposeOf<C extends Context, S>(
+	{ reader, builderLeaf, spec }: Routing<C, S>,
+	argv: readonly string[],
+	onTerminal: boolean,
+	read: ArgvReader = reader.read,
+): Purposed {
+	const completion = completionOf(argv);
+	if (completion !== undefined) {
+		const { words: typed } = completion;
+		return {
+			purpose: 'complete',
+			words: helpWords(read, typed) ?? read.landed(typed),
+		};
+	}
+	const asked = describedPath(reader.read, argv, reader.valued);
+	if (asked !== undefined) return { purpose: 'describe', words: asked };
+	const help = helpWords(read, argv);
+	if (help !== undefined) return { purpose: 'help', words: help };
+	const words = read.landed(argv);
+	const [head] = words;
+	if (read.wantsHelp(argv)) return { purpose: 'help', words };
+	if (head === builderLeaf)
+		return { purpose: 'builder', words: words.slice(1) };
+	if (
+		head === undefined
+		&& spec.screen === undefined
+		&& opensBuilder(read, argv, onTerminal)
+	)
+		return { purpose: 'builder', words };
+	return { purpose: 'run', words };
+}
