@@ -1700,6 +1700,11 @@ async function helpAcross<C extends Context>(
 	return 0;
 }
 
+/** Loads the tree a run parses at `argv`. */
+type TreeLoader<C extends Context> = (
+	argv: readonly string[],
+) => Promise<Loaded<C>>;
+
 /** The program a screen opened by one run reaches. */
 function runningOf<C extends Context>({
 	options,
@@ -1719,7 +1724,7 @@ function runningOf<C extends Context>({
 	) => Program<C>;
 	readonly builderLeaf: string;
 	readonly writeErr: (line: string) => void;
-	readonly tree: (argv: readonly string[]) => Promise<Loaded<C>>;
+	readonly tree: TreeLoader<C>;
 	readonly at: readonly string[];
 	/** The run's globals, which every argv it runs again carries. */
 	readonly globals: readonly string[];
@@ -2265,43 +2270,44 @@ function contexts<C extends Context, T, S>(
 	};
 }
 
-async function runIn<C extends Context, T, S>(
-	running: Running<C, T, S>,
-	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
-	reentered: Reentered<C> | undefined,
-	notes: FallbackNote<unknown>[],
-): Promise<number> {
-	const { spec, config, commands, load, builderLeaf, run } = running;
-	const { stdin, stdout, stderr, env, cwd } = run;
-	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
-	const prompts = lineReader(stdin, stderr);
-	// The lexical level serves what is logged before the parse. Ahead of
-	// the load each route is a stand-in, which knows its operand and none
-	// of its options; `typed` is read again over the tree loaded.
-	let typed = unquotedOf(commands, globalsReader(spec), argv);
-	const started = await starting(spec, argv, run, reentered, typed);
-	const { invocation, writers } = started;
-	const { out: writeOut, err: writeErr } = writers;
-
-	const { loadConfig, session, root, contextOf, lexical, tolerate } =
-		contexts(running, opts, reentered, {
-			env,
-			cwd,
-			invocation,
-			writers,
-			prompts,
-		});
-
-	const options: RunOptions = {
-		...sharedOptions(spec),
-		args: argv,
-		// Optique reads NO_COLOR only for the process's own stdout.
-		colors: opts.stdout === undefined ? undefined : writers.colour.out,
-		stdout: writeOut,
-		stderr: writeErr,
-		contextOptions: { load: loadConfig },
+/**
+ * A run's two re-entries, both in this run's session: `reenter` opens
+ * the builder over `loaded` at `path` and runs the argv the builder
+ * assembles, and `opening` calls a screen with its context and the
+ * program the screen reaches.
+ */
+function reentries<C extends Context, T, S>({
+	running,
+	opts,
+	argv,
+	started: { invocation, writers },
+	options,
+	tree,
+	made: { session, root, contextOf, lexical },
+	typed,
+}: {
+	readonly running: Running<C, T, S>;
+	readonly opts: RunProgramOptions<C, T, S>;
+	readonly argv: readonly string[];
+	/** The run's invocation, and its stderr line writer. */
+	readonly started: {
+		readonly invocation: Invocation;
+		readonly writers: Pick<Context, 'err'>;
 	};
+	readonly options: RunOptions;
+	readonly tree: TreeLoader<C>;
+	/** The run's session, root, context and lexical context. */
+	readonly made: {
+		readonly session: Session<C>;
+		readonly root: () => string;
+		readonly contextOf: (asked?: Asked) => C;
+		readonly lexical: (argv: readonly string[]) => C;
+	};
+	/** The argv's globals as the run reads them at the call. */
+	readonly typed: () => readonly string[];
+}) {
+	const { spec, builderLeaf, run } = running;
+	const { stdin, stdout, stderr } = run;
 
 	// The builder's argv runs with the globals it was given, through
 	// the program and the session this run already has. A context the
@@ -2327,6 +2333,78 @@ async function runIn<C extends Context, T, S>(
 			opts,
 			{ loaded, session, root },
 		);
+	};
+
+	// No parse precedes a screen, so its config is read lexically. Each
+	// operand on its words scopes its context, as a verb's run would.
+	const opening = async (
+		screen: Screen<C>,
+		read: ArgvReader,
+		commands: readonly CommandParser<C>[] = [],
+		words: readonly string[] = [],
+	) => {
+		const ctx = await scopedAt(commands, words, lexical(typed()));
+		flushCompleted(invocation);
+		return screen(
+			ctx,
+			runningOf({
+				options,
+				closed: (next, at) => closedFor(running, next, at),
+				builderLeaf,
+				writeErr: writers.err,
+				tree,
+				at: read.landed(invocation.words),
+				globals: read.optionTokens(typed()),
+				again: next =>
+					runWith(running, next, opts, {
+						session,
+						root,
+						completes: true,
+					}),
+				build: (loaded, path) => reenter(loaded, read, path),
+			}),
+		);
+	};
+
+	return { reenter, opening };
+}
+
+async function runIn<C extends Context, T, S>(
+	running: Running<C, T, S>,
+	argv: readonly string[],
+	opts: RunProgramOptions<C, T, S>,
+	reentered: Reentered<C> | undefined,
+	notes: FallbackNote<unknown>[],
+): Promise<number> {
+	const { spec, config, commands, load, run } = running;
+	const { stdin, stdout, stderr, env, cwd } = run;
+	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
+	const prompts = lineReader(stdin, stderr);
+	// The lexical level serves what is logged before the parse. Ahead of
+	// the load each route is a stand-in, which knows its operand and none
+	// of its options; `typed` is read again over the tree loaded.
+	let typed = unquotedOf(commands, globalsReader(spec), argv);
+	const started = await starting(spec, argv, run, reentered, typed);
+	const { invocation, writers } = started;
+	const { out: writeOut, err: writeErr } = writers;
+
+	const made = contexts(running, opts, reentered, {
+		env,
+		cwd,
+		invocation,
+		writers,
+		prompts,
+	});
+	const { loadConfig, session, contextOf, lexical, tolerate } = made;
+
+	const options: RunOptions = {
+		...sharedOptions(spec),
+		args: argv,
+		// Optique reads NO_COLOR only for the process's own stdout.
+		colors: opts.stdout === undefined ? undefined : writers.colour.out,
+		stdout: writeOut,
+		stderr: writeErr,
+		contextOptions: { load: loadConfig },
 	};
 
 	// Globals alone off a terminal, or a group and nothing more: the
@@ -2375,36 +2453,18 @@ async function runIn<C extends Context, T, S>(
 			? load(next, terminal)
 			: Promise.resolve({ program: opts.program, commands });
 
-	// No parse precedes a screen, so its config is read lexically. Each
-	// operand on its words scopes its context, as a verb's run would.
-	const opening = async (
-		screen: Screen<C>,
-		read: ArgvReader,
-		commands: readonly CommandParser<C>[] = [],
-		words: readonly string[] = [],
-	) => {
-		const ctx = await scopedAt(commands, words, lexical(typed));
-		flushCompleted(invocation);
-		return screen(
-			ctx,
-			runningOf({
-				options,
-				closed: (next, at) => closedFor(running, next, at),
-				builderLeaf,
-				writeErr,
-				tree,
-				at: read.landed(invocation.words),
-				globals: read.optionTokens(typed),
-				again: next =>
-					runWith(running, next, opts, {
-						session,
-						root,
-						completes: true,
-					}),
-				build: (loaded, path) => reenter(loaded, read, path),
-			}),
-		);
-	};
+	// `typed` is read at each call, since `runIn` reassigns it once the
+	// tree loads.
+	const { reenter, opening } = reentries({
+		running,
+		opts,
+		argv,
+		started,
+		options,
+		tree,
+		made,
+		typed: () => typed,
+	});
 
 	let json = asksJson(spec, argv);
 	try {
