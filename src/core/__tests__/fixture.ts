@@ -10,7 +10,7 @@ import { doc } from '../command.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, numeral, verbatim } from '../config.ts';
 import { programs } from './programs.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { RunProgramOptions } from '../spec.ts';
 
 /** The routed group's manifest, as help shows it until the group loads. */
 /** Whether `A` and `B` are one type, as the compiler judges it. */

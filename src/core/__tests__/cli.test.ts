@@ -29,14 +29,14 @@ import type {
 import { defineConfig, verbatim } from '../config.ts';
 import { describeProgram } from '../help/describe.ts';
 import type { Effects } from '../effects.ts';
-import type { Fallback } from '../spec.ts';
-import type { Plan } from '../plan.ts';
-import { commands } from '../commands.ts';
 import type {
+	Fallback,
 	RunProgramOptions,
 	Session,
 	SessionFactory,
-} from '../program.ts';
+} from '../spec.ts';
+import type { Plan } from '../plan.ts';
+import { commands } from '../commands.ts';
 import type { ProgramRun } from '../run.ts';
 import type { Equal } from './fixture.ts';
 

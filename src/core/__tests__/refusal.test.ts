@@ -16,7 +16,7 @@ import {
 import { Refusal, UsageError } from '../errors.ts';
 import { secret as marked } from '../command.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec } from '../program.ts';
+import type { ProgramSpec } from '../spec.ts';
 import type { Context } from '../command.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';

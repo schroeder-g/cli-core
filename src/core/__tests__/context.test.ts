@@ -15,7 +15,7 @@ import {
 import { builders } from '../tree/builders.ts';
 import type { Context } from '../command.ts';
 import type { Config } from '../config.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { RunProgramOptions } from '../spec.ts';
 import { log } from '../logging.ts';
 import { config, run, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';

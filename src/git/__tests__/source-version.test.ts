@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { Refusal } from '../../core/errors.ts';
-import type { VersionReport } from '../../core/program.ts';
+import type { VersionReport } from '../../core/spec.ts';
 import {
 	gitSync,
 	initRepo,

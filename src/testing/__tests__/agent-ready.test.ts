@@ -14,7 +14,7 @@ import {
 import { doc } from '../../core/command.ts';
 import type { Context, Operand } from '../../core/command.ts';
 import { programs } from '../../core/__tests__/programs.ts';
-import type { DefinedProgram } from '../../core/program.ts';
+import type { DefinedProgram } from '../../core/spec.ts';
 import { assertAgentReady } from '../index.ts';
 
 interface StageContext extends Context {

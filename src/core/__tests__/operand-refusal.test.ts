@@ -15,7 +15,7 @@ import type { CapturedRunOptions } from '../../testing/index.ts';
 import type { Awaitable, Context, Operand, Route } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec } from '../program.ts';
+import type { ProgramSpec } from '../spec.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 

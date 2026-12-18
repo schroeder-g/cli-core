@@ -236,12 +236,3 @@ export function defineProgram<
 	declareWhole(defined, whole);
 	return defined;
 }
-
-export type {
-	DefinedProgram,
-	ProgramSpec,
-	RunProgramOptions,
-	Session,
-	SessionFactory,
-	VersionReport,
-} from './spec.ts';

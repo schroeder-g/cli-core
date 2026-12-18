@@ -12,7 +12,7 @@ import { declareWhole, describeProgram } from '../help/describe.ts';
 import type { FieldDescription } from '../help/describe.ts';
 import { Refusal } from '../errors.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec, VersionReport } from '../program.ts';
+import type { ProgramSpec, VersionReport } from '../spec.ts';
 import { config, nothing, session } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 

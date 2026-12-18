@@ -3,7 +3,7 @@ import { cli } from '../cli.ts';
 import type { Context, Member } from '../command.ts';
 import type { Config } from '../config.ts';
 import { commands } from '../commands.ts';
-import type { ProgramSpec } from '../program.ts';
+import type { ProgramSpec } from '../spec.ts';
 import type { CommandsOptions, NoViews } from '../commands.ts';
 
 /**

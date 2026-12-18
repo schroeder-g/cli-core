@@ -6,7 +6,7 @@ import { runCaptured } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec, RunProgramOptions } from '../program.ts';
+import type { ProgramSpec, RunProgramOptions } from '../spec.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
 

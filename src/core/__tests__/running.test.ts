@@ -26,7 +26,7 @@ import type {
 	RunningProgram,
 	Screen,
 } from '../command.ts';
-import type { RunProgramOptions } from '../program.ts';
+import type { RunProgramOptions } from '../spec.ts';
 import type { ProgramRun } from '../run.ts';
 import { programs } from './programs.ts';
 import { config } from './fixture.ts';

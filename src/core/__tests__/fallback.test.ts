@@ -11,8 +11,13 @@ import type { Context, Operand } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
 import { programs } from './programs.ts';
-import type { RunProgramOptions } from '../program.ts';
-import type { Routed, Fallback, Looked, OperandSite } from '../spec.ts';
+import type {
+	Routed,
+	Fallback,
+	Looked,
+	OperandSite,
+	RunProgramOptions,
+} from '../spec.ts';
 import type { Surroundings } from '../surroundings.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';

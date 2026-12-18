@@ -15,7 +15,7 @@ import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';
 import { programs } from './programs.ts';
-import type { Session } from '../program.ts';
+import type { Session } from '../spec.ts';
 import { config, fixture, LOADS, run } from './fixture.ts';
 
 const SECRET_VALUE = 'hunter2';

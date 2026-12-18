@@ -56,7 +56,6 @@
 		{
 			"files": [
 				"src/core/tree/builders.ts",
-				"src/core/program.ts",
 				"src/core/help/spelling.ts"
 			],
 			"rules": {

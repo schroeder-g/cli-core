@@ -11,9 +11,8 @@ import type {
 	RunningProgram,
 } from '../command.ts';
 import { Refusal } from '../errors.ts';
-import type { Fallback } from '../spec.ts';
+import type { Fallback, DefinedProgram, ProgramSpec } from '../spec.ts';
 import { commands } from '../commands.ts';
-import type { DefinedProgram, ProgramSpec } from '../program.ts';
 import type { ProgramRun, StateFactory } from '../run.ts';
 import type { Streams } from '../streams.ts';
 import type { Environment } from '../xdg.ts';

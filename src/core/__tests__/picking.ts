@@ -9,7 +9,7 @@ import type { Run } from '../../testing/index.ts';
 import type { Context } from '../command.ts';
 import { defineConfig } from '../config.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec, RunProgramOptions } from '../program.ts';
+import type { ProgramSpec, RunProgramOptions } from '../spec.ts';
 
 export const config = defineConfig({
 	name: 'nt',

@@ -33,7 +33,7 @@ import type {
 import { Refusal } from '../errors.ts';
 import { Exit } from '../exit.ts';
 import { programs } from './programs.ts';
-import type { ProgramSpec } from '../program.ts';
+import type { ProgramSpec } from '../spec.ts';
 import { config } from './fixture.ts';
 
 /** An action that writes nothing. */
