@@ -8,9 +8,6 @@ import {
 } from 'bun:test';
 import { join } from 'node:path';
 
-import { argument } from '@optique/core/primitives';
-
-import { object, string } from '../../args/index.ts';
 import {
 	hermetic,
 	OFF_TERMINAL,
@@ -18,21 +15,21 @@ import {
 	terminalStreams,
 } from '../../testing/index.ts';
 import type { Run } from '../../testing/index.ts';
-import type { Context, Operand, RunningProgram } from '../command.ts';
 import { Refusal } from '../errors.ts';
-import type { Fallback } from '../fallback.ts';
-import { commands } from '../program.ts';
-import type {
-	DefinedProgram,
-	ProgramSpec,
-	RunProgramOptions,
-} from '../program.ts';
-import { STATE } from '../run.ts';
+import type { RunProgramOptions } from '../program.ts';
 import type { ProgramRun, StateFactory } from '../run.ts';
-import type { Streams } from '../streams.ts';
-import type { Environment } from '../xdg.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
+import {
+	colours,
+	forget,
+	hooked,
+	recorder,
+	recording,
+	root,
+	seen,
+} from './hooked.ts';
+import type { RunContext } from './hooked.ts';
 
 /**
  * The runs that reach every hook: a refusal the fallback explains, one
@@ -44,199 +41,7 @@ const EVERY_HOOK = [
 	['completion', 'zsh', 'alpha', ''],
 ];
 
-/** A run's context: the run its session was handed, kept for its leaves. */
-interface RunContext extends Context {
-	readonly kept: ProgramRun<unknown>;
-}
-
-interface SpecContext extends RunContext {
-	readonly spec: Operand<string>;
-}
-
-/**
- * A hook a program called: the run it was handed, what it was about,
- * and the state it read, where its program reads one.
- */
-interface Seen {
-	readonly hook: string;
-	readonly run: ProgramRun<unknown>;
-	readonly about?: string;
-	readonly state?: unknown;
-}
-
-const seen: Seen[] = [];
-
-/** Each context the session built: the colour cli-core gave it. */
-const colours: Context['colour'][] = [];
-
-beforeEach(() => {
-	seen.length = 0;
-	colours.length = 0;
-});
-
-/** Records each hook's call, reading the state where `reads`. */
-const recorder =
-	(reads: boolean) =>
-	(hook: string, run: ProgramRun<unknown>, about?: string) => {
-		seen.push({
-			hook,
-			run,
-			about,
-			...(reads ? { state: run.state } : {}),
-		});
-	};
-
-/** A fallback over `spec` whose hooks record their run. */
-const recording = <S>(
-	reads: boolean,
-): Fallback<SpecContext, string, S> => {
-	const saw = recorder(reads);
-	return {
-		group: 'spec',
-		lookup: (word, _ctx, _site, run) => {
-			saw('lookup', run, word);
-			if (word.startsWith('refusing'))
-				throw new Refusal(`two specs match ${word}`);
-			if (word === 'closed') return { unread: 'the server is closed' };
-			return word === 'alpha' ? { words: ['alpha'] } : { none: true };
-		},
-		// A fallback written against the io it took before the run (AC1.3).
-		explain: (note, io: Streams & { readonly env: Environment }) => {
-			saw('explain', io as ProgramRun<unknown>);
-			return `! ${note.word}`;
-		},
-		complete: (word, _around, run) => {
-			saw('complete', run, word);
-			return word === 'alpha' ? ['alpha'] : undefined;
-		},
-	};
-};
-
-const root = commands(config).over<RunContext>();
-const specs = commands(config).over<SpecContext>();
-
-/**
- * A program over `spec` whose run holds what `state` builds, attached
- * through `STATE` as cli-core's own definer attaches it.
- */
-function stateful<C extends Context, S>(
-	spec: ProgramSpec<C, FixtureConfig, S>,
-	state?: StateFactory<S>,
-): DefinedProgram<C, FixtureConfig, string, S> {
-	const { program } = commands(config).over<C>();
-	return program({ ...spec, [STATE]: state } as unknown as ProgramSpec<
-		C,
-		FixtureConfig
-	>) as unknown as DefinedProgram<C, FixtureConfig, string, S>;
-}
-
-/** How a leaf ends: the code it answers, or what it throws. */
-const ending = (how: string): number => {
-	if (how === 'refuse') throw new Refusal('refused by the leaf');
-	if (how === 'throw') throw new Error('the leaf broke');
-	return Number(how);
-};
-
-/**
- * `fx spec SPEC show`, its screen at `spec SPEC`; `fx task TASK show`,
- * `show` its alone verb; `fx end HOW`, which reads the state and ends
- * as `HOW` says. Each hook, the session, the screen and each leaf
- * record the run they were handed, and the state where one is built;
- * `show` adds itself to a state that is a list.
- */
-function hooked<S>(
-	screen: (
-		ctx: SpecContext,
-		program: RunningProgram,
-	) => Promise<number>,
-	state?: StateFactory<S>,
-	own: Partial<ProgramSpec<RunContext, FixtureConfig, S>> = {},
-) {
-	const saw = recorder(state !== undefined);
-	const show = specs.leaf({
-		name: 'show',
-		description: 'Show it.',
-		plan: () => ({
-			readOnly: true,
-			run: ctx => {
-				saw('show', ctx.kept, ctx.spec.word);
-				const { state } = ctx.kept;
-				if (Array.isArray(state)) state.push(`show ${ctx.spec.word}`);
-				ctx.out(`show ${ctx.spec.word}`);
-				return 0;
-			},
-		}),
-	});
-	return stateful<RunContext, S>(
-		{
-			name: 'fx',
-			globals: { json: true },
-			commands: [
-				root.operandGroup({
-					name: 'spec',
-					description: 'Read one spec.',
-					operand: {
-						metavar: 'SPEC',
-						value: string({ metavar: 'SPEC' }),
-					},
-					commands: [show],
-					over: (ctx, typed) => ({ ...ctx, spec: typed }),
-					screen: (ctx, program) => {
-						saw('screen', ctx.kept, ctx.spec.word);
-						return screen(ctx, program);
-					},
-				}),
-				root.operandGroup({
-					name: 'task',
-					description: 'Read one task.',
-					operand: {
-						metavar: 'TASK',
-						value: string({ metavar: 'TASK' }),
-					},
-					commands: [show],
-					over: (ctx, typed) => ({ ...ctx, spec: typed }),
-					alone: 'show',
-				}),
-				root.leaf({
-					name: 'end',
-					description: 'End as HOW says.',
-					args: object({
-						how: argument(string({ metavar: 'HOW' })),
-					}),
-					plan: ({ how }) => ({
-						readOnly: true,
-						run: ctx => {
-							void ctx.kept.state;
-							return ending(how);
-						},
-					}),
-				}),
-			],
-			refusal: (report, write, run) => {
-				saw('refusal', run, report.message);
-				write(`error: ${report.message}`);
-			},
-			refusalJson: (report, _thrown, run) => {
-				saw('refusalJson', run, report.message);
-				return { error: report.message };
-			},
-			fallback: recording<S>(state !== undefined),
-			// The session reads no state: one is built only where a hook
-			// or a leaf reads it.
-			session: ({ run }) => {
-				recorder(false)('session', run);
-				return {
-					context: base => {
-						colours.push(base.colour);
-						return { ...base, kept: run };
-					},
-				};
-			},
-			...own,
-		},
-		state,
-	);
-}
+beforeEach(forget);
 
 const noScreen = () => Promise.resolve(0);
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { object, option, optional, string } from '../../args/index.ts';
 import {
@@ -10,15 +10,15 @@ import {
 	shown,
 } from '../../testing/index.ts';
 import type { Run, Step } from '../../testing/index.ts';
-import type { Context, Operand } from '../command.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
-import { commands } from '../program.ts';
 import type { RunProgramOptions } from '../program.ts';
 import type { Purpose } from '../routes.ts';
 import type { ProgramRun } from '../run.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';
+import { forget, hooked, oneRun, root, taskGroup } from './hooked.ts';
+import type { RunContext } from './hooked.ts';
 
 const ENTER = '\r';
 
@@ -49,7 +49,7 @@ const expand = (argv: readonly string[]): readonly string[] => {
 /** One call of the rewrite: the argv, the run and the purpose. */
 interface Call {
 	readonly argv: readonly string[];
-	readonly run: ProgramRun;
+	readonly run: ProgramRun<unknown>;
 	readonly purpose: Purpose;
 }
 
@@ -58,13 +58,7 @@ type Opening = (
 	run: (argv: readonly string[]) => Promise<number>,
 ) => Promise<number>;
 
-interface TaskContext extends Context {
-	readonly task: Operand<string>;
-}
-
-const root = commands(config).over();
-
-const tasks = commands(config).over<TaskContext>();
+beforeEach(forget);
 
 const tag = optional(option('--tag', string({ metavar: 'TAG' })));
 
@@ -82,7 +76,7 @@ const saying = (name: string, said: string) =>
 		}),
 	});
 
-const opts: RunProgramOptions<Context, FixtureConfig> = {
+const opts: RunProgramOptions<RunContext, FixtureConfig> = {
 	load: hermetic(config),
 };
 
@@ -90,8 +84,9 @@ const opts: RunProgramOptions<Context, FixtureConfig> = {
  * `wp g go [--tag TAG]`, `wp g old` and `wp g moved`, `g`'s screen
  * running what `screen` hands it; the lazy route `wp far moved`;
  * `wp task TASK show`, `show` its alone verb, and a fallback that
- * reads a root word starting `T` as a task. Each program records its
- * own rewrite's calls and the runs its session was handed.
+ * reads a root word starting `T` as a task: `hooked`'s program, whose
+ * session records each run it is handed. Each program records its own
+ * rewrite's calls.
  */
 function rewriting({
 	screen = () => Promise.resolve(0),
@@ -101,8 +96,7 @@ function rewriting({
 	readonly words?: (argv: readonly string[]) => readonly string[];
 } = {}) {
 	const calls: Call[] = [];
-	const runs: ProgramRun[] = [];
-	const program = root.program({
+	const program = hooked(() => Promise.resolve(0), undefined, {
 		name: 'wp',
 		globals: { json: true },
 		version: () => ({ version: '1.0.0' }),
@@ -141,29 +135,7 @@ function rewriting({
 						}),
 				},
 			},
-			root.operandGroup({
-				name: 'task',
-				description: 'Read one task.',
-				operand: {
-					metavar: 'TASK',
-					value: string({ metavar: 'TASK' }),
-				},
-				commands: [
-					tasks.leaf({
-						name: 'show',
-						description: 'Show it.',
-						plan: () => ({
-							readOnly: true,
-							run: ctx => {
-								ctx.out(`show ${ctx.task.word}`);
-								return 0;
-							},
-						}),
-					}),
-				],
-				over: (ctx, typed) => ({ ...ctx, task: typed }),
-				alone: 'show',
-			}),
+			taskGroup(),
 		],
 		fallback: {
 			group: 'task',
@@ -176,10 +148,6 @@ function rewriting({
 			calls.push({ argv: [...argv], run, purpose });
 			return words(argv);
 		},
-		session: ({ run }) => {
-			runs.push(run);
-			return { context: base => base };
-		},
 	});
 
 	return {
@@ -189,13 +157,7 @@ function rewriting({
 		ran: (argv: readonly string[], tty = false): Promise<Run> =>
 			runCaptured(program.run, argv, opts, { tty }),
 		/** Every call was handed the one run the session was handed. */
-		oneRun: () => {
-			const [first] = runs;
-			expect(first).toBeDefined();
-			for (const { run } of calls)
-				expect(run).toBe(first as ProgramRun);
-			for (const run of runs) expect(run).toBe(first as ProgramRun);
-		},
+		oneRun: () => oneRun(calls.map(({ run }) => run)),
 	};
 }
 
