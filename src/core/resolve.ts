@@ -87,7 +87,7 @@ async function settledIn(
 ): Promise<unknown> {
 	if (typeof value !== 'object' || value === null) return value;
 	const settle = SETTLERS.get(value);
-	if (settle !== undefined) return settle(ctx);
+	if (settle) return settle(ctx);
 	if (Array.isArray(value)) {
 		const items: unknown[] = [];
 		for (const item of value) items.push(await settledIn(item, ctx));
@@ -166,7 +166,7 @@ export const reading = (
 	read: WordsRead,
 ): void => {
 	const invoked = INVOKED.get(invocation);
-	if (invoked !== undefined) invoked.read = read;
+	if (invoked) invoked.read = read;
 };
 
 /** Whether a `--` among `invocation`'s words ends the options. */
@@ -195,7 +195,7 @@ export async function resolvedWord<C extends Context, T>(
 		metavar,
 		words: ctx.invocation.words,
 	});
-	if (resolution === undefined) throw new Exit(0);
+	if (!resolution) throw new Exit(0);
 	const parsed = await parser.parse(resolution.word);
 	if (!parsed.success)
 		throw new UsageError(

@@ -198,7 +198,7 @@ export function cli<
 		C,
 		R
 	>();
-	const held = records === undefined ? undefined : [...records];
+	const held = records ? [...records] : undefined;
 	return {
 		...built,
 		config,

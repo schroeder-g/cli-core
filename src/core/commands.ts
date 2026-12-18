@@ -79,8 +79,8 @@ export function commands<
 	{ views, records }: CommandsOptions<V, R> = {},
 ): ConfiguredCommands<T, V, R> {
 	const present = presenter(views);
-	const held = records === undefined ? undefined : [...records];
-	if (held !== undefined) assertDistinct(held);
+	const held = records ? [...records] : undefined;
+	if (held) assertDistinct(held);
 	return {
 		over: <C extends Context = Context, O extends R = R>(): Commands<
 			C,

@@ -83,20 +83,17 @@ export const flagWrites = (
 	flags: Declared['flags'] = {},
 ): [string, readonly Write[]][] =>
 	Object.entries(flags).flatMap(([flag, writes]) =>
-		writes === undefined ? [] : [[flag, writes]],
+		writes ? [[flag, writes]] : [],
 	);
 
 // A copy, so a list changed after the leaf is built cannot disagree with
 // the page already drawn from it. Absent stays absent.
 const kept = ({ reads, writes, flags }: Declared): Declared =>
 	Object.freeze({
-		...(reads === undefined
-			? {}
-			: { reads: Object.freeze([...reads]) }),
-		...(writes === undefined ? {} : { writes: keptWrites(writes) }),
-		...(flags === undefined
-			? {}
-			: {
+		...(reads ? { reads: Object.freeze([...reads]) } : {}),
+		...(writes ? { writes: keptWrites(writes) } : {}),
+		...(flags
+			? {
 					flags: Object.freeze(
 						Object.fromEntries(
 							flagWrites(flags).map(([flag, under]) => [
@@ -105,7 +102,8 @@ const kept = ({ reads, writes, flags }: Declared): Declared =>
 							]),
 						),
 					),
-				}),
+				}
+			: {}),
 	});
 
 export const declareEffects = (

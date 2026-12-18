@@ -68,8 +68,7 @@ export function defineProgram<
 		held: readonly Parser<Mode, Command<C> | BuilderRequest, unknown>[],
 	): Program<C> => {
 		const [first, ...rest] = held;
-		if (first === undefined)
-			throw new Error(`${spec.name} declares no command`);
+		if (!first) throw new Error(`${spec.name} declares no command`);
 		return withGlobals<C>(or(first, ...rest), spec.globals);
 	};
 
@@ -160,7 +159,7 @@ export function defineProgram<
 	};
 
 	const defined = {
-		...(records === undefined ? {} : { records }),
+		...(records ? { records } : {}),
 		build,
 		tree,
 		run,

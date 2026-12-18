@@ -80,7 +80,7 @@ class OuterRun<S> implements ProgramRun<S> {
 	get state(): S {
 		const stage = this.#stage;
 		if (stage.is === 'built') return stage.value as S;
-		if (this.#factory === undefined) return undefined as S;
+		if (!this.#factory) return undefined as S;
 		if (stage.is === 'building')
 			throw new Error("A run's state was read inside its own factory");
 		this.#stage = BUILDING;
@@ -127,7 +127,7 @@ export async function disposeState(
 	run: ProgramRun<unknown>,
 ): Promise<boolean> {
 	const dispose = disposerOf(OuterRun.builtOf(run)?.value);
-	if (dispose === undefined) return true;
+	if (!dispose) return true;
 	try {
 		await dispose();
 		return true;

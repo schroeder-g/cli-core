@@ -49,7 +49,7 @@ export function dependencyGraph<N extends Dependent>(
 
 	const node = (name: string): N => {
 		const found = byName.get(name);
-		if (found === undefined) throw unknown(name, names);
+		if (!found) throw unknown(name, names);
 		return found;
 	};
 

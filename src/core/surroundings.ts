@@ -109,7 +109,7 @@ function boundedBy(
 		signal: ended.signal,
 		shared: <T>(start: (around: Surroundings) => Promise<T>) => {
 			let answer = started.get(start) as Promise<T> | undefined;
-			if (answer === undefined) {
+			if (!answer) {
 				answer = Promise.race([
 					Promise.resolve().then(() => start(around)),
 					late,
@@ -152,10 +152,9 @@ export async function surroundedBy<T>(
 	{ env, cwd, budget, request }: RunSurroundings,
 	act: () => Promise<T>,
 ): Promise<T> {
-	const asked =
-		request === undefined
-			? undefined
-			: boundedBy({ env, cwd }, request.startedAt + budget);
+	const asked = request
+		? boundedBy({ env, cwd }, request.startedAt + budget)
+		: undefined;
 	try {
 		return await frames.run(
 			{ env, cwd, budget, request: asked?.around },
@@ -171,9 +170,9 @@ export async function surroundedBy<T>(
 }
 
 const ownCall = ({ request, ...frame }: Frame, deadline: number) =>
-	request === undefined
-		? boundedBy(frame, deadline)
-		: { around: request, end: () => {} };
+	request
+		? { around: request, end: () => {} }
+		: boundedBy(frame, deadline);
 
 /**
  * A suggester's surroundings: its completion request's, or its own,

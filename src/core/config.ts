@@ -222,10 +222,9 @@ export function defineConfig<
 		}
 		return {
 			config: table,
-			meta:
-				read === undefined
-					? undefined
-					: { configDir: dirname(read.file), configPath: read.file },
+			meta: read
+				? { configDir: dirname(read.file), configPath: read.file }
+				: undefined,
 			value: result.data,
 		};
 	};
@@ -242,7 +241,7 @@ export function defineConfig<
 		const location = locate(path, env);
 		const table = readTable(location);
 		return validated(
-			table === undefined ? undefined : { table, file: location.file },
+			table ? { table, file: location.file } : undefined,
 			env,
 		);
 	}
