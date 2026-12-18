@@ -82,16 +82,6 @@
 				"unicorn/no-useless-undefined": "error"
 			}
 		},
-		// Until the cleanup splits them.
-		{
-			"files": [
-				"src/core/tree/builders.ts",
-				"src/core/help/spelling.ts"
-			],
-			"rules": {
-				"max-lines": "off"
-			}
-		},
 		{
 			"files": ["**/__tests__/**"],
 			"rules": {
