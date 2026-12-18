@@ -174,15 +174,15 @@ export function defineConfig<
 			: { file: resolve(named), explicit: true };
 	}
 
-	/** Lays the variables over a copy of `read`, never mutating it. */
+	/** Lays the variables over a copy of `base`, never mutating it. */
 	function overlay(
-		read: Table | undefined,
+		base: Table | undefined,
 		env: Environment,
 	): {
 		readonly table: Table;
 		readonly written: ReadonlyMap<string, string>;
 	} {
-		const table: Table = { ...read };
+		const table: Table = { ...base };
 		const written = new Map<string, string>();
 		for (const [key, variable] of Object.entries<Variable<I>>(
 			variables,
@@ -198,17 +198,18 @@ export function defineConfig<
 	}
 
 	/**
-	 * A table the schema refuses throws a `Refusal` naming `read`'s file,
-	 * or the environment when `read` is absent, and each failing key.
+	 * A table the schema refuses throws a `Refusal` naming `found`'s
+	 * file, or the environment when nothing was found, and each failing
+	 * key.
 	 */
 	function validated(
-		read: { readonly table: Table; readonly file: string } | undefined,
+		found: { readonly table: Table; readonly file: string } | undefined,
 		env: Environment,
 	): LoadedConfig<T> {
-		const { table, written } = overlay(read?.table, env);
+		const { table, written } = overlay(found?.table, env);
 		const result = schema.safeParse(table);
 		if (!result.success) {
-			const source = read?.file ?? 'the environment';
+			const source = found?.file ?? 'the environment';
 			const issues = result.error.issues.map(issue =>
 				describeIssue(issue, written),
 			);
@@ -218,8 +219,8 @@ export function defineConfig<
 		}
 		return {
 			config: table,
-			meta: read
-				? { configDir: dirname(read.file), configPath: read.file }
+			meta: found
+				? { configDir: dirname(found.file), configPath: found.file }
 				: undefined,
 			value: result.data,
 		};
