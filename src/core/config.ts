@@ -46,7 +46,10 @@ export interface Variable<I> {
 export interface VariableDescription {
 	readonly name: string;
 	readonly description?: string;
-	/** The file's key it sets, dotted; none for the one naming the file. */
+	/**
+	 * The file's key it sets, dotted; none for the one naming the file,
+	 * unless the program declares it.
+	 */
 	readonly key?: string;
 }
 
@@ -266,8 +269,8 @@ export function defineConfig<
 		});
 	}
 
-	// The file's variable comes first, once; a program that declares it
-	// itself may describe it.
+	// The file's variable comes first, once. A program that declares it
+	// describes it, and its text also sets the declared key.
 	const listed: VariableDescription[] = [
 		...new Map<string, Omit<VariableDescription, 'name'>>([
 			[CONFIG_VARIABLE, { description: CONFIG_FILE_DESCRIPTION }],
