@@ -16,7 +16,7 @@ import { asksJson } from '../routing/json.ts';
 import { helpWords, opensBuilder } from '../routing/purpose.ts';
 import { aloneOf, namesGroup, screenOf } from '../routing/screens.ts';
 import { wordsRead } from '../routing/words-read.ts';
-import { contexts } from './contexts.ts';
+import { runSetup } from './contexts.ts';
 import { performed } from './perform.ts';
 import { reentries } from './reentry.ts';
 import type { Reentered, Rerun, Running } from './running.ts';
@@ -85,7 +85,7 @@ export async function runIn<C extends Context, T, S>(
 	const { invocation, writers, logging } = started;
 	const { out: writeOut, err: writeErr } = writers;
 
-	const made = contexts(running, opts, reentered, {
+	const made = runSetup(running, opts, reentered, {
 		env,
 		cwd,
 		invocation,

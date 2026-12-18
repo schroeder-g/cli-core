@@ -21,7 +21,7 @@ function configPath(parsed: unknown): string | undefined {
 }
 
 /** A run's config load, session, root and context builders. */
-export function contexts<C extends Context, T, S>(
+export function runSetup<C extends Context, T, S>(
 	{ spec, config, run }: Running<C, T, S>,
 	opts: RunProgramOptions<C, T, S>,
 	reentered: Reentered<C> | undefined,
