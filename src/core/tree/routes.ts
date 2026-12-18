@@ -214,18 +214,19 @@ function remade<C extends Context>(
 }
 
 /**
- * `members` for a run of `read`: the member it names loaded and walked
- * into, every other route a stand-in. Where `read` ends at `members`,
- * the builder and a description load every command under them.
+ * `members` for a run of `words`: the member they name loaded and
+ * walked into, every other route a stand-in. Where `words` end at
+ * `members`, the builder and a description load every command under
+ * them.
  */
 export function routed<C extends Context>(
 	members: readonly Member<C>[],
-	read: readonly string[],
+	words: readonly string[],
 	walk: Walk,
 	operand = false,
 ): Promise<CommandParser<C>[]> {
-	const words = pastOperand(operand, members, read);
-	const [word] = words;
+	const after = pastOperand(operand, members, words);
+	const [word] = after;
 	if (word === undefined && LOADS[walk.purpose].all)
 		return Promise.all(members.map(member => everything(member, walk)));
 	return Promise.all(
@@ -240,8 +241,8 @@ export function routed<C extends Context>(
 				],
 			};
 			return isRoute(member)
-				? reached(member, words.slice(1), into)
-				: walked(member, words.slice(1), into);
+				? reached(member, after.slice(1), into)
+				: walked(member, after.slice(1), into);
 		}),
 	);
 }
