@@ -23,7 +23,7 @@ import type { Asked } from './contexts.ts';
 import { fellBack, rewritten } from './entry.ts';
 import { performed } from './perform.ts';
 import { runningOf } from './reentry.ts';
-import type { Reentered, Running } from './running.ts';
+import type { Reentered, Rerun, Running } from './running.ts';
 import { starting } from './start.ts';
 import { versioned } from './version.ts';
 import type {
@@ -46,6 +46,7 @@ import { REFUSED } from '../exit.ts';
 import { lineReader } from '../prompt.ts';
 import { readOperands, scopedAt } from '../tree/scopes.ts';
 import { readArgv, unquotedOf } from '../routing/routed.ts';
+import type { ReadArgv } from '../routing/routed.ts';
 import {
 	asksCompletion,
 	COMPLETION_BUDGET,
@@ -68,7 +69,7 @@ export async function runWith<C extends Context, T, S>(
 	reentered?: Reentered<C>,
 ): Promise<number> {
 	const rewrite = await rewritten(running, given);
-	if ('code' in rewrite) return rewrite.code;
+	if ('ended' in rewrite) return rewrite.ended;
 	const { argv } = rewrite;
 	const carried =
 		reentered === undefined || isEqual(argv, given)
@@ -102,9 +103,13 @@ async function noting<C extends Context, T, S>(
 	reentered?: Reentered<C>,
 ): Promise<number> {
 	const notes: FallbackNote<unknown>[] = [];
+
+	const rerun: Rerun<C> = (next, carried) =>
+		runWith(running, next, opts, carried);
+
 	const code =
 		(await versioned(running, argv))
-		?? (await runIn(running, argv, opts, reentered, notes));
+		?? (await runIn({ running, opts, reentered, notes, rerun }, argv));
 	const [note] = notes;
 	const {
 		spec: { fallback },
@@ -124,7 +129,7 @@ async function noting<C extends Context, T, S>(
  */
 function reentries<C extends Context, T, S>({
 	running,
-	opts,
+	rerun,
 	argv,
 	started: { invocation, writers },
 	options,
@@ -133,7 +138,8 @@ function reentries<C extends Context, T, S>({
 	typed,
 }: {
 	readonly running: Running<C, T, S>;
-	readonly opts: RunProgramOptions<C, T, S>;
+	/** Runs an argv again, in this run's session. */
+	readonly rerun: Rerun<C>;
 	readonly argv: readonly string[];
 	/** The run's invocation, and its stderr line writer. */
 	readonly started: {
@@ -173,12 +179,11 @@ function reentries<C extends Context, T, S>({
 			loaded.commands,
 		);
 		if (assembled === undefined) return 0;
-		return runWith(
-			running,
-			[...read.optionTokens(argv), ...assembled],
-			opts,
-			{ loaded, session, root },
-		);
+		return rerun([...read.optionTokens(argv), ...assembled], {
+			loaded,
+			session,
+			root,
+		});
 	};
 
 	// No parse precedes a screen, so its config is read lexically. Each
@@ -201,12 +206,7 @@ function reentries<C extends Context, T, S>({
 				tree,
 				at: read.landed(invocation.words),
 				globals: read.optionTokens(typed()),
-				again: next =>
-					runWith(running, next, opts, {
-						session,
-						root,
-						completes: true,
-					}),
+				again: next => rerun(next, { session, root, completes: true }),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
 			run,
@@ -216,13 +216,42 @@ function reentries<C extends Context, T, S>({
 	return { reenter, opening };
 }
 
-async function runIn<C extends Context, T, S>(
-	running: Running<C, T, S>,
-	argv: readonly string[],
-	opts: RunProgramOptions<C, T, S>,
-	reentered: Reentered<C> | undefined,
-	notes: FallbackNote<unknown>[],
+/** What one run of an argv carries into each run of another it starts. */
+interface RunScope<C extends Context, T, S> {
+	readonly running: Running<C, T, S>;
+	readonly opts: RunProgramOptions<C, T, S>;
+	readonly reentered: Reentered<C> | undefined;
+	/** What the run's fallback noted, for the refusal it ends on. */
+	readonly notes: FallbackNote<unknown>[];
+	readonly rerun: Rerun<C>;
+}
+
+/**
+ * One of a run's answers, in turn: its code, or none where the next
+ * step decides.
+ */
+type Step<C extends Context> = (
+	read: ReadArgv<C>,
+) => Promise<number | undefined>;
+
+/** The first of `steps` to answer `read`, else what `last` answers. */
+async function firstAnswer<C extends Context>(
+	read: ReadArgv<C>,
+	steps: readonly Step<C>[],
+	last: (read: ReadArgv<C>) => Promise<number>,
 ): Promise<number> {
+	for (const step of steps) {
+		const code = await step(read);
+		if (code !== undefined) return code;
+	}
+	return last(read);
+}
+
+async function runIn<C extends Context, T, S>(
+	scope: RunScope<C, T, S>,
+	argv: readonly string[],
+): Promise<number> {
+	const { running, opts, reentered, notes, rerun } = scope;
 	const { spec, config, commands, load, run } = running;
 	const { stdin, stdout, stderr, env, cwd } = run;
 	const onTerminal = interactive({ stdin, stdout, stderr }, 'screen');
@@ -309,7 +338,7 @@ async function runIn<C extends Context, T, S>(
 	// tree loads.
 	const { reenter, opening } = reentries({
 		running,
-		opts,
+		rerun,
 		argv,
 		started,
 		options,
@@ -340,71 +369,100 @@ async function runIn<C extends Context, T, S>(
 			onTerminal,
 			context: () => lexical(typed),
 		});
-		if (fallen !== undefined)
-			return await runIn(running, fallen, opts, reentered, notes);
-		const told = await helped(running, argvRead, writers);
-		if (told !== undefined) return told;
-		if (read.bare(argv)) {
-			if (!opensBuilder(read, argv, onTerminal))
-				return await usage(closed, []);
-			return spec.screen === undefined
-				? await reenter(loaded, read, [])
-				: await opening(spec.screen, read);
-		}
-		const helping = helpPastOperands(argvRead);
-		if (helping !== undefined)
-			return await helpAcross(options, closed, helping, {
-				...writers,
-				misused,
-				globals: spec.globals,
-			});
-		const landed = argvRead.landing;
-		json = asksJson(spec, argv, { at: 'landed', valued, landed });
-		// Optique's page past an operand group would parse the operand.
-		const placed =
-			landed.operands.length > 0
-				? undefined
-				: await place(program, read.words(argv));
-		const asked = helpWords(read, argv);
-		const opened = reached(loaded.commands, asked, placed, landed);
-		tolerate(isTolerant(commandAt(loaded.commands, opened)));
-		// A verb in an operand's place is refused before the group's
-		// screen opens, so the words read alike on and off a terminal.
-		const stray = await displaced(closed, opened, landed);
-		if (stray !== undefined) return stray;
-		const path = read.plainWords(argv);
-		const shown = onTerminal ? screenOf(argvRead) : undefined;
-		if (shown !== undefined)
-			return await opening(
-				shown.screen,
-				read,
-				loaded.commands,
-				shown.words,
-			).catch(refusedUsage(closed, opened));
-		const alone = aloneOf(argvRead);
-		if (alone !== undefined)
-			return await runIn(running, alone, opts, reentered, notes);
-		// The operand a screen would refuse is refused off a terminal too.
-		if (namesGroup(loaded.commands, placed, path))
-			return await readOperands(loaded.commands, path).then(
-				() => usage(closed, path),
-				refusedUsage(closed, opened),
+		if (fallen !== undefined) return await runIn(scope, fallen);
+
+		// Past help, a bare argv and help past an operand, the run reads
+		// where its words land, then answers the first step that takes them.
+		const landedIn = async (at: ReadArgv<C>) => {
+			const landed = at.landing;
+			json = asksJson(spec, argv, { at: 'landed', valued, landed });
+			// Optique's page past an operand group would parse the operand.
+			const placed =
+				landed.operands.length > 0
+					? undefined
+					: await place(program, read.words(argv));
+			const asked = helpWords(read, argv);
+			const opened = reached(loaded.commands, asked, placed, landed);
+			tolerate(isTolerant(commandAt(loaded.commands, opened)));
+			const path = read.plainWords(argv);
+			return firstAnswer(
+				at,
+				[
+					// A verb in an operand's place is refused before the group's
+					// screen opens, so the words read alike on and off a terminal.
+					() => displaced(closed, opened, landed),
+					async here => {
+						const shown = onTerminal ? screenOf(here) : undefined;
+						if (shown === undefined) return;
+						return opening(
+							shown.screen,
+							read,
+							loaded.commands,
+							shown.words,
+						).catch(refusedUsage(closed, opened));
+					},
+					async here => {
+						const alone = aloneOf(here);
+						return alone === undefined
+							? undefined
+							: runIn(scope, alone);
+					},
+					// The operand a screen would refuse is refused off a terminal
+					// too.
+					async () =>
+						namesGroup(loaded.commands, placed, path)
+							? readOperands(loaded.commands, path).then(
+									() => usage(closed, path),
+									refusedUsage(closed, opened),
+								)
+							: undefined,
+				],
+				async here => {
+					const value = await parse(closed, read, opened, landed);
+					json = asksJson(spec, argv, {
+						at: 'parsed',
+						valued,
+						landed,
+						parsed: value.json,
+					});
+					await logging.at(value.level);
+					// The words past the leaf, each `--` that quotes an operand
+					// kept.
+					if ('builder' in value)
+						return reenter(loaded, read, here.landed.slice(1));
+					return performed(value, contextOf(value), {
+						write: writeOut,
+						invocation,
+					}).catch(refusedUsage(closed, opened));
+				},
 			);
-		const value = await parse(closed, read, opened, landed);
-		json = asksJson(spec, argv, {
-			at: 'parsed',
-			valued,
-			landed,
-			parsed: value.json,
-		});
-		await logging.at(value.level);
-		// The words past the leaf, each `--` that quotes an operand kept.
-		if ('builder' in value)
-			return await reenter(loaded, read, argvRead.landed.slice(1));
-		return await performed(value, contextOf(value), {
-			write: writeOut,
-			invocation,
-		}).catch(refusedUsage(closed, opened));
+		};
+
+		return await firstAnswer(
+			argvRead,
+			[
+				here => helped(running, here, writers),
+				async () => {
+					if (!read.bare(argv)) return;
+					if (!opensBuilder(read, argv, onTerminal))
+						return usage(closed, []);
+					return spec.screen === undefined
+						? reenter(loaded, read, [])
+						: opening(spec.screen, read);
+				},
+				async here => {
+					const helping = helpPastOperands(here);
+					return helping === undefined
+						? undefined
+						: helpAcross(options, closed, helping, {
+								...writers,
+								misused,
+								globals: spec.globals,
+							});
+				},
+			],
+			landedIn,
+		);
 	} catch (error) {
 		return ended(error, { spec, run, json, write: writers });
 	} finally {

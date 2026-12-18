@@ -27,7 +27,7 @@ export async function versioned<C extends Context, T, S>(
 	const root = argv.slice(0, word);
 	if (!flagsVersion(root, valued)) return undefined;
 	const json = asksJson(spec, root, { at: 'globals', valued });
-	const { code } = await attempted(
+	const { ended } = await attempted(
 		{ spec, run },
 		root,
 		json,
@@ -55,8 +55,8 @@ export async function versioned<C extends Context, T, S>(
 				])
 					if (value !== undefined)
 						write.out(visibleText(`${fact}: ${value}`));
-			return { code: 0 };
+			return { ended: 0 };
 		},
 	);
-	return code;
+	return ended;
 }

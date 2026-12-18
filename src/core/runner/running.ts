@@ -71,3 +71,9 @@ export interface Reentered<C extends Context> {
 	/** Whether the run prints its completed line, which no one typed. */
 	readonly completes?: boolean;
 }
+
+/** Runs `argv` again, from its rewrite, carrying `reentered` over. */
+export type Rerun<C extends Context> = (
+	argv: readonly string[],
+	reentered: Reentered<C>,
+) => Promise<number>;

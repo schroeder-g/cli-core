@@ -2,12 +2,16 @@ import { asksJson } from '../routing/json.ts';
 import { completionOf } from '../routing/purpose.ts';
 import type { Running } from './running.ts';
 import { attempted } from './start.ts';
+import type { Ended } from './start.ts';
 import type { FallbackNote } from '../spec.ts';
 import type { Context } from '../command.ts';
 import { fallenBack } from '../routing/fallback.ts';
 import type { FallbackRun } from '../routing/fallback.ts';
 import { routedOf } from '../routing/routed.ts';
 import { interactive } from '../terminal.ts';
+
+/** An argv as `words` rewrote it, or the end its rewrite came to. */
+type Rewritten = { readonly argv: readonly string[] } | Ended;
 
 /**
  * `argv` as the program's `words` rewrites it, or the code what it
@@ -17,9 +21,7 @@ import { interactive } from '../terminal.ts';
 export async function rewritten<C extends Context, T, S>(
 	running: Running<C, T, S>,
 	argv: readonly string[],
-): Promise<
-	{ readonly argv: readonly string[] } | { readonly code: number }
-> {
+): Promise<Rewritten> {
 	const { spec, run } = running;
 	const { words } = spec;
 	if (words === undefined) return { argv };

@@ -97,6 +97,11 @@ export async function starting<C extends Context>(
 	};
 }
 
+/** The run is over, with this code. */
+export interface Ended {
+	readonly ended: number;
+}
+
 /**
  * What an attempt reads: the spec it starts and reports under, and the
  * run.
@@ -115,11 +120,11 @@ export async function attempted<C extends Context, S, V>(
 	argv: readonly string[],
 	json: boolean,
 	attempt: (write: LineWriters) => Awaitable<V>,
-): Promise<V | { readonly code: number }> {
+): Promise<V | Ended> {
 	const { writers } = await starting(hooked.spec, argv, hooked.run);
 	try {
 		return await attempt(writers);
 	} catch (error) {
-		return { code: ended(error, { ...hooked, json, write: writers }) };
+		return { ended: ended(error, { ...hooked, json, write: writers }) };
 	}
 }
