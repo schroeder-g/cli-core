@@ -124,7 +124,7 @@ import { Failure, Refusal, UsageError } from './errors.ts';
 import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, FAILED, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
-import { landedAt } from './landed.ts';
+import { groupNameAt, landedAt, wordAt } from './landed.ts';
 import { leavesOf, spelled } from './leaves.ts';
 import type { Leaf } from './leaves.ts';
 import { configureLogging } from './logging.ts';
@@ -1975,21 +1975,27 @@ function wordsRead<C extends Context>(
 			// Each landed index mapped into the argv: a typed word past its
 			// quoting `--`, one left out after its group's name.
 			const operands = landed.operands.map(
-				({ group, word, quoted, at: landedOf }) => ({
+				({ group, word, ...site }) => ({
 					group,
 					word,
 					at:
 						word === undefined
-							? (at[landedOf - 1] ?? -1) + 1
-							: (at[landedOf + (quoted ? 1 : 0)] ?? argv.length),
+							? (at[groupNameAt(site)] ?? -1) + 1
+							: (at[wordAt(site)] ?? argv.length),
 				}),
 			);
+			// Words ending on a typed operand, a group's screen say, reached
+			// no leaf: the last name read is that operand's group's.
 			const last = landed.operands.at(-1);
-			const endsOnOperand =
-				last?.word !== undefined
-				&& last.at + (last.quoted ? 1 : 0) === landed.read - 1;
-			const named = endsOnOperand ? last.at - 1 : landed.read - 1;
-			return { leafAt: (at[named] ?? -1) + 1, operands };
+			const named =
+				last?.word !== undefined && wordAt(last) === landed.read - 1
+					? groupNameAt(last)
+					: landed.read - 1;
+			const name = at[named];
+			return {
+				leafAt: name === undefined ? argv.length : name + 1,
+				operands,
+			};
 		},
 	};
 }
