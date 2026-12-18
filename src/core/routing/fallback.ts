@@ -301,6 +301,7 @@ export async function fallenBack<C extends Context, S>(
 				unread: { refused: error.message },
 				longForm: into({ words: [word] }),
 				purpose: site.purpose,
+				screens: site.screens,
 			},
 		};
 	}
@@ -325,6 +326,7 @@ export async function fallenBack<C extends Context, S>(
 			unread: looked.unread,
 			longForm: into({ words: [word] }),
 			purpose: site.purpose,
+			screens: site.screens,
 		},
 	};
 }

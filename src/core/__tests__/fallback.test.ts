@@ -564,6 +564,7 @@ describe.each([false, true])(
 					unread: 'the server is closed',
 					longForm: ['spec', 'closed', 'show'],
 					purpose: 'run',
+					screens: false,
 				}),
 			);
 			expect(await run(['closed', '--help'])).toEqual(
@@ -573,6 +574,7 @@ describe.each([false, true])(
 					unread: 'the server is closed',
 					longForm: ['spec', 'closed', '--help'],
 					purpose: 'help',
+					screens: false,
 				}),
 			);
 			expect(await run(['i', 'closed'])).toEqual(
@@ -582,6 +584,7 @@ describe.each([false, true])(
 					unread: 'the server is closed',
 					longForm: ['i', 'spec', 'closed'],
 					purpose: 'builder',
+					screens: false,
 				}),
 			);
 		});
@@ -598,9 +601,30 @@ describe.each([false, true])(
 					unread: { refused: 'no checkout encloses it' },
 					longForm: ['spec', 'alpha', 'show'],
 					purpose: 'run',
+					screens: false,
 				})} marked\n`,
 			});
 			expect(lookups).toEqual([]);
+		});
+
+		test('says in the note whether a screen would open: on a terminal, with no --dry-run and no help flag', async () => {
+			const screened = async (argv: readonly string[]) => {
+				const { stderr } = await run(
+					argv,
+					{ env: { NO_COLOR: '1' } },
+					true,
+				);
+				const note = /^! (.*)$/m.exec(stderr)?.[1];
+				return note === undefined
+					? undefined
+					: (JSON.parse(note) as { screens: boolean }).screens;
+			};
+
+			expect(await screened(['closed', 'show'])).toBe(true);
+			expect(await screened(['--dry-run', 'closed', 'show'])).toBe(
+				false,
+			);
+			expect(await screened(['closed', '--help'])).toBe(false);
 		});
 
 		test('notes an option-like word opening the run, which it never looks up, past the globals', async () => {
@@ -631,6 +655,7 @@ describe.each([false, true])(
 					unread: 'the server is closed',
 					longForm: ['--json', 'spec', 'closed', 'show'],
 					purpose: 'run',
+					screens: false,
 				})}\n`,
 			);
 		});

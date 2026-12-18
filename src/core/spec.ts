@@ -396,6 +396,11 @@ export type FallbackNote<U> =
 			/** The argv that reads the word as the group's operand. */
 			readonly longForm: readonly string[];
 			readonly purpose: OperandSite['purpose'];
+			/**
+			 * Whether a group's screen would open, as `OperandSite.screens`
+			 * says.
+			 */
+			readonly screens: boolean;
 	  }
 	| {
 			readonly kind: 'option';
