@@ -66,11 +66,11 @@ function withOperands<C extends Context>(
 		if (term.type !== 'command') break;
 		at++;
 		prefix.push(term);
-		const read = above.find(({ group }) => group.length === at);
-		if (read)
+		const operand = above.find(({ group }) => group.length === at);
+		if (operand)
 			prefix.push({
 				type: 'optional',
-				terms: [{ type: 'argument', metavar: read.metavar }],
+				terms: [{ type: 'argument', metavar: operand.metavar }],
 			});
 	}
 	// One sequence, since help sorts every command term, then every

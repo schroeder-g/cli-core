@@ -21,8 +21,8 @@ export const namesGroup = <C extends Context>(
 		return (
 			placed.path.length === path.length && placed.levels.length > 0
 		);
-	const { command, read } = landing(commands, path);
-	return read === path.length && !!command && isGroup(command);
+	const { command, read: consumed } = landing(commands, path);
+	return consumed === path.length && !!command && isGroup(command);
 };
 
 /**
@@ -57,14 +57,14 @@ export function aloneOf<C extends Context>({
 	argv,
 	reading: { valued },
 	landed: words,
-	landing: { command, path, operands, read },
+	landing: { command, path, operands, read: consumed },
 }: ReadArgv<C>): string[] | undefined {
 	const at = landedAt(argv, valued);
 	const alone = scopeOf(command)?.spec.alone;
 	const typed = operands.at(-1);
 	if (
 		alone === undefined
-		|| read !== words.length
+		|| consumed !== words.length
 		|| typed?.word === undefined
 		|| typed.group.length !== path.length
 	)

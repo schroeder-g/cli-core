@@ -57,7 +57,7 @@ export interface WordsRead {
 
 /** What one run's invocation is told by the run that made it. */
 interface Invoked {
-	read?: WordsRead;
+	wordsRead?: WordsRead;
 }
 
 const SETTLERS = new WeakMap<
@@ -134,7 +134,7 @@ export function invocationOf(
 	const invoked: Invoked = {};
 
 	// Re-read from the words as they stand: no splice leaves one behind.
-	const placed = () => invoked.read?.placed(words);
+	const placed = () => invoked.wordsRead?.placed(words);
 
 	const invocation: Invocation = {
 		program,
@@ -163,15 +163,15 @@ export function invocationOf(
 /** Tells `invocation` how its run reads its words. */
 export const reading = (
 	invocation: Invocation,
-	read: WordsRead,
+	wordsRead: WordsRead,
 ): void => {
 	const invoked = INVOKED.get(invocation);
-	if (invoked) invoked.read = read;
+	if (invoked) invoked.wordsRead = wordsRead;
 };
 
 /** Whether a `--` among `invocation`'s words ends the options. */
 const endsOptions = (invocation: Invocation): boolean =>
-	INVOKED.get(invocation)?.read?.ended(invocation.words)
+	INVOKED.get(invocation)?.wordsRead?.ended(invocation.words)
 	?? invocation.words.includes(OPTIONS_END);
 
 /**

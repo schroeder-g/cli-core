@@ -101,8 +101,8 @@ export async function helpAcross<C extends Context>(
 		readonly globals: DeclaredGlobals | undefined;
 	},
 ): Promise<number> {
-	const { path, read } = helping.at;
-	const word = helping.words[read];
+	const { path, read: consumed } = helping.at;
+	const word = helping.words[consumed];
 
 	const refuse = (message: string, shown: string) =>
 		write.misused(tree, path, { message, detail: [], try: [] }, shown);

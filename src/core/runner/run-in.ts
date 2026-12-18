@@ -54,20 +54,20 @@ interface RunScope<C extends Context, T, S> {
  * step decides.
  */
 type Step<C extends Context> = (
-	read: ReadArgv<C>,
+	argvRead: ReadArgv<C>,
 ) => Promise<number | undefined>;
 
 /** The first of `steps` to answer `read`, else what `last` answers. */
 async function firstAnswer<C extends Context>(
-	read: ReadArgv<C>,
+	argvRead: ReadArgv<C>,
 	steps: readonly Step<C>[],
-	last: (read: ReadArgv<C>) => Promise<number>,
+	last: (argvRead: ReadArgv<C>) => Promise<number>,
 ): Promise<number> {
 	for (const step of steps) {
-		const code = await step(read);
+		const code = await step(argvRead);
 		if (code !== undefined) return code;
 	}
-	return last(read);
+	return last(argvRead);
 }
 
 export async function runIn<C extends Context, T, S>(

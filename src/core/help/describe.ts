@@ -266,11 +266,11 @@ export async function described(
 
 	const fieldsAt = (path: readonly string[]): Promise<Field[]> => {
 		const key = path.join(' ');
-		const read =
+		const page =
 			pages.get(key)
 			?? describe(program, path).then(({ fields }) => fields);
-		pages.set(key, read);
-		return read;
+		pages.set(key, page);
+		return page;
 	};
 
 	const globals = await fieldsAt([]);

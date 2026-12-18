@@ -64,7 +64,7 @@ export function refusedRun<C extends Context>(
 	const stands = landedAt(argv, valued);
 	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
-	const read = new Map<string, Options>();
+	const optionsAt = new Map<string, Options>();
 	const also = [
 		...HELP_FLAGS,
 		...(spec.version && mistypesRoot(spec, argv, stands)
@@ -86,14 +86,14 @@ export function refusedRun<C extends Context>(
 			const at = commandAt(commands, path);
 			const own = isLeaf(at) ? at.usage : undefined;
 			const found =
-				read.get(key)
+				optionsAt.get(key)
 				?? optionsOf(
 					[...(own ?? []), ...globals],
 					also,
 					// A routed leaf may be its stand-in, which reads nothing.
 					!!own && !isRouted(spec.commands, path),
 				);
-			read.set(key, found);
+			optionsAt.set(key, found);
 			return found;
 		},
 	};
@@ -189,22 +189,22 @@ export function usageRefusals<C extends Context, S>(
 			const run = refusedRun(compiled, tree, argv, landed);
 			if (!run)
 				return misused(tree, opened, { message, detail: [] }, shown);
-			const read = refusalOf(run);
-			const refusal = {
+			const refusal = refusalOf(run);
+			const report = {
 				message,
 				detail: [],
-				try: await written(tree, landed, read),
+				try: await written(tree, landed, refusal),
 			};
-			await (read.wrong?.kind === 'operand'
+			await (refusal.wrong?.kind === 'operand'
 				? misused(tree, opened, {
-						...refusal,
-						message: goesBefore(read.wrong.site.metavar),
+						...report,
+						message: goesBefore(refusal.wrong.site.metavar),
 					})
-				: misused(tree, opened, refusal, shown));
+				: misused(tree, opened, report, shown));
 			const find = searchLine(compiled.spec);
 			if (
 				find !== undefined
-				&& refusal.try.length === 0
+				&& report.try.length === 0
 				&& !run.leaf
 				&& run.stands[landed.read] !== undefined
 			)
@@ -217,16 +217,16 @@ export function usageRefusals<C extends Context, S>(
 			)
 				return;
 			const run = refusedRun(compiled, tree, argv, landed);
-			const read = run ? refusalOf(run) : undefined;
-			if (read?.wrong?.kind !== 'verb') return;
-			const error = unexpected(options, read.wrong.site.word);
+			const refusal = run ? refusalOf(run) : undefined;
+			if (refusal?.wrong?.kind !== 'verb') return;
+			const error = unexpected(options, refusal.wrong.site.word);
 			await misused(
 				tree,
 				opened,
 				{
 					message: parseError([error]),
 					detail: [],
-					try: await written(tree, landed, read),
+					try: await written(tree, landed, refusal),
 				},
 				error,
 			);
