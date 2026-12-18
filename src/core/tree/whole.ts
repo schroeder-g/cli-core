@@ -145,8 +145,8 @@ function wholeOf<C extends Context>(
 		core: commands.slice(loaded.length).map(nameOf),
 		exits,
 		variables: config.variables ?? [],
-		...(records === undefined ? {} : { records }),
-		versioned: spec.version !== undefined,
+		...(records ? { records } : {}),
+		versioned: !!spec.version,
 		program: rooted(held),
 		commands,
 	};
@@ -163,7 +163,7 @@ export async function whole<C extends Context>(
 ): Promise<Whole> {
 	return wholeOf(
 		tree,
-		(argv === undefined ? undefined : tree.loadedFor.get(argv))
+		(argv ? tree.loadedFor.get(argv) : undefined)
 			?? (await routed(tree.spec.commands, words, {
 				purpose: 'describe',
 				above: [],

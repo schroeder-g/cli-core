@@ -103,13 +103,13 @@ export function landing<C extends Context>(
 	let command: CommandParser<C> | undefined;
 	let pending: LandedOperand | undefined;
 	let read = 0;
-	while (members !== undefined && read < words.length) {
+	while (members && read < words.length) {
 		const word = words[read] ?? '';
 		const found: CommandParser<C> | undefined = members.find(parser =>
 			namesOf(parser).includes(word),
 		);
-		if (found !== undefined) {
-			if (pending !== undefined) operands.push(pending);
+		if (found) {
+			if (pending) operands.push(pending);
 			pending = undefined;
 			command = found;
 			path.push(nameOf(found));
@@ -125,14 +125,14 @@ export function landing<C extends Context>(
 			read++;
 			continue;
 		}
-		if (pending === undefined || pending.word !== undefined) break;
+		if (!pending || pending.word !== undefined) break;
 		const quoted = word === '--';
 		const typed = quoted ? words[read + 1] : word;
 		if (typed === undefined) break;
 		pending = { ...pending, word: typed, quoted };
 		read += quoted ? 2 : 1;
 	}
-	if (pending !== undefined) operands.push(pending);
+	if (pending) operands.push(pending);
 	return { command, path, operands, read };
 }
 

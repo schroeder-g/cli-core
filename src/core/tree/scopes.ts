@@ -34,9 +34,7 @@ async function valuesAlong(
 		const slot = scopes[at]?.slot;
 		chain = command(
 			path[at] ?? '',
-			slot === undefined
-				? chain
-				: object({ operand: slot, verb: chain }),
+			slot ? object({ operand: slot, verb: chain }) : chain,
 		);
 	}
 	const parsed = await parseAsync(chain, [...words]);
@@ -47,7 +45,7 @@ async function valuesAlong(
 	const values: unknown[] = [];
 	let read = parsed.value as Read | undefined;
 	for (const scope of scopes) {
-		if (scope === undefined) continue;
+		if (!scope) continue;
 		values.push(read?.operand);
 		read = read?.verb as Read | undefined;
 	}
@@ -92,7 +90,7 @@ export async function scopedAt<C extends Context>(
 	let scoped: Context = ctx;
 	for (const [at, { group, word }] of operands.entries()) {
 		const spec = scopes[group.length - 1]?.spec;
-		if (spec === undefined) continue;
+		if (!spec) continue;
 		const typed = { word, value: values[at] };
 		const operand = spares(spec.operand, path[group.length])
 			? typed

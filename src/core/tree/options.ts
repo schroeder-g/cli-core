@@ -67,8 +67,7 @@ export const isSecretEntry = ({
 	choices,
 }: Pick<DocEntry, 'term' | 'choices'>): boolean =>
 	takesValue(term)
-	&& (isMarkedSecret(term)
-		|| (choices === undefined && termNamesSecret(term)));
+	&& (isMarkedSecret(term) || (!choices && termNamesSecret(term)));
 
 const termsOf = (usage: Usage): UsageTerm[] =>
 	usage.flatMap(term => [

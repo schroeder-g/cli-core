@@ -62,16 +62,15 @@ const within = (
 	return {
 		path,
 		groups: [...above.groups, names],
-		sites:
-			operand === undefined
-				? above.sites
-				: [...above.sites, { group: path, metavar: operand.metavar }],
+		sites: operand
+			? [...above.sites, { group: path, metavar: operand.metavar }]
+			: above.sites,
 	};
 };
 
 const routed = (route: Route<never>, above: Above): Leaf[] => {
 	const names = [route.name, ...(route.aliases ?? [])];
-	if (route.group === undefined)
+	if (!route.group)
 		return [
 			{
 				path: [...above.path, route.name],
@@ -94,7 +93,7 @@ const under = (member: Member<never>, above: Above): Leaf[] => {
 	// reached by no words: nothing spells it.
 	if (names.length === 0) return [];
 	const declared = declaredOf(member);
-	if (declared === undefined)
+	if (!declared)
 		return [
 			{
 				path: [...above.path, nameOf(member)],
@@ -133,7 +132,7 @@ export function spelled(
 	for (const [at, name] of path.entries()) {
 		words.push(name);
 		const site = operands.find(({ group }) => group.length === at + 1);
-		if (site === undefined) continue;
+		if (!site) continue;
 		const fill = fills.get(site.group.join(' '));
 		words.push(
 			fill === undefined ? `<${site.metavar}>` : shellWord(fill),

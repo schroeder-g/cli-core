@@ -55,7 +55,7 @@ const once = <T>(
 	load: () => Awaitable<T>,
 ): Promise<T> => {
 	const held = loads?.get(load) as Promise<T> | undefined;
-	if (held !== undefined) return held;
+	if (held) return held;
 	const loaded = Promise.resolve().then(load);
 	loads?.set(load, loaded);
 	return loaded;
@@ -69,24 +69,24 @@ const listed = (route: Route<never>): string =>
 
 /** `route`'s manifest, its nested groups' included. */
 function manifestOf(route: Route<never>): GroupManifest | undefined {
-	if (route.group === undefined) return undefined;
+	if (!route.group) return undefined;
 	const { members, operand } = route.group;
 	const groups = members.flatMap(member => {
 		const nested = manifestOf(member);
-		return nested === undefined ? [] : [[member.name, nested] as const];
+		return nested ? [[member.name, nested] as const] : [];
 	});
 	return {
 		name: route.name,
 		description: listed(route),
 		built: builtUnder(route),
-		...(route.aliases === undefined ? {} : { aliases: route.aliases }),
+		...(route.aliases ? { aliases: route.aliases } : {}),
 		leaves: Object.fromEntries(
 			members.map(member => [member.name, listed(member)]),
 		),
 		leavesBuilt: Object.fromEntries(
 			members.map(member => [member.name, builtUnder(member)]),
 		),
-		...(operand === undefined ? {} : { operand }),
+		...(operand ? { operand } : {}),
 		...(groups.length === 0
 			? {}
 			: { groups: Object.fromEntries(groups) }),
@@ -106,10 +106,10 @@ export function manifestAt(
 	let found: Route<never> | undefined;
 	for (const word of path) {
 		found = members.find(member => names(member, word));
-		if (found === undefined) return undefined;
+		if (!found) return undefined;
 		members = found.group?.members ?? [];
 	}
-	return found === undefined ? undefined : manifestOf(found);
+	return found ? manifestOf(found) : undefined;
 }
 
 /** Throws unless every route among `members` loads something. */
@@ -170,7 +170,7 @@ export function isRouted<C extends Context>(
 		const member = under.find(each =>
 			names(each as Member<never>, word),
 		);
-		if (member === undefined) return false;
+		if (!member) return false;
 		if (isRoute(member)) return true;
 		under = (declaredOf(member)?.members ?? []) as readonly Member<C>[];
 	}
@@ -180,8 +180,7 @@ export function isRouted<C extends Context>(
 /** What `route` loads: its group's whole, or its command. */
 const loadedBy = <C extends Context>(route: Route<C>, walk: Walk) => {
 	const load = route.group?.whole ?? route.load;
-	if (load === undefined)
-		throw new Error(`${route.name} loads nothing`);
+	if (!load) throw new Error(`${route.name} loads nothing`);
 	return loading(walk, load);
 };
 
@@ -196,7 +195,7 @@ async function everything<C extends Context>(
 		? await loadedBy(member, into)
 		: member;
 	const declared = declaredOf(parser);
-	if (declared === undefined) return parser;
+	if (!declared) return parser;
 	const members = await Promise.all(
 		(declared.members as readonly Member<C>[]).map(inner =>
 			everything(inner, into),
@@ -212,8 +211,7 @@ const remade = <C extends Context>(
 ): CommandParser<C> => {
 	const declared = declaredOf(parser);
 	const own = declared?.members ?? [];
-	return declared === undefined
-		|| members.every((member, at) => member === own[at])
+	return !declared || members.every((member, at) => member === own[at])
 		? parser
 		: (declared.remake(members) as CommandParser<C>);
 };
@@ -258,11 +256,11 @@ async function walked<C extends Context>(
 	walk: Walk,
 ): Promise<CommandParser<C>> {
 	const declared = declaredOf(parser);
-	if (declared === undefined) return parser;
+	if (!declared) return parser;
 	const members = declared.members as readonly Member<C>[];
 	return remade(
 		parser,
-		await routed(members, words, walk, declared.operand !== undefined),
+		await routed(members, words, walk, !!declared.operand),
 	);
 }
 
@@ -276,13 +274,8 @@ async function reached<C extends Context>(
 	walk: Walk,
 ): Promise<CommandParser<C>> {
 	const { group } = route;
-	if (group === undefined)
-		return walked(await loadedBy(route, walk), words, walk);
-	const after = pastOperand(
-		group.operand !== undefined,
-		group.members,
-		words,
-	);
+	if (!group) return walked(await loadedBy(route, walk), words, walk);
+	const after = pastOperand(!!group.operand, group.members, words);
 	const [word] = after;
 	const member =
 		word === undefined
@@ -292,27 +285,18 @@ async function reached<C extends Context>(
 	const whole =
 		loads.all
 		|| (word === undefined && loads.ended)
-		|| (group.operand !== undefined
-			&& group.scope === undefined
-			&& loads.operand)
-		|| (member !== undefined
-			&& member.load === undefined
-			&& member.group === undefined);
+		|| (!!group.operand && !group.scope && loads.operand)
+		|| (!!member && !member.load && !member.group);
 	if (whole) return walked(await loadedBy(route, walk), words, walk);
 	const scope =
-		loads.operand && group.scope !== undefined
+		loads.operand && group.scope
 			? await once(walk, group.scope)
 			: undefined;
 	return standIn(
 		route,
-		member === undefined
-			? undefined
-			: await routed(
-					group.members,
-					words,
-					walk,
-					group.operand !== undefined,
-				),
+		member
+			? await routed(group.members, words, walk, !!group.operand)
+			: undefined,
 		scope,
 	);
 }

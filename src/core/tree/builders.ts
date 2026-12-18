@@ -125,7 +125,7 @@ const worded = <O extends { readonly description?: string }>(
 const footerMessage = (
 	footer: string | readonly string[] | undefined,
 ): Message =>
-	typeof footer === 'string' || footer === undefined
+	typeof footer === 'string' || !footer
 		? (prose(footer) ?? NO_FOOTER)
 		: footer.flatMap((line, at) =>
 				at === 0 ? [text(line)] : [lineBreak(), text(line)],
@@ -136,9 +136,7 @@ export const paragraphs = (
 	...parts: readonly (Message | undefined)[]
 ): Message =>
 	parts
-		.filter(
-			(part): part is Message => part !== undefined && part.length > 0,
-		)
+		.filter((part): part is Message => !!part && part.length > 0)
 		.flatMap((part, at) =>
 			at === 0 ? part : [...doc(PARAGRAPH_BREAK), ...part],
 		);
@@ -154,11 +152,11 @@ const opening = <M extends Mode, T>(
 			...args: Parameters<Parser<M, T, unknown>['getDocFragments']>
 		) => {
 			const fragments = parser.getDocFragments(...args);
-			return fragments.footer === undefined
-				? fragments
-				: Object.assign(copyOf(fragments), {
+			return fragments.footer
+				? Object.assign(copyOf(fragments), {
 						footer: paragraphs(head, fragments.footer),
-					});
+					})
+				: fragments;
 		},
 	});
 
@@ -183,7 +181,7 @@ export const assertLoads = (
 	route: Route<never>,
 	above: readonly string[] = [],
 ): void => {
-	if (route.load === undefined && route.group === undefined)
+	if (!route.load && !route.group)
 		throw new Error(
 			`${[...above, route.name].join(' ')} has nothing to load`,
 		);
@@ -195,9 +193,8 @@ export const assertLoads = (
  */
 export const declaredOf = (parser: object): Declared | undefined => {
 	const built = GROUPS.get(parser);
-	return built === undefined
-		? undefined
-		: {
+	return built
+		? {
 				members: built.declared,
 				remake: built.remake,
 				footer: built.footer,
@@ -208,14 +205,15 @@ export const declaredOf = (parser: object): Declared | undefined => {
 								metavar: built.operand,
 								description: built.operandDescription,
 							},
-			};
+			}
+		: undefined;
 };
 
 /** The operand group `parser` is, as its operand is read and scoped. */
 export const scopeOf = (
 	parser: object | undefined,
 ): Scope | undefined =>
-	parser === undefined ? undefined : GROUPS.get(parser)?.scope;
+	parser ? GROUPS.get(parser)?.scope : undefined;
 
 /**
  * Whether `parser` is built: a leaf whose planner is not `notBuilt`,
@@ -224,9 +222,7 @@ export const scopeOf = (
  */
 export const isBuilt = (parser: CommandParser<never>): boolean => {
 	const members = membersOf(parser);
-	return members === undefined
-		? !UNBUILT.has(parser)
-		: anyBuilt(members);
+	return members ? anyBuilt(members) : !UNBUILT.has(parser);
 };
 
 /** Whether a group of `commands` is built: any of them is. */
@@ -236,7 +232,7 @@ function anyBuilt(commands: readonly CommandParser<never>[]): boolean {
 
 /** Whether `parser` is a leaf that runs past a root or config refusal. */
 export const isTolerant = (parser: object | undefined): boolean =>
-	parser !== undefined && TOLERANT.has(parser);
+	!!parser && TOLERANT.has(parser);
 
 /**
  * The screen of the group `path` names among `commands`, at any depth;
@@ -248,9 +244,9 @@ export function screenAt<C extends Context>(
 	path: readonly string[],
 ): Screen<C> | undefined {
 	const found = commandAt(commands, path);
-	return found === undefined
-		? undefined
-		: (GROUPS.get(found)?.screen as Screen<C> | undefined);
+	return found
+		? (GROUPS.get(found)?.screen as Screen<C> | undefined)
+		: undefined;
 }
 
 /**
@@ -317,11 +313,10 @@ export function builders<C extends Context, R extends string = string>(
 		const args: Parser<Mode, unknown, unknown> =
 			'args' in spec ? spec.args : NO_ARGS;
 		const plan = spec.plan as Planner<unknown, C>;
-		if (spec.effects !== undefined) {
+		if (spec.effects) {
 			assertModes(spec.name, spec.effects);
 			assertFlags(spec.name, spec.effects, optionsOf(args.usage).names);
-			if (records !== undefined)
-				assertDeclares(spec.name, spec.effects, records);
+			if (records) assertDeclares(spec.name, spec.effects, records);
 		}
 		const effects = footerMessage(effectLines(spec.effects ?? {}));
 		const planned = map(
@@ -339,7 +334,7 @@ export function builders<C extends Context, R extends string = string>(
 			},
 		);
 		DECLARED.set(built, spec.description);
-		if (spec.effects !== undefined) declareEffects(built, spec.effects);
+		if (spec.effects) declareEffects(built, spec.effects);
 		if (plan === notBuilt) UNBUILT.add(built);
 		if (spec.tolerant === true) TOLERANT.add(built);
 		return built;
@@ -380,8 +375,7 @@ export function builders<C extends Context, R extends string = string>(
 	const group = (spec: GroupSpec<C, R>): CommandParser<C, R> => {
 		const commands = standingIn(spec.name, spec.commands);
 		const [first, ...rest] = commands;
-		if (first === undefined)
-			throw new Error(`${spec.name} holds no command`);
+		if (!first) throw new Error(`${spec.name} holds no command`);
 		return named(spec, section(COMMANDS_SECTION, or(first, ...rest)), {
 			commands,
 			screen: spec.screen,
@@ -440,14 +434,14 @@ export function builders<C extends Context, R extends string = string>(
 		plan: Planner<unknown, C>,
 	): CommandParser<C, R> => {
 		const { name, description, aliases, operand } = manifest;
-		if (operand !== undefined)
+		if (operand)
 			throw new Error(
 				`${name} reads an operand, ${operand.metavar}: refusingGroup builds no operand group`,
 			);
 		const nested = Object.entries(manifest.groups ?? {});
 		const [key, misnamed] =
 			nested.find(([word, inner]) => word !== inner.name) ?? [];
-		if (misnamed !== undefined)
+		if (misnamed)
 			throw new Error(
 				`${name} holds the group ${misnamed.name} under the key ${key}: a manifest keys each group by its name`,
 			);
@@ -516,7 +510,7 @@ export function standIn<C extends Context>(
 ): CommandParser<C> {
 	const { group, operandGroup } = builders<C>();
 	const { name, description, aliases = [] } = route;
-	if (route.group === undefined) {
+	if (!route.group) {
 		const [alias, ...more] = aliases;
 		const stood = command(
 			name,
@@ -535,9 +529,8 @@ export function standIn<C extends Context>(
 	}
 	const { operand, footer, members } = route.group;
 	const held = commands ?? members.map(member => standIn(member));
-	return operand === undefined
-		? group({ name, description, footer, aliases, commands: held })
-		: operandGroup({
+	return operand
+		? operandGroup({
 				name,
 				description,
 				footer,
@@ -548,6 +541,7 @@ export function standIn<C extends Context>(
 					value: string({ metavar: operand.metavar }),
 				},
 				over: (ctx, typed) =>
-					scope === undefined ? ctx : (scope.over(ctx, typed) as C),
-			});
+					scope ? (scope.over(ctx, typed) as C) : ctx,
+			})
+		: group({ name, description, footer, aliases, commands: held });
 }

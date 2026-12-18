@@ -92,7 +92,7 @@ async function* bounded(
 	try {
 		for (;;) {
 			const step = await Promise.race([iterator.next(), late]);
-			if (step === undefined) {
+			if (!step) {
 				void iterator.return?.().catch(() => {});
 				return;
 			}

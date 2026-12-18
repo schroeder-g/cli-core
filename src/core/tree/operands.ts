@@ -252,9 +252,9 @@ const boundTo = <D extends Context>(
 	ctx: D,
 ): Plan<D> | Action<D> => {
 	if (isAction(result)) return runOver(result, ctx);
-	return result.then === undefined
-		? result
-		: overriding(result, { then: runOver(result.then, ctx) });
+	return result.then
+		? overriding(result, { then: runOver(result.then, ctx) })
+		: result;
 };
 
 /**
@@ -267,7 +267,7 @@ export async function settledOperand<C extends Context, V>(
 	{ metavar, value, resolve }: OperandSpec<V, C>,
 	typed: Operand<V>,
 ): Promise<Operand<V>> {
-	if (typed.word !== undefined || resolve === undefined) return typed;
+	if (typed.word !== undefined || !resolve) return typed;
 	const resolved = await resolvedWord(ctx, resolve, metavar, value);
 	operandSpliced(ctx.invocation, name, resolved.resolution);
 	return { word: resolved.resolution.word, value: resolved.value };
@@ -314,7 +314,7 @@ export function operandsOf<C extends Context, V, D extends C>(
 			? (spared(verb) as typeof verb)
 			: verb,
 	);
-	if (first === undefined) throw new Error(`${name} holds no command`);
+	if (!first) throw new Error(`${name} holds no command`);
 	const slot = slotOf(name, operand);
 	const parser = map(
 		orderedOver(
