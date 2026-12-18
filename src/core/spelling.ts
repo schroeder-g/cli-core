@@ -98,7 +98,7 @@ export const isSecretEntry = ({
 function edits(a: string, b: string): number {
 	const rows = Array.from({ length: a.length + 1 }, (_, i) =>
 		Array.from({ length: b.length + 1 }, (_, j) =>
-			i === 0 ? j : j === 0 ? i : 0,
+			i === 0 || j === 0 ? i + j : 0,
 		),
 	);
 

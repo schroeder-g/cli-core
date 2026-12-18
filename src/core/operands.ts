@@ -140,7 +140,7 @@ function slotOf<V, C extends Context>(
 			atGroup(context)
 				? inner.suggest(context, prefix)
 				: none(inner.mode),
-	} as Partial<AnyParser>);
+	});
 }
 
 /**
@@ -156,7 +156,7 @@ const quietWhileQuoting = (verbs: AnyParser): AnyParser =>
 			&& context.buffer[0] === '--'
 				? none(verbs.mode)
 				: verbs.suggest(context, prefix),
-	} as Partial<AnyParser>);
+	});
 
 const listsOperand = (fragment: DocFragment, metavar: string) =>
 	fragment.type === 'section'
@@ -212,7 +212,7 @@ function orderedOver(
 					},
 				};
 			}),
-	} as Partial<AnyParser>);
+	});
 }
 
 /**
@@ -238,7 +238,7 @@ const spared = (verb: AnyParser): AnyParser =>
 					SPARED.add(value);
 				return result;
 			}),
-	} as Partial<AnyParser>);
+	});
 
 /** `action`, run over `ctx` whatever context its run is handed. */
 const runOver = <D extends Context>(
@@ -325,11 +325,7 @@ export function operandsOf<C extends Context, V, D extends C>(
 		(read): Command<C> => {
 			const { operand: value, verb, word } = read as Read<V, D>;
 			return {
-				plan: plannedOver(
-					spec,
-					{ word, value },
-					verb,
-				) as Command<C>['plan'],
+				plan: plannedOver(spec, { word, value }, verb),
 			};
 		},
 	);

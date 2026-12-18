@@ -837,9 +837,7 @@ const refusalDocument = <C extends Context, T, S>(
 	if (refusalJson === undefined) return own();
 	try {
 		// Nothing is the text of `undefined`, whatever the signature says.
-		return JSON.stringify(refusalJson(report, thrown, run)) as
-			| string
-			| undefined;
+		return JSON.stringify(refusalJson(report, thrown, run));
 	} catch {
 		return own();
 	}
@@ -949,11 +947,11 @@ function refusedRun<C extends Context, T>(
 		valued,
 		stands,
 		landing: landed,
+		// Past its name: a leaf's usage opens on the command itself.
 		leaf:
 			leaf === undefined
 				? undefined
-				: // Past its name: a leaf's usage opens on the command itself.
-					{ words: wordsTaken(leaf.usage.slice(1)) },
+				: { words: wordsTaken(leaf.usage.slice(1)) },
 		verbs: verbsAt(commands, landed.operands.at(-1)?.group),
 		options: path => {
 			const key = siteKey(path);
@@ -1051,9 +1049,9 @@ async function knownAt<C extends Context>(
 				: await (async () => {
 						base ??= { ...context(), ...ASKS_NOTHING };
 						return fill(await scopedFor(held, site, words, base));
-					})().catch((error: unknown) => {
+					})().catch((error: unknown): undefined => {
 						if (!(error instanceof Refusal)) throw error;
-						return undefined;
+						return;
 					});
 		if (answer !== undefined) words.set(siteKey(site), answer);
 		known.set(siteKey(site), {
@@ -1177,10 +1175,10 @@ function usageRefusals<C extends Context, T, S>(
 				landed.operands.at(-1)?.word === undefined
 				|| leafOf(landed) !== undefined
 			)
-				return undefined;
+				return;
 			const run = refusedRun(compiled, tree, argv, landed);
 			const read = run === undefined ? undefined : refusalOf(run);
-			if (read?.wrong?.kind !== 'verb') return undefined;
+			if (read?.wrong?.kind !== 'verb') return;
 			const error = unexpected(options, read.wrong.site.word);
 			await misused(
 				tree,
@@ -1334,10 +1332,10 @@ const closedFor = <C extends Context, T>(
 ): Program<C> => {
 	const atRoot =
 		(helpWords(read, argv) ?? read.landed(argv)).length === 0;
+	const listing = atRoot ? 'root' : 'group';
 	return closedBy(
 		program,
-		lists =>
-			closingOf(spec, lists ? (atRoot ? 'root' : 'group') : 'leaf'),
+		lists => closingOf(spec, lists ? listing : 'leaf'),
 		atRoot ? (config.variables ?? []) : [],
 		atRoot && spec.version !== undefined,
 	);
@@ -1797,6 +1795,7 @@ function tolerance<T>(
 	const fallBack = (message: string): LoadedConfig<T> => {
 		const variables = pastRefusal(
 			() => config.loadVariables(env),
+			// oxlint-disable-next-line unicorn/no-useless-undefined -- no variables is a value here; `() => {}` would type it void
 			() => undefined,
 		);
 		tolerated = {
@@ -2706,7 +2705,7 @@ export function defineProgram<
 		isRoute(member) ? standIn(member) : member,
 	);
 
-	assertKept(commands as unknown as Whole['commands'], records);
+	assertKept(commands, records);
 
 	const groupNames = commands.filter(isGroup).map(nameOf);
 	assertFallback(spec.name, spec.fallback, commands);

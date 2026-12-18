@@ -27,6 +27,7 @@ async function valuesAlong(
 	scopes: readonly (Scope | undefined)[],
 	words: readonly string[],
 ): Promise<unknown[]> {
+	// oxlint-disable-next-line unicorn/no-useless-undefined -- `constant` requires the value it parses to
 	let chain: AnyParser = constant(undefined);
 	for (let at = path.length - 1; at >= 0; at--) {
 		const slot = scopes[at]?.slot;
@@ -35,7 +36,7 @@ async function valuesAlong(
 			slot === undefined
 				? chain
 				: object({ operand: slot, verb: chain }),
-		) as AnyParser;
+		);
 	}
 	const parsed = await parseAsync(chain, [...words]);
 	if (!parsed.success)

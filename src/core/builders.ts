@@ -559,7 +559,7 @@ export function builders<C extends Context, R extends string = string>(
 		const { parser, slot } = operandsOf({ ...spec, commands });
 		return named(spec, parser, {
 			commands,
-			screen: spec.screen as Screen<never, never, never> | undefined,
+			screen: spec.screen,
 			scope: { spec: spec as unknown as Scope['spec'], slot },
 			operand: spec.operand.metavar,
 			declared: spec.commands,
@@ -631,7 +631,7 @@ function standingIn<C extends Context>(
 ): CommandParser<C>[] {
 	return members.map(member => {
 		if (!isRoute(member)) return member;
-		assertLoads(member as Route<never>, [name]);
+		assertLoads(member, [name]);
 		return standIn(member);
 	});
 }

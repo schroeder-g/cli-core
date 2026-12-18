@@ -177,6 +177,27 @@ function taken<C extends Context, S>(
 	);
 }
 
+// `completion <shell>` or the builder leaf's name opens a fallback's argv.
+function leadOf(
+	completing: boolean,
+	head: string | undefined,
+	builderLeaf: string,
+): number {
+	if (completing) return 2;
+	return head === builderLeaf ? 1 : 0;
+}
+
+function purposeOf(
+	completing: boolean,
+	lead: number,
+	read: ArgvReader,
+	argv: readonly string[],
+): OperandSite['purpose'] {
+	if (completing) return 'complete';
+	if (lead === 1) return 'builder';
+	return read.wantsHelp(argv) ? 'help' : 'run';
+}
+
 function reachedAt<C extends Context, S>(
 	fallback: Pick<Fallback<C>, 'group'>,
 	run: FallbackRun<C, S>,
@@ -186,7 +207,7 @@ function reachedAt<C extends Context, S>(
 	const words = at.map(index => argv[index] ?? '');
 	const [head] = words;
 	const completing = head === COMPLETION;
-	const lead = completing ? 2 : head === run.builderLeaf ? 1 : 0;
+	const lead = leadOf(completing, head, run.builderLeaf);
 	const word = words[lead];
 	const index = at[lead];
 	if (
@@ -197,13 +218,7 @@ function reachedAt<C extends Context, S>(
 		|| taken(fallback, run, word)
 	)
 		return undefined;
-	const purpose: OperandSite['purpose'] = completing
-		? 'complete'
-		: lead === 1
-			? 'builder'
-			: run.read.wantsHelp(argv)
-				? 'help'
-				: 'run';
+	const purpose = purposeOf(completing, lead, run.read, argv);
 	// One computation with the routed view's, so the two never disagree.
 	const { screens, landed } = routedOf({
 		argv,
@@ -249,6 +264,16 @@ export const wordsBelow = <C extends Context>(
 	];
 };
 
+// The next word's indexes, a `--` that quotes it among them.
+const indexesOf = ({ at, quoted }: LandedWord): number[] =>
+	quoted ? [at - 1, at] : [at];
+
+const operandOf = (
+	word: string,
+	quoted: readonly string[],
+): string[] =>
+	word.startsWith('-') || quoted.includes(word) ? ['--', word] : [word];
+
 /**
  * `argv` with the word at `span.at` replaced by the group's name and
  * `words`, the first behind a `--` where it starts with `-` or names a
@@ -264,20 +289,10 @@ function rewritten<C extends Context>(
 ): string[] {
 	const quoted = wordsBelow(commands, [group]);
 	const { next } = span;
-	// The next word's indexes, a `--` that quotes it among them.
 	const dropped =
-		consumesNext !== true || next === undefined
-			? []
-			: next.quoted
-				? [next.at - 1, next.at]
-				: [next.at];
+		consumesNext !== true || next === undefined ? [] : indexesOf(next);
 	const [first, ...rest] = words;
-	const operand =
-		first === undefined
-			? []
-			: first.startsWith('-') || quoted.includes(first)
-				? ['--', first]
-				: [first];
+	const operand = first === undefined ? [] : operandOf(first, quoted);
 	return [
 		...argv.slice(0, span.at),
 		group,
@@ -320,7 +335,7 @@ async function completedPast<C extends Context, S>(
 		if (Date.now() >= around.deadline) return undefined;
 		const answer = await around
 			.shared(async within => complete(word, within, run, next))
-			.catch(() => undefined);
+			.catch(() => {});
 		if (answer === undefined) return undefined;
 		return 'words' in answer ? answer : { words: answer };
 	} finally {

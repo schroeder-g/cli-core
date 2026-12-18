@@ -33,13 +33,42 @@
 		"max-lines-per-function": [
 			"error",
 			{ "max": 200, "skipBlankLines": true, "skipComments": true }
-		]
+		],
+		"max-lines": [
+			"error",
+			{ "max": 500, "skipBlankLines": true, "skipComments": true }
+		],
+		"no-inline-comments": "error"
 	},
 	"overrides": [
+		// The core cleanup's syntax rules, held to src/core until the rest of
+		// src is cleaned to them.
+		{
+			"files": ["src/core/**"],
+			"rules": {
+				"no-nested-ternary": "error",
+				"typescript/no-unnecessary-condition": "error",
+				"typescript/no-unnecessary-type-assertion": "error",
+				"unicorn/no-useless-undefined": "error"
+			}
+		},
+		// Until the cleanup splits them.
+		{
+			"files": [
+				"src/core/builders.ts",
+				"src/core/program.ts",
+				"src/core/spelling.ts"
+			],
+			"rules": {
+				"max-lines": "off"
+			}
+		},
 		{
 			"files": ["**/__tests__/**"],
 			"rules": {
 				"typescript/await-thenable": "off",
+				"unicorn/no-useless-undefined": "off",
+				"max-lines": "off",
 				"complexity": "off",
 				"max-depth": "off",
 				"max-params": "off",
