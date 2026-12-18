@@ -7,107 +7,20 @@ import {
 	namesOf,
 } from './tree/landing.ts';
 import { nameOf } from './command.ts';
-import type { Awaitable, CommandParser, Context } from './command.ts';
+import type { CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
 import { leavesOf, isUnder } from './tree/leaves.ts';
 import { routedOf } from './routed.ts';
-import type { LandedWord } from './routed.ts';
-import type { Purpose } from './tree/routes.ts';
+import type {
+	LandedWord,
+	Fallback,
+	FallbackNote,
+	OperandSite,
+	Rewrite,
+} from './spec.ts';
 import type { ProgramRun } from './run.ts';
 import { suggesting } from './surroundings.ts';
-import type { Surroundings } from './surroundings.ts';
-
-/** Where a word a fallback looks up stands in its run. */
-export interface OperandSite {
-	/**
-	 * The landed word after it, if any: a word a `--` quotes without its
-	 * `--`, and none for a trailing `--`.
-	 */
-	readonly next: string | undefined;
-	/** What the run asks of its words: a description reaches no fallback. */
-	readonly purpose: Exclude<Purpose, 'describe'>;
-	readonly onTerminal: boolean;
-	/**
-	 * Whether a group's screen would open, as `Routed.screens` says for
-	 * the same argv: a run, on a terminal, with no `--dry-run`.
-	 */
-	readonly screens: boolean;
-}
-
-/**
- * The words after the group's name a hook answers for the looked-up
- * word. Under `consumesNext` they stand in place of the word and the
- * landed word after it, a `--` that quotes that word included.
- */
-interface Rewrite {
-	readonly words: readonly string[];
-	readonly consumesNext?: boolean;
-}
-
-/**
- * What a fallback's lookup answers: the words the word stands for,
- * none, or why it was not looked up.
- */
-export type Looked<U> =
-	| Rewrite
-	| { readonly none: true }
-	| { readonly unread: U };
-
-/** What a fallback's note after a usage error explains. */
-export type FallbackNote<U> =
-	| {
-			readonly kind: 'unread';
-			readonly word: string;
-			/** The lookup's reason, or the refusal the run's context threw. */
-			readonly unread: U | { readonly refused: string };
-			/** The argv that reads the word as the group's operand. */
-			readonly longForm: readonly string[];
-			readonly purpose: OperandSite['purpose'];
-	  }
-	| {
-			readonly kind: 'option';
-			readonly word: string;
-			readonly longForm: readonly string[];
-	  };
-
-/**
- * A root word naming no root command, looked up as the operand of the
- * operand group `group` names. Each hook is handed the run it serves
- * last.
- */
-export interface Fallback<
-	C extends Context,
-	U = unknown,
-	S = undefined,
-> {
-	readonly group: string;
-	/** A `Refusal` it throws ends the run as the long form's would. */
-	lookup(
-		word: string,
-		ctx: C,
-		site: OperandSite,
-		run: ProgramRun<S>,
-	): Awaitable<Looked<U>>;
-	/**
-	 * The line written to stderr after a usage error. The run holds the
-	 * streams and the env an `io` of `Streams & { env }` reads.
-	 */
-	explain(note: FallbackNote<U>, run: ProgramRun<S>): string;
-	/**
-	 * The words a completion past `word` reads after the group's name.
-	 * `next` is the landed word after `word`, as `OperandSite.next` is,
-	 * and none where that word is the one being completed. Answered with
-	 * `consumesNext`, the words stand in place of `word` and `next` too,
-	 * and with no `next` they complete nothing.
-	 */
-	readonly complete?: (
-		word: string,
-		around: Surroundings,
-		run: ProgramRun<S>,
-		next: string | undefined,
-	) => Awaitable<readonly string[] | Rewrite | undefined>;
-}
 
 /** A run's argv in another's place, or the note its refusal ends on. */
 export type FellBack =

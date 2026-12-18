@@ -8,7 +8,6 @@ import type {
 } from './command.ts';
 import type { Config } from './config.ts';
 import type { Effects } from './effects.ts';
-import type { Fallback } from './fallback.ts';
 import type { Plan } from './plan.ts';
 import { commands, defineProgram } from './program.ts';
 import type { Commands, CommandsOptions, NoViews } from './program.ts';
@@ -18,6 +17,7 @@ import type {
 	RunProgramOptions,
 	Session,
 	SessionFactory,
+	Fallback,
 } from './spec.ts';
 import type { ProgramRun, StateFactory } from './run.ts';
 

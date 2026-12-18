@@ -50,6 +50,8 @@ import type {
 	RunProgramOptions,
 	Said,
 	Session,
+	Purpose,
+	FallbackNote,
 } from './spec.ts';
 import {
 	COMMANDS_SECTION,
@@ -158,10 +160,9 @@ import {
 import type { Known, RefusedRun } from './help/spelling.ts';
 import type { Options } from './tree/options.ts';
 import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
-import type { FallbackNote, FallbackRun } from './fallback.ts';
+import type { FallbackRun } from './fallback.ts';
 import { asksDryRun, routedOf, unquotedOf } from './routed.ts';
 import { assertRoutes, isRouted, routed } from './tree/routes.ts';
-import type { Purpose } from './tree/routes.ts';
 import type { Streams } from './streams.ts';
 import {
 	asksCompletion,

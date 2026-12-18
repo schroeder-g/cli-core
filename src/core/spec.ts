@@ -12,10 +12,8 @@ import type {
 import type { LoadedConfig } from './config.ts';
 import type { Refusal } from './errors.ts';
 import type { ExitMeaning } from './exit.ts';
-import type { Fallback } from './fallback.ts';
-import type { Routed } from './routed.ts';
 import type { Streams } from './streams.ts';
-import type { CompletionSpec } from './surroundings.ts';
+import type { CompletionSpec, Surroundings } from './surroundings.ts';
 import type { ProgramRun } from './run.ts';
 import type { Environment } from './xdg.ts';
 
@@ -278,3 +276,156 @@ export type Said<C extends Context> = Omit<
 	| 'words'
 	| 'screen'
 >;
+
+/**
+ * What a run asks of the commands its words name: to run one, its help,
+ * its completions, the builder at it, or their description.
+ */
+export type Purpose =
+	| 'run'
+	| 'help'
+	| 'complete'
+	| 'builder'
+	| 'describe';
+
+/** A word routing landed on, where it stands in the argv it read. */
+export interface LandedWord {
+	/** The word, a quoting `--` left out. */
+	readonly word: string;
+	/** Its index in the argv, past the `--` that quotes it. */
+	readonly at: number;
+	/**
+	 * Whether a `--` stands before it: one that quotes it as an operand,
+	 * or one that ends the options.
+	 */
+	readonly quoted: boolean;
+}
+
+/**
+ * What routing read of the argv `words` is handed: under a completion
+ * request, the words between the shell and the word being completed.
+ * It reads the options the program knows before any route loads, so a
+ * leaf a route loads has its valued options read as flags and their
+ * values landed as words.
+ */
+export interface Routed {
+	/** What the run asks, read from the whole argv as handed in. */
+	readonly purpose: Purpose;
+	/**
+	 * Each word the command words land on, in order: every word but an
+	 * option and a valued option's value, each `--` left out and the
+	 * token after it kept as quoted. Past a `--` that ends the options,
+	 * the token after it lands as quoted and a later token starting with
+	 * `-` lands in neither `landed` nor `options`; the argv `words` is
+	 * handed still holds it.
+	 */
+	readonly landed: readonly LandedWord[];
+	/**
+	 * How many landed words cli-core consumes before the command words: 1
+	 * where the first is `help` or the builder's leaf, unquoted, else 0.
+	 */
+	readonly lead: number;
+	/**
+	 * The option tokens before the options end, a valued option's value
+	 * among them, each `--` that quotes an operand and its word left out.
+	 */
+	readonly options: readonly string[];
+	/**
+	 * Whether a group's screen would open: a run, on a terminal, with no
+	 * `--dry-run` and no help flag among `options`. It does not ask
+	 * whether the words name a group with a screen, so it is true for a
+	 * leaf's run on a terminal too.
+	 */
+	readonly screens: boolean;
+}
+
+/** Where a word a fallback looks up stands in its run. */
+export interface OperandSite {
+	/**
+	 * The landed word after it, if any: a word a `--` quotes without its
+	 * `--`, and none for a trailing `--`.
+	 */
+	readonly next: string | undefined;
+	/** What the run asks of its words: a description reaches no fallback. */
+	readonly purpose: Exclude<Purpose, 'describe'>;
+	readonly onTerminal: boolean;
+	/**
+	 * Whether a group's screen would open, as `Routed.screens` says for
+	 * the same argv: a run, on a terminal, with no `--dry-run`.
+	 */
+	readonly screens: boolean;
+}
+
+/**
+ * The words after the group's name a hook answers for the looked-up
+ * word. Under `consumesNext` they stand in place of the word and the
+ * landed word after it, a `--` that quotes that word included.
+ */
+export interface Rewrite {
+	readonly words: readonly string[];
+	readonly consumesNext?: boolean;
+}
+
+/**
+ * What a fallback's lookup answers: the words the word stands for,
+ * none, or why it was not looked up.
+ */
+export type Looked<U> =
+	| Rewrite
+	| { readonly none: true }
+	| { readonly unread: U };
+
+/** What a fallback's note after a usage error explains. */
+export type FallbackNote<U> =
+	| {
+			readonly kind: 'unread';
+			readonly word: string;
+			/** The lookup's reason, or the refusal the run's context threw. */
+			readonly unread: U | { readonly refused: string };
+			/** The argv that reads the word as the group's operand. */
+			readonly longForm: readonly string[];
+			readonly purpose: OperandSite['purpose'];
+	  }
+	| {
+			readonly kind: 'option';
+			readonly word: string;
+			readonly longForm: readonly string[];
+	  };
+
+/**
+ * A root word naming no root command, looked up as the operand of the
+ * operand group `group` names. Each hook is handed the run it serves
+ * last.
+ */
+export interface Fallback<
+	C extends Context,
+	U = unknown,
+	S = undefined,
+> {
+	readonly group: string;
+	/** A `Refusal` it throws ends the run as the long form's would. */
+	lookup(
+		word: string,
+		ctx: C,
+		site: OperandSite,
+		run: ProgramRun<S>,
+	): Awaitable<Looked<U>>;
+	/**
+	 * The line written to stderr after a usage error. The run holds the
+	 * streams and the env an `io` of `Streams & { env }` reads.
+	 */
+	explain(note: FallbackNote<U>, run: ProgramRun<S>): string;
+	/**
+	 * The words a completion past `word` reads after the group's name.
+	 * `next` is the landed word after `word`, as `OperandSite.next` is,
+	 * and none where that word is the one being completed. Answered with
+	 * `consumesNext`, the words stand in place of `word` and `next` too,
+	 * and with no `next` they complete nothing.
+	 */
+	readonly complete?: (
+		word: string,
+		around: Surroundings,
+		run: ProgramRun<S>,
+		next: string | undefined,
+	) => Awaitable<readonly string[] | Rewrite | undefined>;
+}

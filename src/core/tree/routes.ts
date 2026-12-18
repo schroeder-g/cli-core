@@ -1,3 +1,4 @@
+import type { Purpose } from '../spec.ts';
 import {
 	assertLoads,
 	declaredOf,
@@ -18,17 +19,6 @@ import type {
 import { messageOf } from '../errors.ts';
 import { leavesOf } from './leaves.ts';
 import { log } from '../logging.ts';
-
-/**
- * What a run asks of the commands its words name: to run one, its help,
- * its completions, the builder at it, or their description.
- */
-export type Purpose =
-	| 'run'
-	| 'help'
-	| 'complete'
-	| 'builder'
-	| 'describe';
 
 /**
  * What a purpose loads of a routed group beyond the member its words

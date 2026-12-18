@@ -14,7 +14,7 @@ import type { LandedWord, Routed } from '../../index.ts';
 import { Refusal } from '../errors.ts';
 import { log } from '../logging.ts';
 import type { ProgramSpec, RunProgramOptions } from '../program.ts';
-import type { Purpose } from '../tree/routes.ts';
+import type { Purpose } from '../spec.ts';
 import type { ProgramRun } from '../run.ts';
 import { config } from './fixture.ts';
 import type { FixtureConfig } from './fixture.ts';

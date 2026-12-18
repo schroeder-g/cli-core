@@ -63,7 +63,7 @@ export type {
 	FallbackNote,
 	Looked,
 	OperandSite,
-} from './core/fallback.ts';
+} from './core/spec.ts';
 export * from './core/logging.ts';
 export * from './core/plan.ts';
 export {
@@ -90,8 +90,8 @@ export type {
 } from './core/spec.ts';
 export * from './core/prompt.ts';
 export { manifestAt } from './core/tree/routes.ts';
-export type { LandedWord, Routed } from './core/routed.ts';
-export type { Purpose } from './core/tree/routes.ts';
+export type { LandedWord, Routed } from './core/spec.ts';
+export type { Purpose } from './core/spec.ts';
 export type { Pending, Settled } from './core/resolve.ts';
 export type { ProgramRun, StateFactory } from './core/run.ts';
 export * from './core/store.ts';
