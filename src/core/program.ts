@@ -1939,9 +1939,14 @@ function announcing<C extends Context>(
 
 /**
  * The level a run logs at, the one cell its logging and its contexts
- * both read: `at` moves it, reconfiguring logging only when it changes.
+ * both read: logging starts at `start`, and `at` moves the cell,
+ * reconfiguring logging only when the level changes.
  */
-function levelCell(start: LogLevel, write: (line: string) => void) {
+async function levelCell(
+	start: LogLevel,
+	write: (line: string) => void,
+) {
+	await configureLogging(start, write);
 	let current = start;
 	return {
 		level: () => current,
@@ -1965,11 +1970,12 @@ async function starting<C extends Context>(
 	typed = argv,
 ) {
 	const announced = announcing(spec, argv, run, reentered);
-	const level = levelFromArgv(typed);
-	await configureLogging(level, announced.writers.err);
 	return {
 		...announced,
-		logging: levelCell(level, announced.writers.err),
+		logging: await levelCell(
+			levelFromArgv(typed),
+			announced.writers.err,
+		),
 	};
 }
 
