@@ -159,9 +159,13 @@ import {
 } from './tree/options.ts';
 import type { Known, RefusedRun } from './help/spelling.ts';
 import type { Options } from './tree/options.ts';
-import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
-import type { FallbackRun } from './fallback.ts';
-import { asksDryRun, routedOf, unquotedOf } from './routed.ts';
+import {
+	assertFallback,
+	fallenBack,
+	isRootWord,
+} from './routing/fallback.ts';
+import type { FallbackRun } from './routing/fallback.ts';
+import { asksDryRun, routedOf, unquotedOf } from './routing/routed.ts';
 import { assertRoutes, isRouted, routed } from './tree/routes.ts';
 import type { Streams } from './streams.ts';
 import {

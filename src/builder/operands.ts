@@ -2,7 +2,7 @@ import { Refusal } from '../core/errors.ts';
 import { scopeOf } from '../core/tree/builders.ts';
 import { commandAt, landing, membersOf } from '../core/tree/landing.ts';
 import type { CommandParser } from '../core/command.ts';
-import { wordsBelow } from '../core/fallback.ts';
+import { wordsBelow } from '../core/routing/fallback.ts';
 import { spares } from '../core/tree/operands.ts';
 import { namesSecret } from '../core/tree/options.ts';
 import type { Field, Filled } from './fields.ts';

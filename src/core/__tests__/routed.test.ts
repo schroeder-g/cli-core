@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { argvReader } from '../argv.ts';
-import { routedOf, screensOn } from '../routed.ts';
+import { routedOf, screensOn } from '../routing/routed.ts';
 import type { Purpose } from '../spec.ts';
 import { taskGroup } from './hooked.ts';
 

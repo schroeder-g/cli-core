@@ -4,12 +4,12 @@ import {
 	DRY_RUN_OPTION,
 	flagsHelp,
 	isKept,
-} from './argv.ts';
-import type { ArgvReader, Reading } from './argv.ts';
-import { landing } from './tree/landing.ts';
-import type { CommandParser, Context } from './command.ts';
-import { landedAt, OPTIONS_END } from './landed.ts';
-import type { Purpose, LandedWord, Routed } from './spec.ts';
+} from '../argv.ts';
+import type { ArgvReader, Reading } from '../argv.ts';
+import { landing } from '../tree/landing.ts';
+import type { CommandParser, Context } from '../command.ts';
+import { landedAt, OPTIONS_END } from '../landed.ts';
+import type { Purpose, LandedWord, Routed } from '../spec.ts';
 
 /**
  * `argv` less its first `count` `--`, each with the word it quotes as

@@ -1,16 +1,16 @@
-import { COMPLETION, isGlobal, isKept } from './argv.ts';
-import type { ArgvReader, DeclaredGlobals } from './argv.ts';
+import { COMPLETION, isGlobal, isKept } from '../argv.ts';
+import type { ArgvReader, DeclaredGlobals } from '../argv.ts';
 import {
 	commandAt,
 	landing,
 	membersOf,
 	namesOf,
-} from './tree/landing.ts';
-import { nameOf } from './command.ts';
-import type { CommandParser, Context } from './command.ts';
-import { Refusal } from './errors.ts';
-import { landedAt } from './landed.ts';
-import { leavesOf, isUnder } from './tree/leaves.ts';
+} from '../tree/landing.ts';
+import { nameOf } from '../command.ts';
+import type { CommandParser, Context } from '../command.ts';
+import { Refusal } from '../errors.ts';
+import { landedAt } from '../landed.ts';
+import { leavesOf, isUnder } from '../tree/leaves.ts';
 import { routedOf } from './routed.ts';
 import type {
 	LandedWord,
@@ -18,9 +18,9 @@ import type {
 	FallbackNote,
 	OperandSite,
 	Rewrite,
-} from './spec.ts';
-import type { ProgramRun } from './run.ts';
-import { suggesting } from './surroundings.ts';
+} from '../spec.ts';
+import type { ProgramRun } from '../run.ts';
+import { suggesting } from '../surroundings.ts';
 
 /** A run's argv in another's place, or the note its refusal ends on. */
 export type FellBack =
