@@ -1,13 +1,36 @@
 import { describe, expect, test } from 'bun:test';
 
+import { stdinText } from '../../core/stdin.ts';
 import type { Streams } from '../../core/streams.ts';
-import { interactive } from '../../core/terminal.ts';
+import { interactive, rawModeCapable } from '../../core/terminal.ts';
 import { Refusal } from '../../core/errors.ts';
 import {
 	OFF_TERMINAL,
 	refusedOffTerminal,
+	stdin,
 	terminalStreams,
 } from '../index.ts';
+
+describe('stdin', () => {
+	test('holds its lines, each closed, then its text as given, then ends', async () => {
+		expect(
+			await stdinText(
+				stdin({ tty: false, lines: ['one', 'two'], text: 'q\u001B[A' }),
+			),
+		).toBe('one\ntwo\nq\u001B[A');
+		expect(await stdinText(stdin({ tty: true, text: 'raw' }))).toBe(
+			'raw',
+		);
+	});
+
+	test('takes raw mode as a terminal, unless raw is false', () => {
+		expect(rawModeCapable(stdin({ tty: true }))).toBe(true);
+		expect(rawModeCapable(stdin({ tty: true, raw: false }))).toBe(
+			false,
+		);
+		expect(rawModeCapable(stdin({ tty: false }))).toBe(false);
+	});
+});
 
 const onTerminal = (streams: Streams) =>
 	[streams.stdin, streams.stdout, streams.stderr].map(

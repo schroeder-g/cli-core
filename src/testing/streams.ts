@@ -63,15 +63,36 @@ export function screen({
 	return out;
 }
 
-/** A stdin holding `lines`, then ended. */
-export function stdin(opts: {
+/** What `stdin` holds, and the terminal it claims to be. */
+export interface StdinOptions {
+	/** Whether it claims to be a terminal. */
 	readonly tty: boolean;
+	/** Whether it takes raw mode, as a terminal does; `tty` unless given. */
+	readonly raw?: boolean;
+	/** Lines it holds, each closed by a newline. */
 	readonly lines?: readonly string[];
-}): InputStream {
+	/** Text it holds after `lines`, as given: keys a screen reads, say. */
+	readonly text?: string;
+}
+
+/**
+ * A stdin holding `lines`, then `text`, then ended; one that claims to
+ * be a terminal takes raw mode unless `raw` is false.
+ */
+export function stdin({
+	tty,
+	raw = tty,
+	lines = [],
+	text = '',
+}: StdinOptions): InputStream {
 	const stream = new PassThrough();
-	for (const line of opts.lines ?? []) stream.write(`${line}\n`);
-	stream.end();
-	return Object.assign(stream, { isTTY: opts.tty });
+	for (const line of lines) stream.write(`${line}\n`);
+	stream.end(text);
+	return Object.assign(
+		stream,
+		{ isTTY: tty },
+		raw ? { setRawMode() {}, ref() {}, unref() {} } : {},
+	);
 }
 
 /** One of a run's three streams, by name. */

@@ -152,7 +152,7 @@ describe('presentView', () => {
 		for (const off of [
 			{ ...on, stdout: capture() },
 			{ ...on, stderr: capture() },
-			{ ...on, stdin: stdin({ tty: true }) },
+			{ ...on, stdin: stdin({ tty: true, raw: false }) },
 		]) {
 			expect(() => assertTerminal(off, 'needs a terminal')).toThrow(
 				'needs a terminal',
