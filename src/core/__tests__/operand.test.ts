@@ -481,12 +481,13 @@ interface NoteContext extends Context {
  * `nt note [NOTE] show [NAME] [--loud]`, the note resolved by
  * `resolve` and the name by `name`, `show` writing what it got, and
  * `list` and `drafts`, a group with a screen, spared the note; `note`
- * a route when `routed`.
+ * a route when `routed`, its `over` handing what it gets to `heard`.
  */
 function noteProgram(
 	resolve: Resolver,
 	name: Resolver = resolve,
 	routed = false,
+	heard: (ctx: Context, note: Operand<number>) => void = () => {},
 ) {
 	const root = programs(config).over();
 	const notes = programs(config).over<NoteContext>();
@@ -548,7 +549,10 @@ function noteProgram(
 				}),
 			}),
 		],
-		over: (ctx, note) => ({ ...ctx, note }),
+		over: (ctx, note) => {
+			heard(ctx, note);
+			return { ...ctx, note };
+		},
 		alone: 'show',
 		screen: ctx => {
 			ctx.out(JSON.stringify(ctx.note));
@@ -825,50 +829,19 @@ describe('a screen past an operand', () => {
 });
 
 describe('over and the invocation name one operand', () => {
-	/** `nt note [NOTE] show`, its `over` keeping what it is handed. */
-	const noting = (seen: unknown[], resolve?: Resolver) => {
-		const { leaf, operandGroup, program } = programs(config).over();
-		return program({
-			name: 'nt',
-			commands: [
-				operandGroup({
-					name: 'note',
-					description: 'Read one note.',
-					operand: { metavar: 'NOTE', value: integer(), resolve },
-					commands: [
-						leaf({
-							name: 'show',
-							description: 'Show it.',
-							plan: () => ({ readOnly: true, run: () => 0 }),
-						}),
-					],
-					over: (ctx, operand) => {
-						seen.push({ operand, entry: ctx.invocation.operands[0] });
-						return ctx;
-					},
-				}),
-			],
-			session: () => ({ context: base => base }),
-		});
-	};
-
 	test.each([
-		['typed', ['note', '2', 'show'], undefined, 2],
-		['picked by its resolver', ['note', 'show'], picked('2'), 2],
-	] as const)('%s', async (_, argv, answer, value) => {
+		['typed', ['note', '2', 'show', 'x'], undefined],
+		['picked by its resolver', ['note', 'show', 'x'], picked('2')],
+	] as const)('%s', async (_, argv, answer) => {
 		const seen: unknown[] = [];
 		const { resolver } = answering(answer);
-		const ran = await runCaptured(
-			noting(seen, resolver).run,
-			[...argv],
-			{
-				load: hermetic(config),
-			},
+		const nt = noteProgram(resolver, resolver, false, (ctx, operand) =>
+			seen.push({ operand, entry: ctx.invocation.operands[0] }),
 		);
-		expect(ran.code).toBe(0);
+		expect((await runNotes(nt, [...argv])).code).toBe(0);
 		expect(seen).toEqual([
 			{
-				operand: { word: '2', value },
+				operand: { word: '2', value: 2 },
 				entry: { group: ['note'], word: '2', at: 1 },
 			},
 		]);

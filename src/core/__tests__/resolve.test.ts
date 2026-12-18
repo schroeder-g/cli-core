@@ -649,9 +649,12 @@ describe("a test context's invocation", () => {
 		expect(invocation.words).toEqual(['a']);
 	});
 
-	test('places no leaf and no operand', () => {
+	test('places no leaf and no operand, its leaf after every word', () => {
 		const { invocation } = testContext('/');
 		expect(invocation.leafAt).toBe(0);
+		expect(invocation.operands).toEqual([]);
+		invocation.splice(0, ['a', 'b'], false);
+		expect(invocation.leafAt).toBe(2);
 		expect(invocation.operands).toEqual([]);
 	});
 });
@@ -659,25 +662,34 @@ describe("a test context's invocation", () => {
 /** Where the invocation places the leaf and its operands, as read now. */
 const placesOf = ({ leafAt, operands }: Invocation) => ({
 	leafAt,
-	operands: operands.map(({ group, word, at }) => ({
-		group,
-		word,
-		at,
-	})),
+	operands,
 });
 
 /**
  * `nt book [BOOK] page [PAGE] show [--x]`, `show`'s planner handing the
- * invocation to `planned` and `book`'s operand resolved by `resolve`.
+ * invocation to `planned` and `book`'s operand resolved by `resolve`;
+ * `page`'s screen and the program's hand it to `opened`.
  */
-const paging = (
-	planned: (invocation: Invocation) => void,
-	resolve?: Resolver,
-) => {
+const paging = ({
+	planned = () => {},
+	resolve,
+	opened = () => {},
+}: {
+	readonly planned?: (invocation: Invocation) => void;
+	readonly resolve?: Resolver;
+	readonly opened?: (invocation: Invocation) => void;
+}) => {
 	const root = programs(config).over();
 	const inner = programs(config).over();
+
+	const screen = (ctx: Context) => {
+		opened(ctx.invocation);
+		return 0;
+	};
+
 	return root.program({
 		name: 'nt',
+		screen,
 		commands: [
 			root.operandGroup({
 				name: 'book',
@@ -700,6 +712,7 @@ const paging = (
 							}),
 						],
 						over: ctx => ctx,
+						screen,
 					}),
 				],
 				over: ctx => ctx,
@@ -713,7 +726,8 @@ describe('the invocation places the leaf and its operands', () => {
 	const placed = async (argv: readonly string[]) => {
 		const seen: unknown[] = [];
 		const ran = await runCaptured(
-			paging(invocation => seen.push(placesOf(invocation))).run,
+			paging({ planned: invocation => seen.push(placesOf(invocation)) })
+				.run,
 			[...argv],
 			opts,
 		);
@@ -744,9 +758,16 @@ describe('the invocation places the leaf and its operands', () => {
 	});
 
 	test('each index one further behind an option ahead of them', async () => {
-		expect(
-			await placed(['-q', 'book', 'alpha', 'page', 'p2', 'show']),
-		).toEqual([
+		const words = ['book', 'alpha', 'page', 'p2', 'show'];
+		const [bare] = await placed(words);
+		expect(bare).toEqual({
+			leafAt: 5,
+			operands: [
+				{ group: ['book'], word: 'alpha', at: 1 },
+				{ group: ['book', 'page'], word: 'p2', at: 3 },
+			],
+		});
+		expect(await placed(['-q', ...words])).toEqual([
 			{
 				leafAt: 6,
 				operands: [
@@ -770,6 +791,37 @@ describe('the invocation places the leaf and its operands', () => {
 	});
 });
 
+describe("a screen's invocation places what its words reach", () => {
+	const opened = async (argv: readonly string[]) => {
+		const seen: unknown[] = [];
+		const ran = await runCaptured(
+			paging({ opened: invocation => seen.push(placesOf(invocation)) })
+				.run,
+			[...argv],
+			opts,
+			{ tty: true },
+		);
+		expect(ran.code).toBe(0);
+		return seen;
+	};
+
+	test("a group's screen past its typed operand: its leaf after the group's name", async () => {
+		expect(await opened(['book', 'alpha', 'page', 'p2'])).toEqual([
+			{
+				leafAt: 3,
+				operands: [
+					{ group: ['book'], word: 'alpha', at: 1 },
+					{ group: ['book', 'page'], word: 'p2', at: 3 },
+				],
+			},
+		]);
+	});
+
+	test("the program's screen over globals alone: its leaf after every word", async () => {
+		expect(await opened(['-q'])).toEqual([{ leafAt: 1, operands: [] }]);
+	});
+});
+
 describe("a splice keeps the invocation's positions current", () => {
 	test('at the outer operand, which reads the word, the leaf and the inner operand one further', async () => {
 		const seen: unknown[] = [];
@@ -781,13 +833,15 @@ describe("a splice keeps the invocation's positions current", () => {
 			});
 
 		const ran = await runCaptured(
-			paging(invocation => {
-				kept(invocation);
-				const [book] = invocation.operands;
-				invocation.splice(book?.at ?? -1, ['alpha'], true);
-				kept(invocation);
-				invocation.splice(invocation.words.length, ['--x'], false);
-				kept(invocation);
+			paging({
+				planned: invocation => {
+					kept(invocation);
+					const [book] = invocation.operands;
+					invocation.splice(book?.at ?? -1, ['alpha'], true);
+					kept(invocation);
+					invocation.splice(invocation.words.length, ['--x'], false);
+					kept(invocation);
+				},
 			}).run,
 			['book', 'page', 'p2', 'show'],
 			opts,
@@ -815,8 +869,10 @@ describe("a splice keeps the invocation's positions current", () => {
 		const seen: unknown[] = [];
 		const { resolver } = answering(picked('-b'));
 		const ran = await runCaptured(
-			paging(invocation => seen.push(placesOf(invocation)), resolver)
-				.run,
+			paging({
+				planned: invocation => seen.push(placesOf(invocation)),
+				resolve: resolver,
+			}).run,
 			['book', 'page', 'p2', 'show'],
 			opts,
 		);
