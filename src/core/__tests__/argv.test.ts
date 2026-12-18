@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { drive, hermetic, open, shown } from '../../testing/index.ts';
+import {
+	drive,
+	globalSteps,
+	hermetic,
+	open,
+	shown,
+} from '../../testing/index.ts';
 import {
 	argvReader,
 	configFromArgv,
@@ -278,11 +284,7 @@ describe('bare', () => {
 					shown('❯ dev', DOWN),
 					shown('❯ doctor', ENTER),
 					shown('-e, --env ENV', ENTER),
-					shown('--dry-run', ENTER),
-					shown('--config FILE', ENTER),
-					shown('-q, --quiet', ENTER),
-					shown('-v, --verbose', ENTER),
-					shown('Run it?', 'y'),
+					...globalSteps(),
 				],
 			);
 			expect(result.code).toBe(0);

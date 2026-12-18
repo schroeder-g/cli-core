@@ -7,6 +7,7 @@ import { string } from '@optique/core/valueparser';
 
 import {
 	drive,
+	globalSteps,
 	hermetic,
 	open,
 	runCaptured,
@@ -280,15 +281,7 @@ describe('the running program a screen gets', () => {
 					stderr,
 				}),
 			),
-			[
-				shown('❯ hello', ENTER),
-				shown('--dry-run', ENTER),
-				shown('--yes', ENTER),
-				shown('--config FILE', ENTER),
-				shown('-q, --quiet', ENTER),
-				shown('-v, --verbose', ENTER),
-				shown('Run it?', 'y'),
-			],
+			[shown('❯ hello', ENTER), ...globalSteps({ yes: true })],
 		);
 		expect(built.result).toBe(3);
 		expect(built.screen).toContain('hello yes=true in session');

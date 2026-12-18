@@ -1,12 +1,15 @@
 import type { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
+import type { DeclaredGlobals } from '../core/argv.ts';
 import type { InputStream } from '../core/streams.ts';
 import { keepingListeners } from './listeners.ts';
 import { screen, terminal } from './streams.ts';
 import type { TerminalOutput, TerminalSize } from './streams.ts';
 
 const POLL_MS = 15;
+
+const ENTER = '\r';
 
 const DEFAULT_TIMEOUT_MS = 4000;
 
@@ -61,6 +64,25 @@ export const shown = (marker: string, key: string): Step => ({
 	until: now => now.includes(marker),
 	key,
 });
+
+/**
+ * The builder's prompts for the globals, each left as it is, then its
+ * `Run it?` answered yes: `--dry-run`, the `--json` and `--yes` the
+ * program declares in its spec's `globals`, `--config FILE`, `-q,
+ * --quiet` and `-v, --verbose`.
+ */
+export const globalSteps = ({
+	json = false,
+	yes = false,
+}: DeclaredGlobals = {}): readonly Step[] => [
+	shown('--dry-run', ENTER),
+	...(json ? [shown('--json', ENTER)] : []),
+	...(yes ? [shown('--yes', ENTER)] : []),
+	shown('--config FILE', ENTER),
+	shown('-q, --quiet', ENTER),
+	shown('-v, --verbose', ENTER),
+	shown('Run it?', 'y'),
+];
 
 /** Once `marker` has been drawn `times` over since the screen opened. */
 export const drawn = (

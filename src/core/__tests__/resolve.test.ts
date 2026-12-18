@@ -10,6 +10,7 @@ import {
 } from '../../args/index.ts';
 import {
 	drive,
+	globalSteps,
 	hermetic,
 	open,
 	runCaptured,
@@ -342,11 +343,7 @@ describe('a run the builder assembled', () => {
 				shown('❯ show', '\r'),
 				shown('--loud', '\r'),
 				shown('NAME', '\r'),
-				shown('--dry-run', '\r'),
-				shown('--config FILE', '\r'),
-				shown('-q, --quiet', '\r'),
-				shown('-v, --verbose', '\r'),
-				shown('Run it?', 'y'),
+				...globalSteps(),
 			],
 			{ timeoutMs: 2000 },
 		);

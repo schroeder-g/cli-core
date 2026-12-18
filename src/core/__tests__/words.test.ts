@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { object, option, optional, string } from '../../args/index.ts';
 import {
 	drive,
+	globalSteps,
 	hermetic,
 	open,
 	runCaptured,
@@ -208,15 +209,7 @@ const building = (
 		open((stdin, stderr) =>
 			program.run(argv, { ...opts, stdin, stdout: stderr, stderr }),
 		),
-		[
-			...steps,
-			shown('--dry-run', ENTER),
-			shown('--json', ENTER),
-			shown('--config FILE', ENTER),
-			shown('-q, --quiet', ENTER),
-			shown('-v, --verbose', ENTER),
-			shown('Run it?', 'y'),
-		],
+		[...steps, ...globalSteps({ json: true })],
 		{ timeoutMs: 2000 },
 	);
 
