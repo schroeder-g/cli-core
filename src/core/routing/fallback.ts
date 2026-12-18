@@ -22,12 +22,10 @@ import type {
 import type { ProgramRun } from '../run.ts';
 import { suggesting } from '../surroundings.ts';
 
-/** A run's argv in another's place, or the note its refusal ends on. */
 export type FellBack =
 	| { readonly argv: string[] }
 	| { readonly note: FallbackNote<unknown> };
 
-/** What a fallback reads of a run beside its argv. */
 export interface FallbackRun<C extends Context, S = undefined> {
 	readonly commands: readonly CommandParser<C>[];
 	readonly read: ArgvReader;
@@ -35,31 +33,23 @@ export interface FallbackRun<C extends Context, S = undefined> {
 	readonly globals: DeclaredGlobals | undefined;
 	readonly builderLeaf: string;
 	readonly onTerminal: boolean;
-	/** The context the lookup gets; a `Refusal` it throws is a note. */
+	/** A `Refusal` it throws becomes the fallback's note, not a throw. */
 	readonly context: () => C;
-	/** The run each of the fallback's hooks is handed. */
 	readonly run: ProgramRun<S>;
 }
 
-/** Where in an argv a looked-up word stands, and the word after it. */
 interface Span {
-	/** The word's index. */
 	readonly at: number;
-	/**
-	 * The landed word after it, none where no word follows or where it is
-	 * the word being completed.
-	 */
+	/** None where no word follows or the next is the one being completed. */
 	readonly next: LandedWord | undefined;
 }
 
-/** The word a fallback looks up in `argv`, where it stands and why. */
 interface Reached {
 	readonly word: string;
 	readonly span: Span;
 	readonly site: OperandSite;
 }
 
-/** The verbs of the group `group` names among `commands`. */
 const verbsOf = <C extends Context>(
 	group: string,
 	commands: readonly CommandParser<C>[],
@@ -68,10 +58,7 @@ const verbsOf = <C extends Context>(
 	return (found ? membersOf(found) : undefined) ?? [];
 };
 
-/**
- * Whether the root answers `word` itself: a command of its own, or a
- * kept word.
- */
+/** Whether `word` names a top-level command or is a word cli-core keeps. */
 export const isRootWord = <C extends Context>(
 	{
 		commands,
@@ -82,7 +69,7 @@ export const isRootWord = <C extends Context>(
 	isKept(word, builderLeaf)
 	|| commands.some(command => namesOf(command).includes(word));
 
-/** Whether `word` is a root word or a verb's name. */
+/** Whether `word` is a root word or the name of a verb of `group`. */
 function taken<C extends Context, S>(
 	{ group }: Pick<Fallback<C>, 'group'>,
 	fallbackRun: FallbackRun<C, S>,
@@ -96,7 +83,8 @@ function taken<C extends Context, S>(
 	);
 }
 
-// `completion <shell>` or the builder leaf's name opens a fallback's argv.
+// The words before the looked-up one: `completion <shell>`, or the
+// builder leaf's name.
 function leadOf(
 	completing: boolean,
 	head: string | undefined,
@@ -163,8 +151,8 @@ function reachedAt<C extends Context, S>(
 }
 
 /**
- * The words read as a command where the operand of the group at `group`
- * goes: its verbs and every leaf below it, aliases too.
+ * Every name, aliases included, read as a command where `group`'s
+ * operand goes: its verbs and the leaves below it.
  */
 export const wordsBelow = <C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -182,22 +170,18 @@ export const wordsBelow = <C extends Context>(
 	];
 };
 
-// The next word's indexes, a `--` that quotes it among them.
+// A quoted word is dropped with its `--`.
 const indexesOf = ({ at, quoted }: LandedWord): number[] =>
 	quoted ? [at - 1, at] : [at];
 
+// Unquoted, an operand starting with `-` or naming a command below the
+// group would be read as an option or as that command.
 const operandOf = (
 	word: string,
 	quoted: readonly string[],
 ): string[] =>
 	word.startsWith('-') || quoted.includes(word) ? ['--', word] : [word];
 
-/**
- * `argv` with the word at `span.at` replaced by the group's name and
- * `words`, the first behind a `--` where it starts with `-` or names a
- * verb or a leaf below the group, which unquoted is refused as one;
- * under `consumesNext`, the entry at `span.next` dropped too.
- */
 function rewritten<C extends Context>(
 	{ group }: Pick<Fallback<C>, 'group'>,
 	commands: readonly CommandParser<C>[],
@@ -221,7 +205,10 @@ function rewritten<C extends Context>(
 	];
 }
 
-/** The first option opening `argv` that is no global, past the globals. */
+/**
+ * The first option among those leading `argv` that is no global, each
+ * global's value skipped.
+ */
 function optionFirst(
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
@@ -237,8 +224,8 @@ function optionFirst(
 }
 
 /**
- * What `complete` answers for `word` and the word after it by the
- * request's deadline, a bare list of words as their rewrite.
+ * `complete`'s answer, a bare word list read as a rewrite; none past
+ * the request's deadline or on a throw.
  */
 async function completedPast<C extends Context, S>(
 	{ complete }: Pick<Fallback<C, unknown, S>, 'complete'>,
@@ -260,10 +247,6 @@ async function completedPast<C extends Context, S>(
 	}
 }
 
-/**
- * Where `fallback` takes `argv`: to the argv its lookup's words give,
- * to a note for the refusal the run ends on, or nowhere.
- */
 export async function fallenBack<C extends Context, S>(
 	fallback: Fallback<C, unknown, S>,
 	fallbackRun: FallbackRun<C, S>,
@@ -290,7 +273,7 @@ export async function fallenBack<C extends Context, S>(
 	const into = (rewrite: Rewrite) =>
 		rewritten(fallback, fallbackRun.commands, argv, span, rewrite);
 
-	// A rewrite that consumes the next word where there is none.
+	// Whether a rewrite consumes a next word that is not there.
 	const short = ({ consumesNext }: Rewrite) =>
 		consumesNext === true && !span.next;
 
@@ -345,10 +328,7 @@ export async function fallenBack<C extends Context, S>(
 	};
 }
 
-/**
- * Throws unless `fallback` names one of `commands`' operand groups, as
- * the program `name` is defined.
- */
+/** Throws unless `fallback.group` names an operand group of `commands`. */
 export function assertFallback<C extends Context>(
 	name: string,
 	fallback: Pick<Fallback<C>, 'group'> | undefined,

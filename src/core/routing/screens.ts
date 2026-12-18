@@ -7,9 +7,9 @@ import { asksDryRun } from './routed.ts';
 import type { ReadArgv } from './routed.ts';
 
 /**
- * Whether `path`'s words name a group and nothing more: as its help
- * page `placed` them, or past an operand group, which no page places,
- * as they land.
+ * Whether `path` names a group and nothing more: as its help page
+ * `placed` it, or, past an operand group, which no page places, as its
+ * words land.
  */
 export const namesGroup = <C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -26,9 +26,9 @@ export const namesGroup = <C extends Context>(
 };
 
 /**
- * The screen `argv` opens, and the words that open it: that of the
- * group its words name alone, at any depth and past any operand, with
- * no dry run and no listing asked.
+ * The screen of the group `argv`'s words name, at any depth and past
+ * any operand; none on no words, a dry run, a help flag, or another
+ * option or `--` beside the globals.
  */
 export const screenOf = <C extends Context>({
 	commands,
@@ -49,9 +49,8 @@ export const screenOf = <C extends Context>({
 };
 
 /**
- * `argv` with the alone verb of the operand group its words name put
- * after the operand typed, which is all they hold past the group's
- * name; none for any other argv.
+ * `argv` with its operand group's `alone` verb put after the typed
+ * operand, where the words end on that operand; none otherwise.
  */
 export function aloneOf<C extends Context>({
 	argv,

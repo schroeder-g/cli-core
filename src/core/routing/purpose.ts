@@ -6,10 +6,7 @@ import type { ProgramSpec, Purpose } from '../spec.ts';
 import { asksDryRun } from './routed.ts';
 import { asksCompletion } from '../surroundings.ts';
 
-/**
- * Whether globals alone open the builder: on a terminal, unless a dry
- * run.
- */
+/** Whether an argv of globals alone opens the builder. */
 export const opensBuilder = (
 	read: ArgvReader,
 	argv: readonly string[],
@@ -18,9 +15,8 @@ export const opensBuilder = (
 
 /**
  * The words `help` asks about, as `landing` walks them; none where
- * `help` does not lead `argv`'s words. Given `asides`, none either
- * where `argv` holds an option beside them and the globals: that one
- * is help's to refuse.
+ * `help` does not lead. With `asides`, also none where `argv` holds an
+ * option other than them and the globals, which help refuses itself.
  */
 export const helpWords = (
 	read: ArgvReader,
@@ -34,9 +30,8 @@ export const helpWords = (
 };
 
 /**
- * `help [<command path>] --json`'s path, where `argv` asks it: `--json`
- * a flag, `help` its lead word, and no option help does not take, which
- * is help's to refuse.
+ * The path `help [<command path>] --json` asks about, if `argv` asks
+ * it.
  */
 const describedPath = (
 	read: ArgvReader,
@@ -48,8 +43,8 @@ const describedPath = (
 		: undefined;
 
 /**
- * A completion request's command and shell, and the words after them,
- * the last the one being completed; none for an argv that asks none.
+ * `shell` holds `completion` and the shell; the last of `words` is the
+ * one being completed.
  */
 export const completionOf = (argv: readonly string[]) =>
 	asksCompletion(argv)
@@ -57,9 +52,8 @@ export const completionOf = (argv: readonly string[]) =>
 		: undefined;
 
 /**
- * What routing reads of a program: the reader of an argv before any
- * route loads, the leaf that opens the builder, and whether a screen
- * opens in its place.
+ * `reading` reads an argv before any route loads; a `spec.screen` opens
+ * in the builder's place.
  */
 interface Routing<C extends Context, S> {
 	readonly reading: Reading;
@@ -67,16 +61,12 @@ interface Routing<C extends Context, S> {
 	readonly spec: Pick<ProgramSpec<C, unknown, S>, 'screen'>;
 }
 
-/** What an argv asks of the commands its words name, and the words. */
 interface Purposed {
 	readonly purpose: Purpose;
 	readonly words: readonly string[];
 }
 
-/**
- * What `argv`'s words ask of the commands they name, and the words,
- * read by `read`; a description's path by the program's own reader.
- */
+/** A description's path is read by the program's own reader, not `read`. */
 export function purposeOf<C extends Context, S>(
 	{ reading, builderLeaf, spec }: Routing<C, S>,
 	argv: readonly string[],

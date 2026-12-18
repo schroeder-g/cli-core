@@ -12,11 +12,7 @@ import { leafOf } from '../tree/landing.ts';
 import type { Landing } from '../tree/landing.ts';
 import type { CommandParser, Context } from '../command.ts';
 
-/**
- * How far a run has read its argv when it asks whether JSON is wanted:
- * as typed, over the globals' options, landed in the tree, or parsed.
- * Each phase knows what the one before it knew.
- */
+/** How far a run has read its argv when it asks whether JSON is wanted. */
 type JsonPhase<C extends Context> =
 	| { readonly at: 'typed' }
 	| { readonly at: 'globals'; readonly valued: ReadonlySet<string> }

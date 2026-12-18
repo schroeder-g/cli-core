@@ -3,11 +3,6 @@ import type { CommandParser, Context } from '../command.ts';
 import { groupNameAt, landedAt, wordAt } from '../landed.ts';
 import type { WordsRead } from '../resolve.ts';
 
-/**
- * How a run over `commands` reads its words: whether a `--` ends the
- * options, quoting no operand, and where the leaf's own words start
- * and each operand on its path stands or goes.
- */
 export function wordsRead<C extends Context>(
 	commands: readonly CommandParser<C>[],
 	valued: ReadonlySet<string>,
@@ -26,8 +21,8 @@ export function wordsRead<C extends Context>(
 		},
 		placed: argv => {
 			const { at, landed } = landedIn(argv);
-			// Each landed index mapped into the argv: a typed word past its
-			// quoting `--`, one left out after its group's name.
+			// A typed operand stands past its quoting `--`; one left out goes
+			// just after its group's name.
 			const operands = landed.operands.map(
 				({ group, word, ...site }) => ({
 					group,
@@ -38,7 +33,7 @@ export function wordsRead<C extends Context>(
 							: (at[wordAt(site)] ?? argv.length),
 				}),
 			);
-			// Words ending on a typed operand, a group's screen say, reached
+			// Words ending on a typed operand, as a group's screen's do, reach
 			// no leaf: the last name read is that operand's group's.
 			const last = landed.operands.at(-1);
 			const named =

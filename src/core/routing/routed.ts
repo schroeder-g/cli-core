@@ -12,10 +12,7 @@ import type { CommandParser, Context } from '../command.ts';
 import { landedAt, OPTIONS_END } from '../landed.ts';
 import type { Purpose, LandedWord, Routed } from '../spec.ts';
 
-/**
- * `argv` less its first `count` `--`, each with the word it quotes as
- * an operand, so a help flag past them still asks for help.
- */
+/** `argv` less its first `count` `--` and the word each quotes. */
 const unquoted = (argv: readonly string[], count: number): string[] => {
 	const kept: string[] = [];
 	let left = count;
@@ -29,9 +26,10 @@ const unquoted = (argv: readonly string[], count: number): string[] => {
 };
 
 /**
- * `argv` less each `--` that quotes an operand, and the word it quotes,
- * as the globals and the options are read. The operands are walked
- * from the landed word after the first `lead`, which no command names.
+ * A `--` that quotes an operand ends no options: `argv` less each such
+ * `--` and its word, so a help flag past them still asks for help. The
+ * operand walk starts past the first `lead` landed words, which no
+ * command names.
  */
 export const unquotedOf = <C extends Context>(
 	commands: readonly CommandParser<C>[],
@@ -46,18 +44,14 @@ export const unquotedOf = <C extends Context>(
 		).length,
 	);
 
-/**
- * An argv as a run reads it over one loaded tree, each reading taken
- * once: the words it lands on, where they land, and the argv less each
- * `--` that quotes an operand.
- */
+/** An argv read once over one loaded tree, for every reader to share. */
 export interface ReadArgv<C extends Context> {
 	readonly argv: readonly string[];
 	readonly commands: readonly CommandParser<C>[];
 	readonly reading: Reading;
 	readonly landed: readonly string[];
 	readonly landing: Landing<C>;
-	/** As `unquotedOf` reads it. */
+	/** As `unquotedOf` reads it with no lead. */
 	readonly unquoted: readonly string[];
 }
 
@@ -81,19 +75,13 @@ export function readArgv<C extends Context>(
 	};
 }
 
-/**
- * Whether `options` ask a dry run, which no screen and no builder opens
- * on.
- */
 export const asksDryRun = (options: readonly string[]): boolean =>
 	options.includes(DRY_RUN_OPTION);
 
 /**
- * Whether a group's screen would open on a run of `purpose` with these
- * option tokens: a run, on a terminal, with no `--dry-run` and no help
- * flag. A help flag past a `--` that quotes an operand asks help of a
- * run, so the options are read for it as well as the purpose; `valued`
- * names the options whose value is never a flag.
+ * A help flag past a quoting `--` leaves `purpose` a run, so the
+ * options are checked for one too. `valued` names the options whose
+ * value is never a flag.
  */
 export const screensOn = (
 	purpose: Purpose,
@@ -106,9 +94,8 @@ export const screensOn = (
 	&& !asksDryRun(options)
 	&& !flagsHelp(options, valued);
 
-/** What `routedOf` reads: the argv, and what routing read of it. */
 interface RoutedFrom<C extends Context> {
-	/** The argv `words` is handed. */
+	/** The argv the program's `words` hook is handed. */
 	readonly argv: readonly string[];
 	/** The top-level commands, each route a stand-in. */
 	readonly commands: readonly CommandParser<C>[];
@@ -118,10 +105,7 @@ interface RoutedFrom<C extends Context> {
 	readonly onTerminal: boolean;
 }
 
-/**
- * Each word `argv` lands on, a `--` left out and the word it keeps
- * quoted.
- */
+/** Each `--` is left out, and the word after it marked `quoted`. */
 const landedWords = (
 	argv: readonly string[],
 	valued: ReadonlySet<string>,
@@ -140,11 +124,9 @@ const landedWords = (
 };
 
 /**
- * The routed view of `argv`. Its quoting `--` are counted past the
- * lead, as help past an operand counts them: neither `help` nor the
+ * Quoting `--` are counted past the lead: neither `help` nor the
  * builder's leaf is among `commands`, so a walk from the first word
- * would land no operand behind either and remove no quoting `--`. Its
- * options are read over the rest of the argv, up to the options end.
+ * would land no operand behind either and remove no quoting `--`.
  */
 export function routedOf<C extends Context>({
 	argv,
@@ -156,8 +138,8 @@ export function routedOf<C extends Context>({
 }: RoutedFrom<C>): Routed {
 	const landed = landedWords(argv, valued);
 	const [first] = landed;
-	// The words cli-core keeps, but `completion`, which a run of `words`
-	// never leads with.
+	// A kept word leads, but never `completion`, which a run of `words`
+	// does not lead with.
 	const lead =
 		first
 		&& !first.quoted
