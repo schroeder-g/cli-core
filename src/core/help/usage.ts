@@ -8,7 +8,7 @@ import type { LineWriters, RefusalHooks } from './report.ts';
 import { unexpected } from './operand-help.ts';
 import { leafOf } from '../routing/json.ts';
 import type { RefusalReport, Said } from '../spec.ts';
-import { globalsOf } from '../tree/globals.ts';
+import type { GlobalsReading } from '../tree/globals.ts';
 import {
 	HELP_FLAGS,
 	isGlobal,
@@ -46,6 +46,7 @@ const mistypesRoot = <C extends Context>(
 export interface Refusing<C extends Context> {
 	readonly spec: Said<C>;
 	readonly builderLeaf: string;
+	readonly globals: Pick<GlobalsReading, 'usage'>;
 }
 
 /** What a refusal is spelled from, and what reports it. */
@@ -55,7 +56,7 @@ export interface Reporting<C extends Context, S>
 }
 
 export function refusedRun<C extends Context>(
-	{ spec, builderLeaf }: Refusing<C>,
+	{ spec, builderLeaf, globals: { usage: globals } }: Refusing<C>,
 	{ program: { usage }, commands }: Pick<Whole, 'program' | 'commands'>,
 	argv: readonly string[],
 	landed: Landing<never>,
@@ -64,7 +65,6 @@ export function refusedRun<C extends Context>(
 	const stands = landedAt(argv, valued);
 	if (isKept(argv[stands[0] ?? -1], builderLeaf)) return undefined;
 	const leaf = leafOf(landed);
-	const globals = globalsOf(spec.globals).usage;
 	const read = new Map<string, Options>();
 	const also = [
 		...HELP_FLAGS,

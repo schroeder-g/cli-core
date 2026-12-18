@@ -1,8 +1,6 @@
 import { asksJson, flagsVersion } from '../routing/json.ts';
 import type { Running } from './running.ts';
 import { attempted } from './start.ts';
-import { globalsOf } from '../tree/globals.ts';
-import { valuedOptions } from '../argv.ts';
 import { namesOf } from '../tree/landing.ts';
 import type { Context } from '../command.ts';
 import { Failure, Refusal } from '../errors.ts';
@@ -20,11 +18,11 @@ export async function versioned<C extends Context, T, S>(
 	{
 		spec,
 		commands,
+		globals: { valued },
 		run,
-	}: Pick<Running<C, T, S>, 'spec' | 'commands' | 'run'>,
+	}: Pick<Running<C, T, S>, 'spec' | 'commands' | 'globals' | 'run'>,
 	argv: readonly string[],
 ): Promise<number | undefined> {
-	const valued = valuedOptions(globalsOf(spec.globals).usage);
 	const [word = argv.length] = landedAt(argv, valued);
 	const root = argv.slice(0, word);
 	if (!flagsVersion(root, valued)) return undefined;

@@ -4,10 +4,11 @@ import { map, optional, withDefault } from '@optique/core/modifiers';
 import type { Mode, Parser } from '@optique/core/parser';
 import { constant, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
+import type { Usage } from '@optique/core/usage';
 import { verbosity } from '@optique/logtape';
 
 import { offeringFlags } from './completion.ts';
-import type { BuilderRequest, Program, Said } from '../spec.ts';
+import type { BuilderRequest, Program } from '../spec.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -25,7 +26,7 @@ import {
 	VERBOSE_SHORT,
 	YES_OPTION,
 } from '../argv.ts';
-import type { ArgvReader, DeclaredGlobals } from '../argv.ts';
+import type { DeclaredGlobals, Reading } from '../argv.ts';
 import { doc } from '../command.ts';
 import type { Command, Context } from '../command.ts';
 import { CONFIG_FILE_DESCRIPTION } from '../config.ts';
@@ -40,7 +41,7 @@ const optIn = (
 		? option(name, { description: doc(description) })
 		: constant(false);
 
-export const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
+const globalsOf = ({ json, yes }: DeclaredGlobals = {}) =>
 	object({
 		dryRun: option(DRY_RUN_OPTION, {
 			description: doc('Print what would run and run nothing.'),
@@ -89,8 +90,18 @@ export function withGlobals<C extends Context>(
 	);
 }
 
-/** The reader of an argv that knows the globals' options alone. */
-export const globalsReader = <C extends Context>({
-	globals,
-}: Said<C>): ArgvReader =>
-	argvReader(valuedOptions(globalsOf(globals).usage), globals);
+/**
+ * The globals a spec declares, read once: their usage, and the reader
+ * of an argv that knows their options alone.
+ */
+export interface GlobalsReading extends Reading {
+	readonly usage: Usage;
+}
+
+export const globalsReading = (
+	declared?: DeclaredGlobals,
+): GlobalsReading => {
+	const { usage } = globalsOf(declared);
+	const valued = valuedOptions(usage);
+	return { usage, valued, read: argvReader(valued, declared) };
+};

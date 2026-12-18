@@ -3,6 +3,7 @@ import type { Reading } from '../argv.ts';
 import type { CommandParser, Context } from '../command.ts';
 import type { Config } from '../config.ts';
 import type { ProgramRun } from '../run.ts';
+import type { GlobalsReading } from '../tree/globals.ts';
 import type { Loaded, Whole } from '../tree/whole.ts';
 
 /** A program's spec with what its runs share. */
@@ -29,6 +30,8 @@ interface Compiled<C extends Context, T, S = undefined> {
 	 * and the options it knows take a value.
 	 */
 	readonly reader: Reading;
+	/** The globals the spec declares, read once. */
+	readonly globals: GlobalsReading;
 	/** The leaf that opens the builder. */
 	readonly builderLeaf: string;
 	/**

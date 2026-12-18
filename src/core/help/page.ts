@@ -8,7 +8,7 @@ import { copyOf } from '../../args/copy.ts';
 import { pageAcross } from './operand-help.ts';
 import { helpWords } from '../routing/purpose.ts';
 import type { Program, Said } from '../spec.ts';
-import { globalsOf } from '../tree/globals.ts';
+import type { GlobalsReading } from '../tree/globals.ts';
 import {
 	COMMANDS_SECTION,
 	FLAGS_SECTION,
@@ -196,6 +196,7 @@ export const closedFor = <C extends Context, T>(
  */
 export const sharedOptions = <C extends Context>(
 	spec: Said<C>,
+	globals: Pick<GlobalsReading, 'usage'>,
 ): RunOptions => ({
 	programName: spec.name,
 	brief: prose(spec.brief),
@@ -206,7 +207,7 @@ export const sharedOptions = <C extends Context>(
 		command: { group: COMMANDS_SECTION },
 		option: { names: HELP_FLAGS, group: FLAGS_SECTION },
 	},
-	usageLine: () => synopsisOver(globalsOf(spec.globals).usage),
+	usageLine: () => synopsisOver(globals.usage),
 	showDefault: true,
 	completion: { command: { group: COMMANDS_SECTION } },
 	errorExitCode: REFUSED,

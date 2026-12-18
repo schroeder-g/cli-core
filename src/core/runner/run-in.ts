@@ -31,7 +31,6 @@ import type {
 	Session,
 	FallbackNote,
 } from '../spec.ts';
-import { globalsReader } from '../tree/globals.ts';
 import { argvReader, levelFromArgv, valuedOptions } from '../argv.ts';
 import type { ArgvReader } from '../argv.ts';
 import { isTolerant } from '../tree/builders.ts';
@@ -231,7 +230,7 @@ async function runIn<C extends Context, T, S>(
 	// The lexical level serves what is logged before the parse. Ahead of
 	// the load each route is a stand-in, which knows its operand and none
 	// of its options; `typed` is read again over the tree loaded.
-	let typed = unquotedOf(commands, globalsReader(spec), argv);
+	let typed = unquotedOf(commands, running.globals.read, argv);
 	const started = await starting(spec, argv, run, reentered, typed);
 	const { invocation, writers, logging } = started;
 	const { out: writeOut, err: writeErr } = writers;
@@ -247,7 +246,7 @@ async function runIn<C extends Context, T, S>(
 	const { loadConfig, session, contextOf, lexical, tolerate } = made;
 
 	const options: RunOptions = {
-		...sharedOptions(spec),
+		...sharedOptions(spec, running.globals),
 		args: argv,
 		// Optique reads NO_COLOR only for the process's own stdout.
 		colors: opts.stdout === undefined ? undefined : writers.colour.out,

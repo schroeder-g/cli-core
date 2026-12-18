@@ -12,7 +12,7 @@ import type {
 	RunProgramOptions,
 } from './spec.ts';
 import { BUILDER, builderOf } from './tree/builder-leaf.ts';
-import { withGlobals } from './tree/globals.ts';
+import { globalsReading, withGlobals } from './tree/globals.ts';
 import { argvReader, valuedOptions } from './argv.ts';
 import { isRoute, standIn } from './tree/builders.ts';
 import { isGroup } from './tree/landing.ts';
@@ -124,6 +124,7 @@ export function defineProgram<
 			load(programTree, argv, onTerminal),
 		routing,
 		reader: reading,
+		globals: globalsReading(spec.globals),
 		builderLeaf,
 		whole: (words?: readonly string[], argv?: readonly string[]) =>
 			whole(programTree, words, argv),
