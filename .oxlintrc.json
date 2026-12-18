@@ -46,8 +46,15 @@
 		{
 			"files": ["src/core/**"],
 			"rules": {
+				"logical-assignment-operators": [
+					"error",
+					"always",
+					{ "enforceForIfStatements": true }
+				],
 				"no-nested-ternary": "error",
 				"typescript/no-unnecessary-condition": "error",
+				"typescript/prefer-nullish-coalescing": "error",
+				"typescript/prefer-optional-chain": "error",
 				"typescript/no-unnecessary-type-assertion": "error",
 				// Absence is tested by the type: truthiness only where the
 				// value cannot be '', 0 or false.
