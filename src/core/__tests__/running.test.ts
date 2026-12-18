@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { object } from '@optique/core/constructs';
-import { flag, option } from '@optique/core/primitives';
+import { optional } from '@optique/core/modifiers';
+import { argument, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 
 import {
@@ -17,12 +18,16 @@ import {
 	shown,
 	terminal,
 } from '../../testing/index.ts';
+import { cli } from '../cli.ts';
+import type { Types } from '../cli.ts';
 import type {
 	Context,
 	Operand,
 	RunningProgram,
 	Screen,
 } from '../command.ts';
+import type { RunProgramOptions } from '../program.ts';
+import type { ProgramRun } from '../run.ts';
 import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 
@@ -54,6 +59,24 @@ const saying = (name: string) =>
 	});
 
 /**
+ * `pick [NAME]`, whose planner picks `b` where no name is typed, then
+ * writes a line to stderr.
+ */
+const picking = leaf({
+	name: 'pick',
+	description: 'Pick a name.',
+	args: object({
+		name: optional(argument(string({ metavar: 'NAME' }))),
+	}),
+	plan: ({ name }, ctx) => {
+		if (name === undefined)
+			ctx.invocation.splice(ctx.invocation.words.length, ['b'], true);
+		ctx.err(`picked ${name ?? 'b'}`);
+		return { readOnly: true, run: () => 0 };
+	},
+});
+
+/**
  * A program whose root and `dev` group open `opened` with the handle
  * on the run, and whose `infra` group is a route, counting its loads.
  */
@@ -81,6 +104,7 @@ const programOver = (opened: Screen<Shown>) => {
 						description: 'Stop it.',
 						plan: notBuilt,
 					}),
+					picking,
 				],
 			}),
 			{
@@ -120,9 +144,20 @@ const programOver = (opened: Screen<Shown>) => {
 	return { defined, loads };
 };
 
+/** A program `onTerminal` runs: `programOver`'s, or a kit's. */
+interface OnTerminal {
+	run(
+		argv: readonly string[],
+		opts: Pick<
+			RunProgramOptions<Context, typeof config.defaults>,
+			'load' | 'stdin' | 'stdout' | 'stderr' | 'env'
+		>,
+	): Promise<number>;
+}
+
 /** One run on a terminal, its streams captured. */
 const onTerminal = async (
-	defined: ReturnType<typeof programOver>['defined'],
+	defined: OnTerminal,
 	argv: readonly string[],
 ) => {
 	const stdout = screen();
@@ -389,6 +424,128 @@ describe('the running program a screen gets', () => {
 				stderr: `→ rn ${globals.join(' ')} infra box b up\n`,
 			});
 			expect(seen).toEqual([`screen ${shown}`, `up ${shown}`]);
+		}
+	});
+});
+
+describe("a screen's request prints one completed line", () => {
+	test("the request's words with the pick spliced in, before the leaf's first line", async () => {
+		expect(
+			await onTerminal(
+				programOver((_ctx, running) => running.run(['dev', 'pick']))
+					.defined,
+				['--yes', 'dev'],
+			),
+		).toEqual({
+			code: 0,
+			stdout: '',
+			stderr: '→ rn --yes dev pick b\npicked b\n',
+		});
+	});
+});
+
+describe("a screen's builder request prints its line first", () => {
+	test('before the builder draws, and none for the run its assembly makes', async () => {
+		const built = await drive(
+			open((stdin, stderr) =>
+				programOver((_ctx, running) =>
+					running.run(['i', 'dev']),
+				).defined.run(['dev'], {
+					load: hermetic(config),
+					stdin,
+					stdout: stderr,
+					stderr,
+				}),
+			),
+			[shown('❯ hello', ENTER), ...globalSteps({ yes: true })],
+		);
+		expect(built.result).toBe(3);
+		expect(built.screen).toStartWith('→ rn i dev\n');
+		expect(built.screen.split('→ rn')).toHaveLength(2);
+		expect(built.screen).toEndWith('hello yes=false in session\n');
+	});
+});
+
+/** A state counting each read of it. */
+class Reads {
+	count = 0;
+
+	read(): number {
+		this.count += 1;
+		return this.count;
+	}
+}
+
+/** Who read the run's state, the run each was handed, and the count. */
+interface Read {
+	readonly by: string;
+	readonly run: ProgramRun<Reads>;
+	readonly count: number;
+}
+
+/**
+ * `rn [dev]`, a kit's program whose state counts its reads: its
+ * session reads the state, and the root's and `dev`'s screen, written
+ * as the kit's `Screen`, reads it from a key handler a timer runs after
+ * the screen's call has returned.
+ */
+const stated = () => {
+	const reads: Read[] = [];
+	const kit = cli({
+		config,
+		state: () => new Reads(),
+		session: ({ run }) => ({
+			context: base => {
+				reads.push({ by: 'session', run, count: run.state.read() });
+				return base;
+			},
+		}),
+	});
+
+	const keyed: Types<typeof kit>['Screen'] = (_ctx, _program, run) => {
+		const { promise, resolve } = Promise.withResolvers<number>();
+		setTimeout(() => {
+			reads.push({ by: 'handler', run, count: run.state.read() });
+			resolve(0);
+		}, 1);
+		return promise;
+	};
+
+	const defined = kit.program({
+		name: 'rn',
+		screen: keyed,
+		commands: [
+			kit.group({
+				name: 'dev',
+				description: 'Run it here.',
+				screen: keyed,
+				commands: [
+					kit.leaf({
+						name: 'hello',
+						description: 'Say hello.',
+						plan: nothing,
+					}),
+				],
+			}),
+		],
+	});
+	return { defined, reads };
+};
+
+describe('a screen is handed its run', () => {
+	test("a key handler outside the screen's call reads the outer run and its one state", async () => {
+		for (const argv of [[], ['dev']]) {
+			const { defined, reads } = stated();
+			expect(await onTerminal(defined, argv)).toEqual({
+				code: 0,
+				stdout: '',
+				stderr: '',
+			});
+			expect(reads.map(({ by, count }) => [by, count])).toEqual([
+				['session', 1],
+				['handler', 2],
+			]);
+			expect(reads[1]?.run).toBe(reads[0]?.run as ProgramRun<Reads>);
 		}
 	});
 });

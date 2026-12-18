@@ -299,9 +299,9 @@ export interface ProgramSpec<C extends Context, T, S = undefined> {
 	readonly builder?: string;
 	/**
 	 * What globals alone open on a terminal, with no dry run, in place of
-	 * the builder.
+	 * the builder, handed the run third.
 	 */
-	readonly screen?: Screen<C>;
+	readonly screen?: Screen<C, S>;
 	/**
 	 * The root the run's steps resolve against, located from the
 	 * working directory; the working directory itself by default. It is
@@ -630,7 +630,12 @@ type Hooked<C extends Context, T, S> = Pick<
 /** A spec less the hooks a run is handed to: what its helpers read. */
 type Said<C extends Context> = Omit<
 	ProgramSpec<C, unknown>,
-	'refusal' | 'refusalJson' | 'session' | 'fallback' | 'words'
+	| 'refusal'
+	| 'refusalJson'
+	| 'session'
+	| 'fallback'
+	| 'words'
+	| 'screen'
 >;
 
 /** What a program's runs share, its spec less the hooks. */
@@ -2409,7 +2414,7 @@ function reentries<C extends Context, T, S>({
 	// No parse precedes a screen, so its config is read lexically. Each
 	// operand on its words scopes its context, as a verb's run would.
 	const opening = async (
-		screen: Screen<C>,
+		screen: Screen<C, S>,
 		read: ArgvReader,
 		commands: readonly CommandParser<C>[] = [],
 		words: readonly string[] = [],
@@ -2434,6 +2439,7 @@ function reentries<C extends Context, T, S>({
 					}),
 				build: (loaded, path) => reenter(loaded, read, path),
 			}),
+			run,
 		);
 	};
 

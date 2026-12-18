@@ -155,7 +155,7 @@ export type Types<K extends AnyKit> = {
 		Over<K>['Config'],
 		Over<K>['State']
 	>;
-	readonly Screen: Screen<Over<K>['Context']>;
+	readonly Screen: Screen<Over<K>['Context'], Over<K>['State']>;
 	/** A fallback whose lookup's unread reason is `unknown`. */
 	readonly Fallback: Fallback<
 		Over<K>['Context'],

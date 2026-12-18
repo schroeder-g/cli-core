@@ -64,7 +64,7 @@ const NO_FOOTER: Message = [];
  */
 interface Built {
 	readonly commands: readonly CommandParser<never>[];
-	readonly screen?: Screen<never>;
+	readonly screen?: Screen<never, never, never>;
 	readonly operand?: NonEmptyString;
 	/** Its commands as declared, each route in place of its stand-in. */
 	readonly declared: readonly Member<never>[];
@@ -559,7 +559,7 @@ export function builders<C extends Context, R extends string = string>(
 		const { parser, slot } = operandsOf({ ...spec, commands });
 		return named(spec, parser, {
 			commands,
-			screen: spec.screen as Screen<never> | undefined,
+			screen: spec.screen as Screen<never, never, never> | undefined,
 			scope: { spec: spec as unknown as Scope['spec'], slot },
 			operand: spec.operand.metavar,
 			declared: spec.commands,
