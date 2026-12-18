@@ -19,6 +19,12 @@ const META_CATEGORY = ['logtape', 'meta'];
 
 export type { Logger, LogLevel } from '@logtape/logtape';
 
+/**
+ * The program's logger, category `cli`. In a run it writes to the run's
+ * stderr from the level its globals name up: `info`, `error` under
+ * `-q`, `debug` under `-v`, `trace` under `-vv`. Outside a run it
+ * writes nothing until `configureLogging` routes it.
+ */
 export const log: Logger = getLogger(CATEGORY);
 
 const format = getTextFormatter({

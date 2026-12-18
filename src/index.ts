@@ -86,7 +86,6 @@ export type {
 	SessionFactory,
 	VersionReport,
 } from './core/spec.ts';
-export * from './core/prompt.ts';
 export { manifestAt } from './core/tree/routes.ts';
 export type { LandedWord, Routed } from './core/spec.ts';
 export type { Purpose } from './core/spec.ts';
