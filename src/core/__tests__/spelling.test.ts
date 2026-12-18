@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { runAsync } from '@optique/run';
 
 import { landedAt } from '../landed.ts';
-import { leavesOf } from '../leaves.ts';
+import { leavesOf } from '../tree/leaves.ts';
 import { markedSecret } from '../marks.ts';
 import { near, spellingsFor, withoutHint } from '../spelling.ts';
 import {

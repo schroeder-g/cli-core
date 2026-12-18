@@ -6,10 +6,10 @@ import {
 	isKept,
 } from './argv.ts';
 import type { ArgvReader, Reading } from './argv.ts';
-import { landing } from './builders.ts';
+import { landing } from './tree/landing.ts';
 import type { CommandParser, Context } from './command.ts';
 import { landedAt, OPTIONS_END } from './landed.ts';
-import type { Purpose } from './routes.ts';
+import type { Purpose } from './tree/routes.ts';
 
 /** A word routing landed on, where it stands in the argv it read. */
 export interface LandedWord {

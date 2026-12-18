@@ -55,7 +55,7 @@
 		// Until the cleanup splits them.
 		{
 			"files": [
-				"src/core/builders.ts",
+				"src/core/tree/builders.ts",
 				"src/core/program.ts",
 				"src/core/spelling.ts"
 			],

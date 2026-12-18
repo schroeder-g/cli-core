@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { argvReader } from '../argv.ts';
 import { routedOf, screensOn } from '../routed.ts';
-import type { Purpose } from '../routes.ts';
+import type { Purpose } from '../tree/routes.ts';
 import { taskGroup } from './hooked.ts';
 
 describe('screensOn', () => {

@@ -11,7 +11,7 @@ import type { Mode, Parser } from '@optique/core/parser';
 import type { Usage, UsageTerm } from '@optique/core/usage';
 import type { RunOptions } from '@optique/run';
 
-import type { Landing } from './builders.ts';
+import type { Landing } from './tree/landing.ts';
 import type { Context } from './command.ts';
 
 const variable = (name: string): string | undefined =>

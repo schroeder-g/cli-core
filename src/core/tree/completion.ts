@@ -7,8 +7,8 @@ import type {
 	Suggestion,
 } from '@optique/core/parser';
 
-import { overriding } from '../args/copy.ts';
-import { askingFlags, requestDeadline } from './surroundings.ts';
+import { overriding } from '../../args/copy.ts';
+import { askingFlags, requestDeadline } from '../surroundings.ts';
 
 const LONG = '--';
 

@@ -13,7 +13,7 @@ import {
 	operandProgram,
 	runOf,
 } from '../../core/__tests__/operands.ts';
-import { builders } from '../../core/builders.ts';
+import { builders } from '../../core/tree/builders.ts';
 import type { Context } from '../../core/command.ts';
 import type { InputStream } from '../../core/streams.ts';
 import {

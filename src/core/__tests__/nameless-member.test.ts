@@ -13,7 +13,7 @@ import {
 } from '../../testing/index.ts';
 import type { CommandParser } from '../command.ts';
 import { describeProgram } from '../describe.ts';
-import { leavesOf } from '../leaves.ts';
+import { leavesOf } from '../tree/leaves.ts';
 import { programs } from './programs.ts';
 import { config, nothing, session } from './fixture.ts';
 

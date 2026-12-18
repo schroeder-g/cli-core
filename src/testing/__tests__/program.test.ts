@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { builders } from '../../core/builders.ts';
+import { builders } from '../../core/tree/builders.ts';
 import type { Context } from '../../core/command.ts';
 import { until } from '../../process/ports.ts';
 import { config, fixture, run } from '../../core/__tests__/fixture.ts';

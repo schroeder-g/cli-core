@@ -6,7 +6,7 @@ import {
 	listedAs,
 	standIn,
 } from './builders.ts';
-import { nameOf } from './command.ts';
+import { nameOf } from '../command.ts';
 import type {
 	Awaitable,
 	CommandParser,
@@ -14,10 +14,10 @@ import type {
 	GroupManifest,
 	Member,
 	Route,
-} from './command.ts';
-import { messageOf } from './errors.ts';
+} from '../command.ts';
+import { messageOf } from '../errors.ts';
 import { leavesOf } from './leaves.ts';
-import { log } from './logging.ts';
+import { log } from '../logging.ts';
 
 /**
  * What a run asks of the commands its words name: to run one, its help,

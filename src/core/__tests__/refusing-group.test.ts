@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import { isBuilt } from '../builders.ts';
+import { isBuilt } from '../tree/builders.ts';
 import type { Context, GroupManifest } from '../command.ts';
 import { describeProgram } from '../describe.ts';
 import { Refusal } from '../errors.ts';

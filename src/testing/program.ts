@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { or } from '@optique/core/constructs';
 
-import { builders } from '../core/builders.ts';
+import { builders } from '../core/tree/builders.ts';
 import type { CommandParser, Context } from '../core/command.ts';
 import type {
 	Config,

@@ -1,4 +1,4 @@
-import { builders } from '../../core/builders.ts';
+import { builders } from '../../core/tree/builders.ts';
 import type {
 	Action,
 	Awaitable,

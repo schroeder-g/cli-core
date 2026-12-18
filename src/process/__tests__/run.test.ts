@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { fixture } from '../../core/__tests__/fixture.ts';
-import { builders } from '../../core/builders.ts';
+import { builders } from '../../core/tree/builders.ts';
 import type { Context } from '../../core/command.ts';
 import { Failure } from '../../core/errors.ts';
 import { configureLogging } from '../../core/logging.ts';

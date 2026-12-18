@@ -14,7 +14,7 @@ import type { KitContext } from '../../routes/__tests__/kit.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
 import type { Route } from '../command.ts';
 import { programs } from './programs.ts';
-import { manifestAt } from '../routes.ts';
+import { manifestAt } from '../tree/routes.ts';
 import { config } from './fixture.ts';
 import {
 	operandProgram,

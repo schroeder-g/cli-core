@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { fixtureTree } from '../../testing/index.ts';
-import { builders } from '../builders.ts';
+import { builders } from '../tree/builders.ts';
 import type { Action, Context } from '../command.ts';
 import { run } from './fixture.ts';
 

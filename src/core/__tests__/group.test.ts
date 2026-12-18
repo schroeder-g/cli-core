@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import { membersOf } from '../builders.ts';
+import { membersOf } from '../tree/landing.ts';
 import { programs } from './programs.ts';
 import { config } from './fixture.ts';
 

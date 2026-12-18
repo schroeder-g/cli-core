@@ -21,15 +21,14 @@ export type { ArgvReader, DeclaredGlobals } from './core/argv.ts';
 export { cli } from './core/cli.ts';
 export type { Kit, KitSpec, KitTypes, Types } from './core/cli.ts';
 export * from './core/command.ts';
+export { isBuilt, NOT_BUILT_MARK } from './core/tree/builders.ts';
 export {
 	commandAt,
-	isBuilt,
 	isGroup,
 	landing,
 	membersOf,
-	NOT_BUILT_MARK,
-} from './core/builders.ts';
-export type { Landing, LandedOperand } from './core/builders.ts';
+} from './core/tree/landing.ts';
+export type { Landing, LandedOperand } from './core/tree/landing.ts';
 export * from './core/confirm.ts';
 export type { VariableDescription } from './core/config.ts';
 export type { Environment } from './core/xdg.ts';
@@ -90,9 +89,9 @@ export type {
 	VersionReport,
 } from './core/spec.ts';
 export * from './core/prompt.ts';
-export { manifestAt } from './core/routes.ts';
+export { manifestAt } from './core/tree/routes.ts';
 export type { LandedWord, Routed } from './core/routed.ts';
-export type { Purpose } from './core/routes.ts';
+export type { Purpose } from './core/tree/routes.ts';
 export type { Pending, Settled } from './core/resolve.ts';
 export type { ProgramRun, StateFactory } from './core/run.ts';
 export * from './core/store.ts';
@@ -107,7 +106,7 @@ export {
 	FLAGS_SECTION,
 	section,
 	synopsis,
-} from './core/synopsis.ts';
+} from './core/tree/synopsis.ts';
 export { interactive } from './core/terminal.ts';
 export * from './core/text.ts';
 export * from './core/main.ts';

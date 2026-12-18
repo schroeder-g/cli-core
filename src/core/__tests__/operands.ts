@@ -15,7 +15,7 @@ import {
 	declaredDescription,
 	declaredOf,
 	scopeOf,
-} from '../builders.ts';
+} from '../tree/builders.ts';
 import { nameOf } from '../command.ts';
 import type {
 	Action,

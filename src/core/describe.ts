@@ -3,13 +3,11 @@ import type { AnyParser, Field } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
 import { HELP_FLAGS, VERSION_OPTION } from './argv.ts';
 import {
-	commandAt,
 	declaredDescription,
 	listedAs,
-	membersOf,
-	namesOf,
 	screenAt,
-} from './builders.ts';
+} from './tree/builders.ts';
+import { commandAt, membersOf, namesOf } from './tree/landing.ts';
 import type { CommandParser, Context } from './command.ts';
 import type { VariableDescription } from './config.ts';
 import {
@@ -20,8 +18,8 @@ import {
 } from './effects.ts';
 import type { Effects, Write, WriteMode } from './effects.ts';
 import type { ExitMeaning } from './exit.ts';
-import { leavesOf, spelled, isUnder } from './leaves.ts';
-import type { Leaf } from './leaves.ts';
+import { leavesOf, spelled, isUnder } from './tree/leaves.ts';
+import type { Leaf } from './tree/leaves.ts';
 import type { DefinedProgram } from './spec.ts';
 
 interface FieldFacts {

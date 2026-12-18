@@ -12,8 +12,8 @@ import type {
 } from '@optique/core/parser';
 import { argument } from '@optique/core/primitives';
 
-import { overriding } from '../args/copy.ts';
-import { isAction, nameOf, prose } from './command.ts';
+import { overriding } from '../../args/copy.ts';
+import { isAction, nameOf, prose } from '../command.ts';
 import type {
 	Action,
 	Awaitable,
@@ -23,9 +23,9 @@ import type {
 	Operand,
 	OperandGroupSpec,
 	OperandSpec,
-} from './command.ts';
-import type { Plan } from './plan.ts';
-import { operandSpliced, resolvedWord } from './resolve.ts';
+} from '../command.ts';
+import type { Plan } from '../plan.ts';
+import { operandSpliced, resolvedWord } from '../resolve.ts';
 import {
 	COMMANDS_SECTION,
 	OPERAND_SECTION,

@@ -4,10 +4,11 @@ import { parseAsync } from '@optique/core/parser';
 import type { Mode, Parser } from '@optique/core/parser';
 import { command, constant } from '@optique/core/primitives';
 
-import { commandAt, landing, scopeOf } from './builders.ts';
-import type { Scope } from './builders.ts';
-import type { CommandParser, Context } from './command.ts';
-import { UsageError } from './errors.ts';
+import { scopeOf } from './builders.ts';
+import { commandAt, landing } from './landing.ts';
+import type { Scope } from './landing.ts';
+import type { CommandParser, Context } from '../command.ts';
+import { UsageError } from '../errors.ts';
 import { settledOperand, spares } from './operands.ts';
 
 type AnyParser = Parser<Mode, unknown, unknown>;

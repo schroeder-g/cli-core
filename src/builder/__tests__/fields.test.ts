@@ -16,7 +16,7 @@ import {
 } from '@optique/core/primitives';
 import { choice, integer, string } from '@optique/core/valueparser';
 
-import { builders } from '../../core/builders.ts';
+import { builders } from '../../core/tree/builders.ts';
 import { secret } from '../../core/command.ts';
 import type { Context } from '../../core/command.ts';
 import { fixtureTree } from '../../testing/index.ts';

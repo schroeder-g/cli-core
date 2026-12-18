@@ -10,7 +10,7 @@ import {
 	terminal,
 } from '../../testing/index.ts';
 import { object, option, string } from '../../args/index.ts';
-import { builders } from '../builders.ts';
+import { builders } from '../tree/builders.ts';
 import type { Action, Context } from '../command.ts';
 import { Failure } from '../errors.ts';
 import type { Plan, Secret } from '../plan.ts';

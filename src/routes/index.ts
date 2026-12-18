@@ -12,7 +12,7 @@ import {
 	isBuilt,
 	isRoute,
 	scopeOf,
-} from '../core/builders.ts';
+} from '../core/tree/builders.ts';
 import { nameOf } from '../core/command.ts';
 import type {
 	CommandParser,

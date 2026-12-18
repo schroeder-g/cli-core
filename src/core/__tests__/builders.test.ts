@@ -10,7 +10,7 @@ import {
 	nameOf,
 } from '../../index.ts';
 import type { Context, Screen } from '../../index.ts';
-import { builders, screenAt } from '../builders.ts';
+import { builders, screenAt } from '../tree/builders.ts';
 
 const { leaf, group, operandGroup, notBuilt } = builders<Context>();
 

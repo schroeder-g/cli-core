@@ -16,8 +16,8 @@ import {
 } from '../../index.ts';
 import type { CommandParser, Context } from '../../index.ts';
 import { hermetic, runCaptured } from '../../testing/index.ts';
-import { builders } from '../builders.ts';
-import { synopsisOver } from '../synopsis.ts';
+import { builders } from '../tree/builders.ts';
+import { synopsisOver } from '../tree/synopsis.ts';
 import { config, fixture } from './fixture.ts';
 
 const dryRun: Usage[number] = {

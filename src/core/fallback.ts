@@ -1,14 +1,19 @@
 import { COMPLETION, isGlobal, isKept } from './argv.ts';
 import type { ArgvReader, DeclaredGlobals } from './argv.ts';
-import { commandAt, landing, membersOf, namesOf } from './builders.ts';
+import {
+	commandAt,
+	landing,
+	membersOf,
+	namesOf,
+} from './tree/landing.ts';
 import { nameOf } from './command.ts';
 import type { Awaitable, CommandParser, Context } from './command.ts';
 import { Refusal } from './errors.ts';
 import { landedAt } from './landed.ts';
-import { leavesOf, isUnder } from './leaves.ts';
+import { leavesOf, isUnder } from './tree/leaves.ts';
 import { routedOf } from './routed.ts';
 import type { LandedWord } from './routed.ts';
-import type { Purpose } from './routes.ts';
+import type { Purpose } from './tree/routes.ts';
 import type { ProgramRun } from './run.ts';
 import { suggesting } from './surroundings.ts';
 import type { Surroundings } from './surroundings.ts';

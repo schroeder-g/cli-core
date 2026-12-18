@@ -21,7 +21,7 @@ import { string } from '@optique/core/valueparser';
 import { z } from 'zod';
 
 import { fixtureTree, runCaptured } from '../../testing/index.ts';
-import { builders } from '../builders.ts';
+import { builders } from '../tree/builders.ts';
 import type { Context } from '../command.ts';
 import { defineConfig, verbatim } from '../config.ts';
 import type { Environment } from '../config.ts';

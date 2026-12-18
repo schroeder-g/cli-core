@@ -5,11 +5,11 @@ import {
 	declaredOf,
 	isBuilt,
 	isRoute,
-	namesOf,
 } from './builders.ts';
-import { nameOf } from './command.ts';
-import type { Context, Member, Route } from './command.ts';
-import { shellWord } from './plan.ts';
+import { namesOf } from './landing.ts';
+import { nameOf } from '../command.ts';
+import type { Context, Member, Route } from '../command.ts';
+import { shellWord } from '../plan.ts';
 
 const NO_FILLS: ReadonlyMap<string, string> = new Map();
 

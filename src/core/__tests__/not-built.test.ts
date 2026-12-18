@@ -16,7 +16,7 @@ import {
 	scratchDirs,
 	writeUnder,
 } from '../../testing/index.ts';
-import { isBuilt, NOT_BUILT_MARK, standIn } from '../builders.ts';
+import { isBuilt, NOT_BUILT_MARK, standIn } from '../tree/builders.ts';
 import type { Context, Member } from '../command.ts';
 import { programs } from './programs.ts';
 import { config } from './fixture.ts';

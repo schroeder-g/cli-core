@@ -14,6 +14,7 @@ const BUILDERS = join(
 	'..',
 	'..',
 	'core',
+	'tree',
 	'builders.ts',
 );
 

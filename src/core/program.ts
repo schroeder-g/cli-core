@@ -35,7 +35,7 @@ import { form, place } from '../builder/fields.ts';
 import { operandsAsked } from '../builder/operands.ts';
 import type { Place } from '../builder/fields.ts';
 import { runPlan } from '../process/run.ts';
-import { offeringFlags } from './completion.ts';
+import { offeringFlags } from './tree/completion.ts';
 import { pageAcross, unexpected, unplaced } from './operand-help.ts';
 import type {
 	BuilderRequest,
@@ -53,7 +53,7 @@ import {
 	section,
 	synopsisOver,
 	VARIABLES_SECTION,
-} from './synopsis.ts';
+} from './tree/synopsis.ts';
 import type { CoreViews, Present, Views } from '../ui/screen.ts';
 import { presenter } from '../ui/views.ts';
 import {
@@ -82,21 +82,23 @@ import {
 import type { ArgvReader, DeclaredGlobals, Reading } from './argv.ts';
 import {
 	builders,
-	commandAt,
 	isBuilt,
-	isGroup,
 	isRoute,
 	isTolerant,
-	landing,
-	membersOf,
-	namesOf,
 	PARAGRAPH_BREAK,
 	paragraphs,
 	scopeOf,
 	screenAt,
 	standIn,
-} from './builders.ts';
-import type { Landing } from './builders.ts';
+} from './tree/builders.ts';
+import {
+	commandAt,
+	isGroup,
+	landing,
+	membersOf,
+	namesOf,
+} from './tree/landing.ts';
+import type { Landing } from './tree/landing.ts';
 import { doc, isAction, nameOf, prose } from './command.ts';
 import type {
 	Awaitable,
@@ -132,12 +134,12 @@ import { shellLine } from './plan.ts';
 import { Exit, EXIT_CODES, exitCode, FAILED, REFUSED } from './exit.ts';
 import type { ExitMeaning } from './exit.ts';
 import { groupNameAt, landedAt, wordAt } from './landed.ts';
-import { leavesOf, spelled, isWithin } from './leaves.ts';
-import type { Leaf } from './leaves.ts';
+import { leavesOf, spelled, isWithin } from './tree/leaves.ts';
+import type { Leaf } from './tree/leaves.ts';
 import { configureLogging } from './logging.ts';
 import { lineReader } from './prompt.ts';
-import { readOperands, scopedAt } from './scopes.ts';
-import { goesBefore } from './operands.ts';
+import { readOperands, scopedAt } from './tree/scopes.ts';
+import { goesBefore } from './tree/operands.ts';
 import {
 	commandsNear,
 	refusalOf,
@@ -154,8 +156,8 @@ import type { Options } from './tree/options.ts';
 import { assertFallback, fallenBack, isRootWord } from './fallback.ts';
 import type { FallbackNote, FallbackRun } from './fallback.ts';
 import { asksDryRun, routedOf, unquotedOf } from './routed.ts';
-import { assertRoutes, isRouted, routed } from './routes.ts';
-import type { Purpose } from './routes.ts';
+import { assertRoutes, isRouted, routed } from './tree/routes.ts';
+import type { Purpose } from './tree/routes.ts';
 import type { Streams } from './streams.ts';
 import {
 	asksCompletion,

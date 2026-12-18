@@ -12,7 +12,7 @@ import {
 	screen,
 	testContext,
 } from '../../testing/index.ts';
-import { builders } from '../builders.ts';
+import { builders } from '../tree/builders.ts';
 import type { Context } from '../command.ts';
 import type { Config } from '../config.ts';
 import type { RunProgramOptions } from '../program.ts';
