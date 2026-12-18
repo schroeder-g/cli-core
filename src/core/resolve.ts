@@ -205,8 +205,9 @@ export async function resolvedWord<C extends Context, T>(
  */
 export function appended(
 	invocation: Invocation,
-	{ word, completes }: Resolution,
+	resolution: Resolution,
 ): void {
+	const { word, completes } = resolution;
 	invocation.splice(
 		invocation.words.length,
 		quoted(word, endsOptions(invocation)),
@@ -224,8 +225,9 @@ export function appended(
 export function operandSpliced(
 	invocation: Invocation,
 	name: string,
-	{ word, completes }: Resolution,
+	resolution: Resolution,
 ): void {
+	const { word, completes } = resolution;
 	const left = invocation.operands.find(
 		({ group, word: typed }) =>
 			group.at(-1) === name && typed === undefined,
