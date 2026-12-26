@@ -1,0 +1,15 @@
+---
+'@four7/cli-core': minor
+---
+
+`/ui` gains a tree select: picking one node from a nested tree whose branches open and close.
+
+A tree is a list of `TreeNode`, each an `id`, a `label` and optional `children`; a node with no children, or an empty list of them, is a leaf. `rowsOf(nodes, open)` answers the rows drawn as `TreeRow`s, each a node with its `depth` and its `parent`'s id: every node, and its children one deeper only where its id is in `open`, so a closed branch is one row. `isBranch(node)` says whether a node has children to show.
+
+Its place is a `TreeState`: the `open` set of ids, the `pointed` id and the row `at` which it was last pointed, `top`, the first row its window shows, and its answer, `answered` and `picked`. `treeStateOf({ open, pointed })` answers a first state, closed and on the first row by default; `open` is an array or a set of ids. The pointer is an id and not a row, so it stays on its node as rows appear and vanish above it. Where its node is under a closed branch it is drawn on the nearest shown node above it, and once its node is gone from the tree it keeps the row it was on. `pointedNode(nodes, state)` answers the node drawn as pointed, which is the one enter picks; `state.pointed` alone may name a hidden node, a removed one, or none.
+
+`treeKeys(nodes, { onPick, onCancel, pick, height })` is its key table, typed by `TreeKeys`. ↑↓, PgUp, PgDn, `g` and `G` move the pointer as `scrollKeys` moves a pointed scroll. → opens a closed branch, bringing its first child into view, and on an open one moves to its first child. ← closes an open branch, and on a leaf or a closed branch moves to its parent. Enter calls `onPick` with the pointed node's id; with `pick: 'leaves'` enter on a branch opens or closes it instead, and only a leaf is answered. Escape calls `onCancel`, and is not listed without one. A key that can do nothing where the pointer is, → on a leaf or ← on a top node, is not listed, which leaves it to the screen.
+
+A tree answers once. A pick sets `answered` and `picked` in the state, a cancel sets `answered` alone, and the table then lists no key, as a `Select`'s does. A screen that keeps the pick in the state its keys drive reads `picked` there, not from a state it sets in `onPick`. Enter and Escape stay on a hint line however narrow.
+
+`TreeSelect({ nodes, state, height, width, empty })` draws the state through `ListItem` rows in a `ScrollBox`: two cells of indent a depth, `+` before a closed branch and `-` before an open one, the pointed row marked with the theme's pointer, each row cut at `width`, and a count on the last row where the rows do not all fit. Given a `width`, a deep node's indent stops where it would leave its label under six cells. `height` must be the one `treeKeys` is given; left out of both, every row is drawn, so give one wherever the tree can outgrow the screen. `treeScroll(nodes, state, height)` answers the `Scroll` it draws at, which is how a screen maps a clicked line to its row, and `toggled(nodes, state, id, height)` opens or closes that row's branch and points at it, as → and ← do.
