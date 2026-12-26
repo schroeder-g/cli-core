@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Box, renderToString, Text } from 'ink';
+import { mapValues } from 'es-toolkit/object';
+import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { LogFollower } from '../../process/follower.ts';
@@ -17,6 +18,7 @@ import { StatusIcon } from '../atoms/StatusIcon.tsx';
 import { Title } from '../atoms/Title.tsx';
 import { ChecklistView } from '../ChecklistView.tsx';
 import { Frame } from '../Frame.tsx';
+import { LOOKS } from '../glyphs.ts';
 import type { Tone } from '../glyphs.ts';
 import type { Hint } from '../hints.ts';
 import { LogViewer } from '../LogViewer.tsx';
@@ -31,19 +33,11 @@ import { StatusRow } from '../molecules/StatusRow.tsx';
 import { PickView } from '../PickView.tsx';
 import { ThemeScope } from '../theme.tsx';
 import type { PartialTheme } from '../theme.tsx';
+import { inColor } from './in-color.tsx';
+import type { Scenes } from './in-color.tsx';
 
-/** The columns every scene is drawn at. */
-const COLUMNS = 80;
-
-export const TONES: readonly Tone[] = [
-	'busy',
-	'ready',
-	'failed',
-	'idle',
-	'ended',
-	'done',
-	'skipped',
-];
+/** Every tone `LOOKS` holds, which the compiler keeps complete. */
+export const TONES = Object.keys(LOOKS) as readonly Tone[];
 
 const HINTS: readonly Hint[] = [
 	['↑↓ j k', 'move'],
@@ -76,26 +70,46 @@ export const SECOND: PartialTheme = {
 	pointer: { glyph: '*', color: 'yellow' },
 };
 
+/** A theme that sets every token `OVERRIDE` leaves alone. */
+export const RETONED: PartialTheme = {
+	separator: ' | ',
+	accent: 'magenta',
+	warning: 'red',
+	sources: ['blue', 'green'],
+};
+
 const nothing = (): undefined => undefined;
 
 /**
  * A follower over a log per source, read once, in a directory of its
- * own.
+ * own; then read again with the sources `gone` no longer listed, their
+ * lines kept.
  */
-function followed<T>(draw: (logs: LogFollower) => T): T {
+function followed<T>(
+	draw: (logs: LogFollower) => T,
+	gone: readonly string[] = [],
+): T {
 	const dir = mkdtempSync(join(tmpdir(), 'cli-core-theme-scenes-'));
 	try {
-		const sources = SOURCES.map(name => ({
-			name,
-			file: join(dir, `${name}.log`),
-		}));
-		for (const { name, file } of sources)
+		const listed = {
+			sources: SOURCES.map(name => ({
+				name,
+				file: join(dir, `${name}.log`),
+			})),
+		};
+		for (const { name, file } of listed.sources)
 			writeFileSync(
 				file,
 				`12:00:01 info GET /${name} 200\n12:00:02 error ${name} failed\n`,
 			);
-		const logs = new LogFollower(() => sources);
+		const logs = new LogFollower(() => listed.sources);
 		logs.read();
+		if (gone.length > 0) {
+			listed.sources = listed.sources.filter(
+				({ name }) => !gone.includes(name),
+			);
+			logs.read();
+		}
 		return draw(logs);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -319,6 +333,7 @@ const BEFORE: Readonly<Record<string, () => ReactNode>> = {
 		/>
 	),
 	LogViewer: () => followed(logViewer),
+	'LogViewer with a source gone': () => followed(logViewer, ['web']),
 	'LogViewer filtered': () =>
 		followed(logs => {
 			logs.toggle('web');
@@ -354,6 +369,30 @@ const OVERRIDDEN: Readonly<Record<string, () => ReactNode>> = {
 	'Notice of a colour left out': () => <Notice text='late' />,
 };
 
+/** What `RETONED` sets, in each component that reads it. */
+const RETONES: Readonly<Record<string, () => ReactNode>> = {
+	Link: () => (
+		<Link
+			label='docs'
+			url='https://example.com/docs'
+		/>
+	),
+	'Notice warning': () => <Notice text='late' />,
+	'Notice info': () => (
+		<Notice
+			text='copied'
+			tone='info'
+		/>
+	),
+	KeyHelp: () => <KeyHelp keys={HINTS} />,
+	LogViewer: () =>
+		followed(logs => {
+			logs.toggle('web');
+			logs.setPattern('failed');
+			return logViewer(logs);
+		}),
+};
+
 const ICONS: Readonly<Record<string, () => ReactNode>> =
 	Object.fromEntries(
 		TONES.map(tone => [tone, () => <StatusIcon tone={tone} />]),
@@ -381,58 +420,32 @@ const SCOPED: Readonly<Record<string, () => ReactNode>> = {
 	),
 };
 
-const drawn = (
+/** `scenes`, each drawn under a scope of `theme`. */
+const under = (
+	theme: PartialTheme,
 	scenes: Readonly<Record<string, () => ReactNode>>,
-	theme?: PartialTheme,
-): Record<string, string> =>
-	Object.fromEntries(
-		Object.entries(scenes).map(([name, scene]) => [
-			name,
-			renderToString(
-				theme === undefined ? (
-					scene()
-				) : (
-					<ThemeScope theme={theme}>{scene()}</ThemeScope>
-				),
-				{ columns: COLUMNS },
-			),
-		]),
-	);
+): Readonly<Record<string, () => ReactNode>> =>
+	mapValues(scenes, scene => () => (
+		<ThemeScope theme={theme}>{scene()}</ThemeScope>
+	));
 
-/** Every scene's drawing, by the scenes' group and then its name. */
-export interface Drawings {
+export const SCENES = {
 	/** What existed before the theme, under no scope. */
-	readonly before: Readonly<Record<string, string>>;
+	before: BEFORE,
 	/** The same scenes under a scope whose theme sets nothing. */
-	readonly unset: Readonly<Record<string, string>>;
-	/** Under `OVERRIDE`. */
-	readonly overridden: Readonly<Record<string, string>>;
+	unset: under({}, BEFORE),
+	overridden: under(OVERRIDE, OVERRIDDEN),
+	retoned: under(RETONED, RETONES),
 	/** A `StatusIcon` per tone, under no scope. */
-	readonly icons: Readonly<Record<string, string>>;
-	readonly scoped: Readonly<Record<string, string>>;
-}
+	icons: ICONS,
+	scoped: SCOPED,
+} satisfies Scenes;
 
-/**
- * Every scene as a terminal with colours shows it, control characters
- * kept. Ink writes no colour off a terminal and fixes that when it
- * loads, so the scenes are drawn in a process told to colour.
- */
-export function drawings(): Drawings {
-	const { stdout, stderr, exitCode } = Bun.spawnSync(
-		['bun', import.meta.path],
-		{ env: { PATH: process.env.PATH, FORCE_COLOR: '3' } },
-	);
-	if (exitCode !== 0) throw new Error(stderr.toString());
-	return JSON.parse(stdout.toString()) as Drawings;
-}
+/** Every scene's drawing, by its group and then its name. */
+export type Drawings = Readonly<
+	Record<keyof typeof SCENES, Readonly<Record<string, string>>>
+>;
 
-if (import.meta.main) {
-	const all: Drawings = {
-		before: drawn(BEFORE),
-		unset: drawn(BEFORE, {}),
-		overridden: drawn(OVERRIDDEN, OVERRIDE),
-		icons: drawn(ICONS),
-		scoped: drawn(SCOPED),
-	};
-	console.log(JSON.stringify(all));
-}
+/** Every scene as a terminal with colours shows it. */
+export const drawings = (): Drawings =>
+	inColor(import.meta.path) as Drawings;

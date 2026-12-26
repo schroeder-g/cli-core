@@ -101,6 +101,13 @@ describe('a picker', () => {
 		expect(screen).toContain('a  the first');
 	});
 
+	test('draws its screen with the theme its spec names', async () => {
+		const { screen } = await picking([shown('> a', ESCAPE)], {
+			theme: { pointer: { glyph: '>' } },
+		});
+		expect(screen).not.toContain('▸');
+	});
+
 	test('esc cancels, answering no resolution', async () => {
 		const { result } = await picking([shown('the first', ESCAPE)]);
 		expect(result).toBeUndefined();
