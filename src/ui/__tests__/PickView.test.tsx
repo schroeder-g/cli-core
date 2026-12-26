@@ -157,6 +157,24 @@ describe('the pick view', () => {
 		expect(lastFrame(thrown.screen)).toContain('delta');
 	});
 
+	test('a judge that answers an order draws the kept rows in it, a kept word it leaves out after them, and enter picks the first', async () => {
+		const { result, screen } = await picked(
+			[matching(/▸ delta/, ENTER, lastFrame)],
+			{
+				initial: 'a',
+				keptBy: () => ({
+					words: new Set(['alpha', 'gamma', 'delta']),
+					order: ['delta', 'beta', 'alpha'],
+					marks: new Map([['delta', [4, 99]]]),
+				}),
+			},
+		);
+		expect(result).toBe('delta');
+		expect(lastFrame(screen)).toMatch(
+			/▸ delta  the fourth\n {2}alpha  the first\n {2}gamma  the third\n\n/,
+		);
+	});
+
 	test('draws the words, the title and the query with their hidden characters written out, and picks the word as it is', async () => {
 		const hostile = 'k\u001b]52;c;aGk=\u0007\u009b​';
 		const { result, screen } = await picked(
