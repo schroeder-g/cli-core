@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 
+import { tabAt } from '../hooks/useTabs.ts';
 import { useTheme } from '../theme.tsx';
 
 /** The columns between two labels of the row. */
@@ -48,8 +49,11 @@ function shownOf(
 
 	const starts = Array.from({ length: at + 1 }, (_, start) => start);
 	const start = starts.find(each => fits(each, at + 1));
-	if (start === undefined)
-		return { start: at, end: at + 1, before: false, after: false };
+	// Room for one `…` at most, which only a tab past the first can lack.
+	if (start === undefined) {
+		const before = (widths[at] ?? 0) + marker <= width;
+		return { start: at, end: at + 1, before, after: false };
+	}
 	const ends = Array.from(
 		{ length: widths.length - at },
 		(_, past) => at + 1 + past,
@@ -74,7 +78,7 @@ export function Tabs({
 	readonly width: number;
 }): ReactNode {
 	const { accent } = useTheme();
-	const on = Math.min(Math.max(0, at), tabs.length - 1);
+	const on = tabAt(at, tabs.length);
 	const selected = tabs[on];
 	if (selected === undefined) return null;
 	const { start, end, before, after } = shownOf(

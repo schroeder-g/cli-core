@@ -4,13 +4,19 @@ import { Hints } from '../atoms/Hints.tsx';
 import { Pane } from '../atoms/Pane.tsx';
 import { Title } from '../atoms/Title.tsx';
 import type { Hint } from '../hints.ts';
-import { STOP } from '../keys.ts';
-import type { KeyTable } from '../keys.ts';
+import type { Binding, KeyTable } from '../keys.ts';
 
 /**
  * A dialog's keys: enter confirms and esc cancels, hinted as `confirms`
- * and `cancels` say. Either drops the rest of its write, so one write
- * answers the dialog once.
+ * and `cancels` say, both kept on a narrow hint line. `onConfirm` and
+ * `onCancel` answer as a binding's `act` does: the screen's next state,
+ * which is how a screen holding the dialog in its state closes it, or
+ * `STOP` where the screen ends. A screen's own setter would be undone
+ * by the state the keys before it left. A dialog still up answers
+ * again, so what takes time is started once.
+ *
+ * `S` comes from the callbacks: annotate their parameter, or write
+ * `dialogKeys<Screen>`, to spread the keys into a screen's table.
  */
 export function dialogKeys<S>({
 	onConfirm,
@@ -18,28 +24,14 @@ export function dialogKeys<S>({
 	confirms = 'confirms',
 	cancels = 'cancels',
 }: {
-	readonly onConfirm: () => void;
-	readonly onCancel: () => void;
+	readonly onConfirm: Binding<S>['act'];
+	readonly onCancel: Binding<S>['act'];
 	readonly confirms?: string;
 	readonly cancels?: string;
 }): KeyTable<S> {
 	return () => [
-		{
-			keys: ['enter'],
-			does: confirms,
-			act: () => {
-				onConfirm();
-				return STOP;
-			},
-		},
-		{
-			keys: ['esc'],
-			does: cancels,
-			act: () => {
-				onCancel();
-				return STOP;
-			},
-		},
+		{ keys: ['enter'], does: confirms, keep: true, act: onConfirm },
+		{ keys: ['esc'], does: cancels, keep: true, act: onCancel },
 	];
 }
 

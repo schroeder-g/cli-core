@@ -4,13 +4,14 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { renderToString, Text } from 'ink';
 import { useEffect } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
+import { widthOf } from '../../core/text.ts';
 import { drawn, drive, open, shown } from '../../testing/index.ts';
 import type { Step } from '../../testing/index.ts';
 import { useKeyed } from '../hooks/useKeyed.ts';
 import { tabsKeys } from '../hooks/useTabs.ts';
-import { hintsOf, STOP } from '../keys.ts';
+import { hintsOf, hintsWithin, STOP } from '../keys.ts';
 import type { KeyTable } from '../keys.ts';
 import { Dialog, dialogKeys } from '../molecules/Dialog.tsx';
 import { Tabs } from '../molecules/Tabs.tsx';
@@ -39,7 +40,7 @@ const linesOf = (node: ReactNode, columns = 80): string[] =>
 	);
 
 const widest = (lines: readonly string[]): number =>
-	Math.max(...lines.map(line => Bun.stringWidth(line)));
+	widthOf(lines, line => line);
 
 const tabs: readonly Tab[] = NAMES.map(n => ({
 	id: `id-${n}`,
@@ -67,9 +68,14 @@ interface AskProps {
 
 /** A dialog on a screen of its own, hinting the keys of its table. */
 function Ask({ onRan }: AskProps): ReactNode {
-	const table: KeyTable<number> = dialogKeys({
-		onConfirm: () => onRan('confirm'),
-		onCancel: () => onRan('cancel'),
+	const ran = (what: string) => (): typeof STOP => {
+		onRan(what);
+		return STOP;
+	};
+
+	const table: KeyTable<number> = dialogKeys<number>({
+		onConfirm: ran('confirm'),
+		onCancel: ran('cancel'),
 		confirms: 'deletes it',
 		cancels: 'keeps it',
 	});
@@ -84,26 +90,102 @@ function Ask({ onRan }: AskProps): ReactNode {
 	);
 }
 
-/** What the dialog ran for `keys`, sent in one write. */
-async function ranOn(keys: string) {
-	const ran: string[] = [];
-	const { screen } = await drive(
+/** Presents `view` on a fake terminal and sends it `steps`. */
+const driven = <P extends object, T>(
+	view: ComponentType<P>,
+	props: (exit: Exit<T>) => P,
+	steps: readonly Step[],
+) =>
+	drive(
 		open((stdin, stdout) =>
 			presentView({
 				io: { stdin, stdout, stderr: stdout },
 				refusal: 'needs a terminal',
-				view: () => Promise.resolve(Ask),
-				props: (exit: Exit<string>) => ({
-					onRan: (what: string) => {
-						ran.push(what);
-						exit.done(what);
-					},
-				}),
+				view: () => Promise.resolve(view),
+				props,
 			}),
 		),
+		steps,
+	);
+
+/** What the dialog ran for `keys`, sent in one write. */
+async function ranOn(keys: string) {
+	const ran: string[] = [];
+	const { screen } = await driven(
+		Ask,
+		(exit: Exit<string>) => ({
+			onRan: (what: string) => {
+				ran.push(what);
+				exit.done(what);
+			},
+		}),
 		[shown('Delete api?', keys)],
 	);
 	return { ran, screen };
+}
+
+interface Keyed {
+	readonly asking: boolean;
+	readonly ran: readonly string[];
+}
+
+/** Closes the dialog, noting which answer closed it. */
+const answered =
+	(what: string) =>
+	(now: Keyed): Keyed => ({ asking: false, ran: [...now.ran, what] });
+
+/** A screen that opens the dialog on `d` and closes it by its answer. */
+function Opener({
+	onEnd,
+}: {
+	readonly onEnd: (ran: readonly string[]) => void;
+}): ReactNode {
+	const table: KeyTable<Keyed> = now => [
+		...(now.asking
+			? dialogKeys({
+					onConfirm: answered('confirm'),
+					onCancel: answered('cancel'),
+				})(now)
+			: [
+					{
+						keys: ['d'],
+						does: 'deletes',
+						act: (state: Keyed) => ({ ...state, asking: true }),
+					},
+				]),
+		{
+			keys: ['q'],
+			does: 'quits',
+			act: state => {
+				onEnd(state.ran);
+				return STOP;
+			},
+		},
+	];
+
+	const [state] = useKeyed({ asking: false, ran: [] }, table);
+	return state.asking ? (
+		<Dialog
+			title='Delete api?'
+			hints={hintsOf(table(state))}
+		>
+			<Text>Its logs go too.</Text>
+		</Dialog>
+	) : (
+		<Text>{`ran ${state.ran.length}`}</Text>
+	);
+}
+
+/** What the screen ran when `keys` opened and answered it in one write. */
+async function openedOn(keys: string) {
+	const { result } = await driven(
+		Opener,
+		(exit: Exit<readonly string[]>) => ({
+			onEnd: (ran: readonly string[]) => exit.done(ran),
+		}),
+		[shown('ran 0', keys), shown('ran 1', `${ENTER}q`)],
+	);
+	return result;
 }
 
 interface PagesProps {
@@ -139,12 +221,11 @@ function Pages({ onDrawn, onEnd }: PagesProps): ReactNode {
 	]);
 	return (
 		<Tabs
-			tabs={NAMES.map(n => ({
-				id: `id-${n}`,
-				label: `tab-${n}`,
+			tabs={tabs.map((tab, past) => ({
+				...tab,
 				body: (
 					<Body
-						name={`body ${n}`}
+						name={`body ${past + 1}`}
 						onDrawn={onDrawn}
 					/>
 				),
@@ -158,18 +239,12 @@ function Pages({ onDrawn, onEnd }: PagesProps): ReactNode {
 /** Drives the tabs, answering the bodies mounted, in order. */
 async function paged(steps: readonly Step[]) {
 	const bodies: string[] = [];
-	const { result } = await drive(
-		open((stdin, stdout) =>
-			presentView({
-				io: { stdin, stdout, stderr: stdout },
-				refusal: 'needs a terminal',
-				view: () => Promise.resolve(Pages),
-				props: (exit: Exit<number>) => ({
-					onDrawn: (body: string) => bodies.push(body),
-					onEnd: (at: number) => exit.done(at),
-				}),
-			}),
-		),
+	const { result } = await driven(
+		Pages,
+		(exit: Exit<number>) => ({
+			onDrawn: (body: string) => bodies.push(body),
+			onEnd: (at: number) => exit.done(at),
+		}),
 		steps,
 	);
 	return { bodies, at: result };
@@ -196,10 +271,12 @@ function coloured(): string {
 			createElement(Tabs, { tabs, at: 1, width: 20 }),
 		)));
 	`;
-	return Bun.spawnSync([process.execPath, '-e', script], {
+	const child = Bun.spawnSync([process.execPath, '-e', script], {
 		cwd: import.meta.dir,
 		env: { ...process.env, FORCE_COLOR: '3' },
-	}).stdout.toString();
+	});
+	if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+	return child.stdout.toString();
 }
 
 describe('a dialog confirms and cancels', () => {
@@ -213,6 +290,22 @@ describe('a dialog confirms and cancels', () => {
 		expect(ran).toEqual(['cancel']);
 	});
 
+	test('closes by the state it answers, opened and answered in one write', async () => {
+		expect(await openedOn(`d${ENTER}`)).toEqual(['confirm']);
+		expect(await openedOn(`d${ESCAPE}`)).toEqual(['cancel']);
+	});
+
+	test('keeps both keys on a hint line however narrow', () => {
+		const table = dialogKeys<number>({
+			onConfirm: () => STOP,
+			onCancel: () => STOP,
+		});
+		expect(hintsWithin(table(0), 1)).toEqual([
+			['enter', 'confirms'],
+			['esc', 'cancels'],
+		]);
+	});
+
 	test('frames its title and body over a hint row naming both keys', async () => {
 		const { screen } = await ranOn(ESCAPE);
 		expect(screen).toContain('│ Delete api?');
@@ -222,8 +315,8 @@ describe('a dialog confirms and cancels', () => {
 
 	test('says confirms and cancels where neither is named', () => {
 		const table = dialogKeys<number>({
-			onConfirm: () => undefined,
-			onCancel: () => undefined,
+			onConfirm: () => STOP,
+			onCancel: () => STOP,
 		});
 		expect(hintsOf(table(0))).toEqual([
 			['enter', 'confirms'],
@@ -273,6 +366,23 @@ describe('tabs keep the selected one in view', () => {
 		expect(labelsAt(2, 4)).toBe('tab…');
 	});
 
+	test('draws one … where there is room for one and not two', () => {
+		expect([8, 10].map(width => labelsAt(2, width))).toEqual([
+			'…  tab-3',
+			'…  tab-3',
+		]);
+	});
+
+	test('steps from the tab drawn when at is past the end of a shrunk list', () => {
+		const [binding] = tabsKeys(3)(4);
+		expect(labelsAt(4, THREE, tabs.slice(0, 3))).toBe(
+			labelsAt(2, THREE, tabs.slice(0, 3)),
+		);
+		expect(binding?.act(4, { key: 'right' })).toBe(0);
+		expect(binding?.act(4, { key: 'left' })).toBe(1);
+		expect(binding?.act(-1, { key: 'right' })).toBe(1);
+	});
+
 	test('measures a label by the columns it takes', () => {
 		const wide = ['設定', '履歴', '詳細'].map(label => ({
 			id: label,
@@ -280,7 +390,6 @@ describe('tabs keep the selected one in view', () => {
 			body: null,
 		}));
 		expect(labelsAt(2, 9, wide)).toBe('…  詳細');
-		expect(widest([labelsAt(2, 9, wide)])).toBeLessThanOrEqual(9);
 	});
 
 	test('keeps every line within a width narrower than the body', () => {
