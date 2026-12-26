@@ -2,7 +2,7 @@ import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { padColumns } from '../../core/text.ts';
-import { POINTER } from '../glyphs.ts';
+import { useTheme } from '../theme.tsx';
 
 /** The pointer or its blank, and the space after it. */
 const POINTER_WIDTH = 2;
@@ -34,7 +34,8 @@ export const rowWidth = ({
 /**
  * One row of a list: the pointer when selected, an optional prefix such
  * as a checkbox, the name padded to its column, a dim kind padded to
- * its column, then whatever follows. Selected rows read bold and cyan.
+ * its column, then whatever follows. Selected rows read bold and in
+ * the pointer's colour.
  */
 export function Row({
 	on,
@@ -53,14 +54,15 @@ export function Row({
 	readonly kindWidth?: number;
 	readonly children?: ReactNode;
 }): ReactNode {
+	const { pointer } = useTheme();
 	return (
 		<Box>
 			<Box flexShrink={0}>
 				<Text
 					bold={on}
-					color={on ? 'cyan' : undefined}
+					color={on ? pointer.color : undefined}
 				>
-					{on ? POINTER : ' '} {prefix}
+					{on ? pointer.glyph : ' '} {prefix}
 					{prefix === undefined ? '' : ' '}
 					{padColumns(name, nameWidth)}
 					{kind === undefined ? (

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { renderToString, Text } from 'ink';
+import { Box, renderToString, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { LogFollower } from '../../process/follower.ts';
@@ -13,6 +13,7 @@ import { Notice } from '../atoms/Notice.tsx';
 import { OneLine } from '../atoms/OneLine.tsx';
 import { Pane } from '../atoms/Pane.tsx';
 import { Status } from '../atoms/Status.tsx';
+import { StatusIcon } from '../atoms/StatusIcon.tsx';
 import { Title } from '../atoms/Title.tsx';
 import { ChecklistView } from '../ChecklistView.tsx';
 import { Frame } from '../Frame.tsx';
@@ -28,6 +29,8 @@ import { QueryLine } from '../molecules/QueryLine.tsx';
 import { Row } from '../molecules/Row.tsx';
 import { StatusRow } from '../molecules/StatusRow.tsx';
 import { PickView } from '../PickView.tsx';
+import { ThemeScope } from '../theme.tsx';
+import type { PartialTheme } from '../theme.tsx';
 
 /** The columns every scene is drawn at. */
 const COLUMNS = 80;
@@ -52,6 +55,26 @@ const TEN = Array.from({ length: 10 }, (_, at) => `line ${at}`);
 
 /** Seven sources, so the seventh takes the first one's colour again. */
 const SOURCES = ['api', 'web', 'db', 'cache', 'queue', 'mail', 'cron'];
+
+/**
+ * A theme that sets the `failed` tone and the pointed row's colour
+ * alone.
+ */
+export const OVERRIDE: PartialTheme = {
+	looks: { failed: { glyph: '!', color: 'magenta' } },
+	pointer: { color: 'blue' },
+};
+
+/** Two themes that differ in every token a `Marked` draws. */
+export const FIRST: PartialTheme = {
+	looks: { failed: { glyph: '1', color: 'magenta' } },
+	pointer: { glyph: '>', color: 'blue' },
+};
+
+export const SECOND: PartialTheme = {
+	looks: { failed: { glyph: '2', color: 'green' } },
+	pointer: { glyph: '*', color: 'yellow' },
+};
 
 const nothing = (): undefined => undefined;
 
@@ -86,6 +109,22 @@ const logViewer = (logs: LogFollower): ReactNode => (
 		sub='every run'
 		onBack={nothing}
 	/>
+);
+
+const statusRow = (): ReactNode => (
+	<StatusRow
+		on
+		name='api'
+		nameWidth={5}
+		kind='worker'
+		kindWidth={8}
+		tone='failed'
+		state='down'
+		stateWidth={6}
+		bright
+	>
+		exited 1
+	</StatusRow>
 );
 
 /** What existed before the theme, each drawn as a program draws it. */
@@ -206,21 +245,7 @@ const BEFORE: Readonly<Record<string, () => ReactNode>> = {
 			kindWidth={8}
 		/>
 	),
-	'StatusRow on': () => (
-		<StatusRow
-			on
-			name='api'
-			nameWidth={5}
-			kind='worker'
-			kindWidth={8}
-			tone='failed'
-			state='down'
-			stateWidth={6}
-			bright
-		>
-			exited 1
-		</StatusRow>
-	),
+	'StatusRow on': () => statusRow(),
 	'StatusRow off': () => (
 		<StatusRow
 			on={false}
@@ -302,19 +327,89 @@ const BEFORE: Readonly<Record<string, () => ReactNode>> = {
 		}),
 };
 
+/** What `OVERRIDE` sets, and beside it what it leaves to the default. */
+const OVERRIDDEN: Readonly<Record<string, () => ReactNode>> = {
+	Status: () => (
+		<Status
+			tone='failed'
+			label='down'
+		/>
+	),
+	StatusRow: statusRow,
+	PointedWindow: () => (
+		<PointedWindow
+			lines={['one', 'two']}
+			at={1}
+			height={4}
+			empty='nothing'
+		/>
+	),
+	StatusIcon: () => <StatusIcon tone='failed' />,
+	'Status of a tone left out': () => (
+		<Status
+			tone='ready'
+			label='up'
+		/>
+	),
+	'Notice of a colour left out': () => <Notice text='late' />,
+};
+
+const ICONS: Readonly<Record<string, () => ReactNode>> =
+	Object.fromEntries(
+		TONES.map(tone => [tone, () => <StatusIcon tone={tone} />]),
+	);
+
+/** A pointed row and a failed icon: what `FIRST` and `SECOND` set. */
+const marked = (): ReactNode => (
+	<Row
+		on
+		name='api'
+		nameWidth={3}
+	>
+		<StatusIcon tone='failed' />
+	</Row>
+);
+
+/** Two scopes and a component under neither, on one screen. */
+const SCOPED: Readonly<Record<string, () => ReactNode>> = {
+	'two scopes and none': () => (
+		<Box flexDirection='column'>
+			<ThemeScope theme={FIRST}>{marked()}</ThemeScope>
+			<ThemeScope theme={SECOND}>{marked()}</ThemeScope>
+			{marked()}
+		</Box>
+	),
+};
+
 const drawn = (
 	scenes: Readonly<Record<string, () => ReactNode>>,
+	theme?: PartialTheme,
 ): Record<string, string> =>
 	Object.fromEntries(
 		Object.entries(scenes).map(([name, scene]) => [
 			name,
-			renderToString(scene(), { columns: COLUMNS }),
+			renderToString(
+				theme === undefined ? (
+					scene()
+				) : (
+					<ThemeScope theme={theme}>{scene()}</ThemeScope>
+				),
+				{ columns: COLUMNS },
+			),
 		]),
 	);
 
 /** Every scene's drawing, by the scenes' group and then its name. */
 export interface Drawings {
+	/** What existed before the theme, under no scope. */
 	readonly before: Readonly<Record<string, string>>;
+	/** The same scenes under a scope whose theme sets nothing. */
+	readonly unset: Readonly<Record<string, string>>;
+	/** Under `OVERRIDE`. */
+	readonly overridden: Readonly<Record<string, string>>;
+	/** A `StatusIcon` per tone, under no scope. */
+	readonly icons: Readonly<Record<string, string>>;
+	readonly scoped: Readonly<Record<string, string>>;
 }
 
 /**
@@ -332,6 +427,12 @@ export function drawings(): Drawings {
 }
 
 if (import.meta.main) {
-	const all: Drawings = { before: drawn(BEFORE) };
+	const all: Drawings = {
+		before: drawn(BEFORE),
+		unset: drawn(BEFORE, {}),
+		overridden: drawn(OVERRIDDEN, OVERRIDE),
+		icons: drawn(ICONS),
+		scoped: drawn(SCOPED),
+	};
 	console.log(JSON.stringify(all));
 }
