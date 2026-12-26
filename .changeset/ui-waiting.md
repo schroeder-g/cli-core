@@ -1,0 +1,5 @@
+---
+'@four7/cli-core': minor
+---
+
+`/ui` draws what a screen shows while it waits, and a numbered list. `Spinner` is a turning mark, every one on a screen at the same frame; with `animate={false}` it is the theme's `busy` glyph, still. `LoadingState` is a spinner and its `label` on one row, cut at the edge, then the whole seconds of `elapsed`, given in milliseconds. `OrderedList` numbers its `items`, the numbers right-aligned to the widest, and a list nested under an item counts from 1 again under that item's label.
