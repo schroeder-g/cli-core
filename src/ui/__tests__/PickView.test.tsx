@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { drive, matching, open, shown } from '../../testing/index.ts';
-import type { Step, TerminalOutput } from '../../testing/index.ts';
+import { matching, shown } from '../../testing/index.ts';
 import { POINTER } from '../glyphs.ts';
-import type { Kept, PickRow, PickViewProps } from '../PickView.tsx';
-import { pickView, presentView } from '../screen.ts';
-import type { Exit } from '../screen.ts';
+import type { Kept, PickRow } from '../PickView.tsx';
+import { pickView } from '../screen.ts';
+import { drawing, frameFrom, pickingOver } from './fuzzy-scenes.tsx';
 
 const ENTER = '\r';
 
@@ -40,43 +39,15 @@ const lateBy =
 		};
 	};
 
-/** The terminal the last view opened draws on. */
-const drawing: { screen?: TerminalOutput } = {};
+/** Drives the pick view over `ROWS`, or `props`' rows. */
+const picked = pickingOver(pickView, {
+	title: TITLE,
+	sub: 'which note',
+	header: ['note', 'about'],
+	rows: ROWS,
+});
 
-/**
- * Opens the pick view over `ROWS`, or `props`' rows, and drives it; the
- * result is the word picked, or undefined once cancelled.
- */
-const picked = async (
-	steps: readonly Step[],
-	props: Partial<PickViewProps> = {},
-	size?: { readonly rows?: number; readonly columns?: number },
-) =>
-	drive(
-		open((stdin, stderr): Promise<string | undefined> => {
-			drawing.screen = stderr;
-			return presentView({
-				io: { stdin, stdout: stderr, stderr },
-				refusal: 'needs a terminal',
-				view: pickView,
-				props: (exit: Exit<string | undefined>) => ({
-					title: TITLE,
-					sub: 'which note',
-					header: ['note', 'about'],
-					rows: ROWS,
-					onPick: word => exit.done(word),
-					onCancel: () => exit.done(undefined),
-					...props,
-				}),
-				onStderr: true,
-			});
-		}, size),
-		steps,
-	);
-
-/** The last frame drawn, from its title on. */
-const lastFrame = (screen: string): string =>
-	screen.slice(screen.lastIndexOf(TITLE));
+const lastFrame = frameFrom(TITLE);
 
 /** The word the frame's pointer is on. */
 const pointedAt = (frame: string): string | undefined =>
@@ -173,6 +144,20 @@ describe('the pick view', () => {
 		expect(lastFrame(screen)).toMatch(
 			/▸ delta  the fourth\n {2}alpha  the first\n {2}gamma  the third\n\n/,
 		);
+	});
+
+	test('a word an order names twice is drawn at its first place', async () => {
+		const { result } = await picked(
+			[matching(/▸ alpha/, ENTER, lastFrame)],
+			{
+				initial: 'a',
+				keptBy: () => ({
+					words: new Set(['alpha', 'delta']),
+					order: ['alpha', 'delta', 'alpha'],
+				}),
+			},
+		);
+		expect(result).toBe('alpha');
 	});
 
 	test('draws the words, the title and the query with their hidden characters written out, and picks the word as it is', async () => {
