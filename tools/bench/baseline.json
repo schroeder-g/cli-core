@@ -1,0 +1,10 @@
+{
+	"frame_ms_p50": 7.41,
+	"frame_ms_p95": 10.1,
+	"bytes_per_frame": 20003,
+	"frames": 200,
+	"columns": 200,
+	"rows": 120,
+	"lines": 10000,
+	"bun": "1.4.5"
+}
