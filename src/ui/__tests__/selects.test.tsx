@@ -25,8 +25,21 @@ import { MultiSelect } from '../MultiSelect.tsx';
 import { presentView } from '../screen.ts';
 import type { Exit } from '../screen.ts';
 import { Select } from '../Select.tsx';
+import { inColor } from './in-color.tsx';
 
 const DOWN_KEY = '\u001b[B';
+
+const BOLD = '\u001b[1m';
+
+const DIM = '\u001b[2m';
+
+const DIM_OFF = '\u001b[22m';
+
+const GREEN = '\u001b[32m';
+
+const CYAN = '\u001b[36m';
+
+const COLOR_OFF = '\u001b[39m';
 
 const UP: KeyPress = { key: 'up' };
 
@@ -728,6 +741,27 @@ describe('MultiSelect', () => {
 			shown('pick at most 2: unpick one first', '\r'),
 		]);
 		expect(done.result).toEqual(['a', 'b']);
+	});
+});
+
+describe('a select in colour', () => {
+	test('draws the pointed option bold in the pointer colour, a disabled one dim and a chosen one marked', () => {
+		const { selects } = inColor(
+			Bun.resolveSync('./selects-scenes.tsx', import.meta.dir),
+		);
+		expect(selects?.['select']?.split('\n')).toEqual([
+			`${BOLD}${CYAN}▸ Apple${COLOR_OFF}${DIM_OFF}`,
+			`${DIM}  Banana${DIM_OFF}`,
+			'  Cherry',
+		]);
+		// The mark's blank is drawn in the mark's colour, so the codes nest.
+		const [apple, banana, cherry] =
+			selects?.['multi-select']?.split('\n') ?? [];
+		expect(apple).toStartWith(`${BOLD}${CYAN}▸ `);
+		expect(apple).toEndWith(` Apple${COLOR_OFF}${DIM_OFF}`);
+		expect(banana).toStartWith(`${DIM}  `);
+		expect(banana).toEndWith(` Banana${DIM_OFF}`);
+		expect(cherry).toBe(`  ${GREEN}✓${COLOR_OFF} Cherry`);
 	});
 });
 
