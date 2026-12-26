@@ -245,6 +245,12 @@ const fieldTable: KeyTable<string> = value => [
 	{ keys: ['!'], does: 'stops', act: () => STOP },
 	{ keys: ['~'], does: 'waits', act: () => WAIT },
 	{
+		keys: ['home'],
+		does: 'to its start',
+		shown: 'never',
+		act: now => now,
+	},
+	{
 		keys: ['typed'],
 		does: 'types',
 		act: (now: string, press: KeyPress) =>
@@ -252,7 +258,10 @@ const fieldTable: KeyTable<string> = value => [
 	},
 ];
 
-/** A screen holding the field, binding enter and esc itself as well. */
+/**
+ * A screen holding the field, binding enter and esc itself as well,
+ * each hidden while the field takes it.
+ */
 const formTable: KeyTable<Form> = form => [
 	...keysOver(
 		fieldTable,
@@ -262,11 +271,13 @@ const formTable: KeyTable<Form> = form => [
 	{
 		keys: ['enter'],
 		does: 'sends',
+		shown: 'never',
 		act: now => ({ ...now, sent: now.sent + 1 }),
 	},
 	{
 		keys: ['esc'],
 		does: 'leaves',
+		shown: form.name === '' ? 'line' : 'never',
 		act: now => ({ ...now, left: true }),
 	},
 ];
@@ -279,15 +290,22 @@ describe('keysOver', () => {
 			held: [],
 		});
 		expect(
-			dispatchKeys(formTable, { ...FORM, name: 'a' }, [ESC]).state,
-		).toEqual(FORM);
-		expect(dispatchKeys(formTable, FORM, [ESC]).state).toEqual({
-			...FORM,
-			left: true,
-		});
-		expect(
 			dispatchKeys(formTable, FORM, [text('a'), ESC, ESC]).state,
 		).toEqual({ ...FORM, left: true });
+	});
+
+	test('acts on the state each press is handed, where the bindings are built once for a burst', () => {
+		const bindings = formTable(FORM);
+		expect(
+			dispatchKeys(() => bindings, FORM, [ESC, text('a'), text('b')])
+				.state,
+		).toEqual({ name: 'ab', sent: 0, left: true });
+	});
+
+	test("answers the screen's state as it is where a component's key changes nothing", () => {
+		expect(dispatchKeys(formTable, FORM, [{ key: 'home' }]).state).toBe(
+			FORM,
+		);
 	});
 
 	test("passes a component's STOP and WAIT through unchanged", () => {
@@ -314,7 +332,11 @@ describe('keysOver', () => {
 			['!', 'stops'],
 			['~', 'waits'],
 			['type', 'types'],
-			['enter', 'sends'],
+		]);
+		expect(hintsOf(formTable(FORM))).toEqual([
+			['!', 'stops'],
+			['~', 'waits'],
+			['type', 'types'],
 			['esc', 'leaves'],
 		]);
 		expect(helpOf(composed)[0]).toEqual(['⏎', 'keeps the name typed']);

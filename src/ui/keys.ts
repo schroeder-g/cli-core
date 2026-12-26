@@ -161,8 +161,16 @@ export function dispatchKeys<S>(
 /**
  * A component's table as rows of the screen holding it: each binding
  * acts on the part `get` reads and answers the state `set` puts it back
- * in, a STOP or a WAIT as it is. A screen lists them before its own, so
- * the component takes a key both name.
+ * in, the state as it is where the part is the one it read, a STOP or a
+ * WAIT as it is.
+ *
+ * A screen lists them before its own,
+ * `...keysOver(table, (now: Screen) => now.part, set)(state)`, the
+ * getter's parameter typed, since nothing else there names the screen's
+ * state. The component takes a key both name, and every character where
+ * it binds `typed`; the screen's own row for such a key still shows, so
+ * the screen sets its `shown` to `never` in the states the component
+ * takes the key.
  */
 export const keysOver =
 	<S, C>(
@@ -174,10 +182,11 @@ export const keysOver =
 		table(get(state)).map(({ act, ...named }) => ({
 			...named,
 			act: (now, press) => {
-				const next = act(get(now), press);
+				const part = get(now);
+				const next = act(part, press);
 				if (next === STOP) return STOP;
 				if (next === WAIT) return WAIT;
-				return set(now, next);
+				return Object.is(next, part) ? now : set(now, next);
 			},
 		}));
 
