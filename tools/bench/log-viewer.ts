@@ -7,7 +7,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
+import { mean, percentile as ranked, round } from 'es-toolkit/math';
+
+import { messageOf } from '../../src/core/errors.ts';
 import { LogFollower } from '../../src/process/follower.ts';
 import { open } from '../../src/testing/screen.ts';
 import {
@@ -43,6 +47,12 @@ const SETTLE_MS = 50;
 
 const FRAME_TIMEOUT_MS = 4000;
 
+/** How long a view has to end on q. */
+const QUIT_GRACE_MS = 2000;
+
+/** The screen's tail a missing frame shows. */
+const TAIL = 800;
+
 /** Where Ink begins and ends each frame it writes. */
 const FRAME_START = '\u001b[?2026h';
 
@@ -50,7 +60,13 @@ const FRAME_END = '\u001b[?2026l';
 
 const BASELINE = join(import.meta.dir, 'baseline.json');
 
-interface Measure {
+const USAGE = `usage: log-viewer.ts [--check-spread | --against <file>]
+  (no flag)         measures once; writes baseline.json beside the script if absent
+  --check-spread    ${ROUNDS} rounds; exits 1 when their medians differ by ${SPREAD * 100}% or more
+  --against <file>  ${ROUNDS} rounds; exits 1 when the median p95 is over ${TARGET_MS} ms or
+                    bytes_per_frame is over the file's, 2 when the file is unusable`;
+
+export interface Measure {
 	readonly frame_ms_p50: number;
 	readonly frame_ms_p95: number;
 	readonly bytes_per_frame: number;
@@ -62,8 +78,8 @@ interface Measure {
 }
 
 /**
- * Waits out `SETTLE_MS` with the loop kept turning: with a sleep in its
- * place the rounds' medians would not stay within `SPREAD`.
+ * Waits out `SETTLE_MS` spinning, not sleeping: on a loaded M2 Max,
+ * rounds that slept failed the spread check more often.
  */
 async function settle(): Promise<void> {
 	const until = performance.now() + SETTLE_MS;
@@ -76,10 +92,8 @@ export function percentile(
 	values: readonly number[],
 	at: number,
 ): number {
-	const sorted = values.toSorted((a, b) => a - b);
-	const value = sorted[Math.max(0, Math.ceil(at * sorted.length) - 1)];
-	if (value === undefined) throw new Error('no values');
-	return value;
+	if (values.length === 0) throw new Error('no values');
+	return ranked(values, at * 100);
 }
 
 /** The bytes of each whole frame in `raw`, its markers included. */
@@ -97,6 +111,49 @@ export const frameBytes = (raw: string): number[] =>
 						),
 					];
 		});
+
+/**
+ * The bytes of the one frame a key drew, so time and bytes share a
+ * unit.
+ */
+export function keyFrame(raw: string): number {
+	const [bytes, ...more] = frameBytes(raw);
+	if (bytes === undefined || more.length > 0)
+		throw new Error(
+			`a key drew ${frameBytes(raw).length} frames; the measure takes one`,
+		);
+	return bytes;
+}
+
+/** Whether the rounds' medians lie within `SPREAD` of the lowest. */
+export function spreadOk(medians: readonly number[]): boolean {
+	const lowest = Math.min(...medians);
+	return (Math.max(...medians) - lowest) / lowest < SPREAD;
+}
+
+export function withinTarget(
+	now: Pick<Measure, 'frame_ms_p95' | 'bytes_per_frame'>,
+	baseline: Pick<Measure, 'bytes_per_frame'>,
+): boolean {
+	return (
+		now.frame_ms_p95 <= TARGET_MS
+		&& now.bytes_per_frame <= baseline.bytes_per_frame
+	);
+}
+
+/** The baseline `text` holds; throws unless it measured this workload. */
+export function baselineOf(text: string): Measure {
+	const read = JSON.parse(text) as Partial<Measure> | null;
+	if (!Number.isFinite(read?.bytes_per_frame))
+		throw new Error('it holds no bytes_per_frame');
+	const workload = { columns: COLUMNS, rows: ROWS, lines: LINES };
+	for (const [field, ours] of Object.entries(workload)) {
+		const theirs = read?.[field as keyof typeof workload];
+		if (theirs !== ours)
+			throw new Error(`its ${field} is ${theirs}, this run's ${ours}`);
+	}
+	return read as Measure;
+}
 
 const logLine = (source: string, at: number): string => {
 	const level =
@@ -134,7 +191,11 @@ async function scroll(
 	let written = '';
 	let framed: (() => void) | undefined;
 
-	const { input, pending } = open(
+	const {
+		input,
+		out: screen,
+		pending,
+	} = open(
 		(stdin, out) => {
 			const write = out.write.bind(out) as (
 				...args: unknown[]
@@ -164,10 +225,12 @@ async function scroll(
 	const frameAfter = async (act: () => void): Promise<number> => {
 		const { promise, resolve, reject } =
 			Promise.withResolvers<number>();
-		const timer = setTimeout(
-			() => reject(new Error('no frame was drawn')),
-			FRAME_TIMEOUT_MS,
-		);
+		const timer = setTimeout(() => {
+			const tail = stripVTControlCharacters(screen.text()).slice(-TAIL);
+			reject(
+				new Error(`no frame was drawn; the screen reads:\n${tail}`),
+			);
+		}, FRAME_TIMEOUT_MS);
 		const start = performance.now();
 		framed = () => resolve(performance.now() - start);
 		act();
@@ -181,36 +244,45 @@ async function scroll(
 
 	const times: number[] = [];
 	const bytes: number[] = [];
-	await frameAfter(() => {});
-	await settle();
-	for (let step = 0; step < WARM_UP + STEPS; step++) {
-		written = '';
-		const time = await frameAfter(() => input.write('k'));
+	try {
+		await frameAfter(() => {});
 		await settle();
-		if (step < WARM_UP) continue;
-		times.push(time);
-		bytes.push(...frameBytes(written));
+		for (let step = 0; step < WARM_UP + STEPS; step++) {
+			written = '';
+			const time = await frameAfter(() => input.write('k'));
+			await settle();
+			if (step < WARM_UP) continue;
+			times.push(time);
+			bytes.push(keyFrame(written));
+		}
+	} finally {
+		input.write('q');
+		await Promise.race([pending, Bun.sleep(QUIT_GRACE_MS)]);
 	}
-	input.write('q');
-	await pending;
 	return { times, bytes };
 }
 
-const hundredths = (value: number): number =>
-	Math.round(value * 100) / 100;
-
 async function measure(): Promise<Measure> {
 	const dir = mkdtempSync(join(tmpdir(), 'cli-core-bench-'));
+
+	const remove = () => rmSync(dir, { recursive: true, force: true });
+
+	// A signal skips `finally`.
+	const interrupted = () => {
+		remove();
+		process.exit(130);
+	};
+
+	process.once('SIGINT', interrupted);
+	process.once('SIGTERM', interrupted);
 	try {
 		const logs = follower(dir);
 		try {
 			const { times, bytes } = await scroll(logs);
 			return {
-				frame_ms_p50: hundredths(percentile(times, 0.5)),
-				frame_ms_p95: hundredths(percentile(times, 0.95)),
-				bytes_per_frame: Math.round(
-					bytes.reduce((sum, one) => sum + one, 0) / bytes.length,
-				),
+				frame_ms_p50: round(percentile(times, 0.5), 2),
+				frame_ms_p95: round(percentile(times, 0.95), 2),
+				bytes_per_frame: Math.round(mean(bytes)),
 				frames: bytes.length,
 				columns: COLUMNS,
 				rows: ROWS,
@@ -221,58 +293,90 @@ async function measure(): Promise<Measure> {
 			logs.close();
 		}
 	} finally {
-		rmSync(dir, { recursive: true, force: true });
+		process.removeListener('SIGINT', interrupted);
+		process.removeListener('SIGTERM', interrupted);
+		remove();
 	}
 }
 
+async function rounds(): Promise<Measure[]> {
+	const measured: Measure[] = [];
+	for (let at = 0; at < ROUNDS; at++) measured.push(await measure());
+	return measured;
+}
+
 async function checkSpread(): Promise<number> {
-	const rounds: Measure[] = [];
-	for (let round = 0; round < ROUNDS; round++)
-		rounds.push(await measure());
-	const medians = rounds.map(round => round.frame_ms_p50);
-	const lowest = Math.min(...medians);
-	if ((Math.max(...medians) - lowest) / lowest < SPREAD) {
+	const measured = await rounds();
+	if (spreadOk(measured.map(one => one.frame_ms_p50))) {
 		console.log('spread_ok');
 		return 0;
 	}
-	for (const round of rounds) console.log(JSON.stringify(round));
+	for (const one of measured) console.log(JSON.stringify(one));
 	return 1;
 }
 
 async function against(file: string): Promise<number> {
-	const baseline = JSON.parse(readFileSync(file, 'utf8')) as Measure;
-	const now = await measure();
-	if (
-		now.frame_ms_p95 <= TARGET_MS
-		&& now.bytes_per_frame <= baseline.bytes_per_frame
-	) {
+	let baseline: Measure;
+	try {
+		baseline = baselineOf(readFileSync(file, 'utf8'));
+	} catch (error) {
+		console.error(`unusable baseline ${file}: ${messageOf(error)}`);
+		return 2;
+	}
+	const measured = await rounds();
+
+	const middle = (field: 'frame_ms_p50' | 'frame_ms_p95') =>
+		percentile(
+			measured.map(one => one[field]),
+			0.5,
+		);
+
+	const now: Measure = {
+		...(measured[0] as Measure),
+		frame_ms_p50: middle('frame_ms_p50'),
+		frame_ms_p95: middle('frame_ms_p95'),
+		bytes_per_frame: Math.max(
+			...measured.map(one => one.bytes_per_frame),
+		),
+	};
+	if (withinTarget(now, baseline)) {
 		console.log('within_target');
 		return 0;
 	}
-	console.log(JSON.stringify(now));
-	console.log(JSON.stringify(baseline));
+	console.log(`now      ${JSON.stringify(now)}`);
+	console.log(`baseline ${JSON.stringify(baseline)}`);
+	console.log(
+		`rounds' p95 ${measured.map(one => one.frame_ms_p95).join(' ')}, limit ${TARGET_MS}`,
+	);
 	return 1;
 }
 
 async function record(): Promise<number> {
 	const now = await measure();
 	console.log(JSON.stringify(now));
-	if (!existsSync(BASELINE))
+	if (!existsSync(BASELINE)) {
 		writeFileSync(BASELINE, `${JSON.stringify(now, null, '\t')}\n`);
+		console.error(`wrote ${BASELINE}`);
+	}
 	return 0;
 }
 
 async function main(args: readonly string[]): Promise<number> {
-	// Ink's colours, and so the bytes, would otherwise follow the shell the
-	// benchmark runs in. Set before Ink loads, which is when a view opens.
+	// Pinned before Ink and React load, which is when a view opens: else
+	// the bytes follow the shell's colours and the times React's build.
 	process.env.FORCE_COLOR = '3';
+	process.env.NODE_ENV = 'development';
 	const [flag, file] = args;
-	if (flag === undefined) return record();
-	if (flag === '--check-spread') return checkSpread();
-	if (flag === '--against' && file !== undefined) return against(file);
-	console.error(
-		'usage: log-viewer.ts [--check-spread | --against <file>]',
-	);
+	if (args.length === 0) return record();
+	if (args.length === 1 && flag === '--check-spread')
+		return checkSpread();
+	if (args.length === 2 && flag === '--against' && file !== undefined)
+		return against(file);
+	if (args.length === 1 && (flag === '--help' || flag === '-h')) {
+		console.log(USAGE);
+		return 0;
+	}
+	console.error(USAGE);
 	return 2;
 }
 
