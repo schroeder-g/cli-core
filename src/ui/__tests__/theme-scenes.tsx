@@ -6,9 +6,11 @@ import { Box, renderToString, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { LogFollower } from '../../process/follower.ts';
+import { Byline } from '../atoms/Byline.tsx';
 import { Checkbox } from '../atoms/Checkbox.tsx';
 import { Hints } from '../atoms/Hints.tsx';
 import { Link } from '../atoms/Link.tsx';
+import { ListItem } from '../atoms/ListItem.tsx';
 import { Notice } from '../atoms/Notice.tsx';
 import { OneLine } from '../atoms/OneLine.tsx';
 import { Pane } from '../atoms/Pane.tsx';
@@ -381,6 +383,42 @@ const SCOPED: Readonly<Record<string, () => ReactNode>> = {
 	),
 };
 
+/** What the drawing atoms draw in a colour or dim. */
+const DRAWING: Readonly<Record<string, () => ReactNode>> = {
+	byline: () => <Byline parts={['one', 'two']} />,
+	'item pointed': () => (
+		<ListItem
+			label='api'
+			pointed
+		/>
+	),
+	'item selected': () => (
+		<ListItem
+			label='api'
+			selected
+		/>
+	),
+	'item disabled': () => (
+		<ListItem
+			label='api'
+			disabled
+		/>
+	),
+	'item described': () => (
+		<ListItem
+			label='api'
+			description='the server'
+		/>
+	),
+	'item pointed and selected': () => (
+		<ListItem
+			label='api'
+			pointed
+			selected
+		/>
+	),
+};
+
 const drawn = (
 	scenes: Readonly<Record<string, () => ReactNode>>,
 	theme?: PartialTheme,
@@ -410,6 +448,8 @@ export interface Drawings {
 	/** A `StatusIcon` per tone, under no scope. */
 	readonly icons: Readonly<Record<string, string>>;
 	readonly scoped: Readonly<Record<string, string>>;
+	/** The drawing atoms, under no scope. */
+	readonly drawing: Readonly<Record<string, string>>;
 }
 
 /**
@@ -433,6 +473,7 @@ if (import.meta.main) {
 		overridden: drawn(OVERRIDDEN, OVERRIDE),
 		icons: drawn(ICONS),
 		scoped: drawn(SCOPED),
+		drawing: drawn(DRAWING),
 	};
 	console.log(JSON.stringify(all));
 }
