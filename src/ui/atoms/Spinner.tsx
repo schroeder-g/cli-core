@@ -1,7 +1,9 @@
-import { Text, useAnimation } from 'ink';
-import { useEffect, useSyncExternalStore } from 'react';
+import { Text, useAnimation, useIsScreenReaderEnabled } from 'ink';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { ExternalStore } from '../../core/store.ts';
+import { useStore } from '../hooks/useStore.ts';
 import { useTheme } from '../theme.tsx';
 import { StatusIcon } from './StatusIcon.tsx';
 
@@ -9,51 +11,67 @@ const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '
 
 const INTERVAL = 80;
 
-/** What redraws each turning spinner. */
-const turning = new Set<() => void>();
+interface Shared {
+	/** The frame every turning spinner draws. */
+	readonly frame: number;
+	/** The spinner whose ticks move the frame on. */
+	readonly ticker: symbol | undefined;
+}
 
 /**
- * The frame every turning spinner draws. Ink counts a spinner's ticks
- * from its own mount, so two mounted apart would differ by those.
+ * One frame for every turning spinner. Ink counts a spinner's ticks
+ * from its own mount, so one alone ticks for all of them.
  */
-let shared = 0;
+class SpinnerClock extends ExternalStore<Shared> {
+	readonly #turning = new Set<symbol>();
 
-const sharedFrame = (): number => shared;
-
-const follow = (redraw: () => void): (() => void) => {
-	turning.add(redraw);
-	return () => {
-		turning.delete(redraw);
-		if (turning.size === 0) shared = 0;
+	/** Adds a spinner; the function returned takes it out again. */
+	readonly join = (spinner: symbol): (() => void) => {
+		this.#turning.add(spinner);
+		this.#show(this.snapshot().frame);
+		return () => {
+			this.#turning.delete(spinner);
+			this.#show(this.snapshot().frame);
+		};
 	};
-};
 
-/** Moves every spinner on, once however many tick in one interval. */
-function advance(): void {
-	const next = Math.floor(performance.now() / INTERVAL);
-	if (next === shared) return;
-	shared = next;
-	for (const redraw of turning) redraw();
+	readonly advance = (): void => {
+		this.#show(this.snapshot().frame + 1);
+	};
+
+	#show(frame: number): void {
+		const [ticker] = this.#turning;
+		this.publish({ frame, ticker });
+	}
 }
+
+const clock = new SpinnerClock({ frame: 0, ticker: undefined });
 
 function Turning(): ReactNode {
 	const { color } = useTheme().looks.busy;
-	const { frame } = useAnimation({ interval: INTERVAL });
+	const [self] = useState(() => Symbol('spinner'));
+	const { frame, ticker } = useStore(clock);
+	useEffect(() => clock.join(self), [self]);
+	const { frame: ticks } = useAnimation({
+		interval: INTERVAL,
+		isActive: ticker === self,
+	});
 	useEffect(() => {
-		if (frame > 0) advance();
-	}, [frame]);
-	const drawn = useSyncExternalStore(follow, sharedFrame, sharedFrame);
-	return <Text color={color}>{FRAMES[drawn % FRAMES.length]}</Text>;
+		if (ticks > 0) clock.advance();
+	}, [ticks]);
+	return <Text color={color}>{FRAMES[frame % FRAMES.length]}</Text>;
 }
 
 /**
- * A turning mark, every one on a screen at the same frame. With
- * `animate` off it is the `busy` tone's glyph, still.
+ * A turning mark, every one on a screen at the same frame. `animate` is
+ * on by default; off, it is the `busy` tone's glyph, still. Under a
+ * screen reader it draws nothing and does not turn.
  */
 export function Spinner({
 	animate = true,
 }: {
 	readonly animate?: boolean;
 }): ReactNode {
+	if (useIsScreenReaderEnabled()) return null;
 	return animate ? <Turning /> : <StatusIcon tone='busy' />;
 }

@@ -19,14 +19,17 @@ export function OrderedList({
 }): ReactNode {
 	const width = `${items.length}.`.length;
 	return (
-		<Box flexDirection='column'>
+		<Box
+			flexDirection='column'
+			flexShrink={0}
+		>
 			{items.map(({ label, items: nested }, at) => (
 				<Box
 					key={`${at} ${label}`}
 					flexDirection='column'
 				>
 					<Text wrap='truncate-end'>
-						{`${`${at + 1}.`.padStart(width)} ${label}`}
+						{`${`${at + 1}.`.padStart(width)} ${label.replace(/[\r\n]+/g, ' ')}`}
 					</Text>
 					{nested === undefined ? null : (
 						<Box
