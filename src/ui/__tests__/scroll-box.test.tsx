@@ -2,19 +2,21 @@ import { describe, expect, test } from 'bun:test';
 import { stripVTControlCharacters } from 'node:util';
 
 import { renderToString, Text } from 'ink';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { drive, open, shown } from '../../testing/index.ts';
+import type { Driven, Step } from '../../testing/index.ts';
 import { useKeyed } from '../hooks/useKeyed.ts';
 import {
 	scrolledTo,
 	scrollKeys,
+	useScroll,
 	windowOf,
 } from '../hooks/useScroll.ts';
 import type { Scroll } from '../hooks/useScroll.ts';
 import { dispatchKeys, helpOf, hintsOf, STOP } from '../keys.ts';
-import type { KeyPress } from '../keys.ts';
+import type { Binding, KeyPress } from '../keys.ts';
 import { ScrollBox } from '../molecules/ScrollBox.tsx';
 import { presentView } from '../screen.ts';
 import type { Exit } from '../screen.ts';
@@ -104,69 +106,124 @@ const Marked = memo(function Marked({
 	);
 });
 
-/** MANY counted rows in a box HEIGHT tall, its keys scrolling it. */
+/** A box over a pointed scroll, the row `windowOf` points at marked. */
+function pointedBox(
+	scroll: Scroll,
+	count = COUNT,
+	height = HEIGHT,
+): string[] {
+	const { at } = windowOf(scroll, count, height);
+	return linesOf(
+		<ScrollBox
+			count={count}
+			height={height}
+			scroll={scroll}
+			rowOf={index => (
+				<Text wrap='truncate-end'>
+					{`${index === at ? '>' : ' '} row ${index}`}
+				</Text>
+			)}
+			keyOf={keyOf}
+		/>,
+	);
+}
+
+const markedFrom = (from: number, size: number, at: number): string[] =>
+	Array.from(
+		{ length: size },
+		(_, row) => `${from + row === at ? '>' : ' '} row ${from + row}`,
+	);
+
+interface Ending {
+	readonly onEnd: () => void;
+}
+
+const quits = <S,>(onEnd: () => void): Binding<S> => ({
+	keys: ['q'],
+	does: 'quits',
+	act: () => {
+		onEnd();
+		return STOP;
+	},
+});
+
+/**
+ * MANY rows in a box HEIGHT tall under its own hook: counted rows from
+ * one row function, or, pointed, rows marked by a row function that
+ * changes with each move, as a select's does.
+ */
 function Scrolling({
 	onEnd,
-}: {
-	readonly onEnd: () => void;
-}): ReactNode {
-	const [scroll] = useKeyed<Scroll>(TOP, now => [
-		...scrollKeys(MANY, HEIGHT)(now),
-		{
-			keys: ['q'],
-			does: 'quits',
-			act: () => {
-				onEnd();
-				return STOP;
-			},
-		},
-	]);
+	pointed,
+}: Ending & { readonly pointed: boolean }): ReactNode {
+	const [scroll] = useScroll(
+		MANY,
+		HEIGHT,
+		pointed ? { top: 0, at: 0 } : TOP,
+	);
+	useKeyed(0, () => [quits<number>(onEnd)]);
 	return (
 		<ScrollBox
 			count={MANY}
 			height={HEIGHT}
 			scroll={scroll}
-			rowOf={countedRow}
+			rowOf={
+				pointed
+					? index => (
+							<Marked
+								index={index}
+								on={index === scroll.at}
+							/>
+						)
+					: countedRow
+			}
 			keyOf={keyOf}
 		/>
 	);
 }
 
-/**
- * MANY rows, the pointed one marked by a row function that changes with
- * each move, as a select's does.
- */
-function Pointing({
-	onEnd,
-}: {
-	readonly onEnd: () => void;
-}): ReactNode {
-	const [scroll] = useKeyed<Scroll>({ top: 0, at: 0 }, now => [
-		...scrollKeys(MANY, HEIGHT)(now),
-		{
-			keys: ['q'],
-			does: 'quits',
-			act: () => {
-				onEnd();
-				return STOP;
-			},
-		},
+/** A row that says the name it was first drawn with beside its own. */
+function Born({ name }: { readonly name: string }): ReactNode {
+	const [born] = useState(name);
+	return <Text wrap='truncate-end'>{`${name} born ${born}`}</Text>;
+}
+
+/** Named rows keyed by name, `i` putting a new one above them. */
+function Growing({ onEnd }: Ending): ReactNode {
+	const [names] = useKeyed<readonly string[]>(['a', 'b', 'c'], () => [
+		{ keys: ['i'], does: 'inserts', act: now => ['new', ...now] },
+		quits(onEnd),
 	]);
 	return (
 		<ScrollBox
-			count={MANY}
+			count={names.length}
 			height={HEIGHT}
-			scroll={scroll}
-			rowOf={index => (
-				<Marked
-					index={index}
-					on={index === scroll.at}
-				/>
-			)}
-			keyOf={keyOf}
+			scroll={TOP}
+			rowOf={index => <Born name={names[index] ?? ''} />}
+			keyOf={index => names[index] ?? index}
 		/>
 	);
 }
+
+const presented = <P extends Ending>(
+	view: (props: P) => ReactNode,
+	more: Omit<P, 'onEnd'>,
+	steps: readonly Step[],
+): Promise<Driven<number | undefined>> =>
+	drive(
+		open(
+			(stdin, stdout) =>
+				presentView({
+					io: { stdin, stdout, stderr: stdout },
+					refusal: 'needs a terminal',
+					view: () => Promise.resolve(view),
+					props: (exit: Exit<number>) =>
+						({ ...more, onEnd: () => exit.done(0) }) as P,
+				}),
+			{ columns: 40, rows: 24 },
+		),
+		steps,
+	);
 
 /** The rows that rendered again since `before`, among those it holds. */
 const renderedAgain = (before: ReadonlyMap<number, number>): number[] =>
@@ -174,59 +231,27 @@ const renderedAgain = (before: ReadonlyMap<number, number>): number[] =>
 		index => (renders.get(index) ?? 0) > (before.get(index) ?? 0),
 	);
 
+/** The renders counted before one ↓, sent once `first` is drawn. */
 async function scrolledOnce(
-	view: (props: { readonly onEnd: () => void }) => ReactNode,
+	pointed: boolean,
 	first: string,
 	second: string,
 ): Promise<ReadonlyMap<number, number>> {
 	renders.clear();
 	let before: ReadonlyMap<number, number> = new Map();
-	await drive(
-		open(
-			(stdin, stdout) =>
-				presentView({
-					io: { stdin, stdout, stderr: stdout },
-					refusal: 'needs a terminal',
-					view: () => Promise.resolve(view),
-					props: (exit: Exit<number>) => ({
-						onEnd: () => exit.done(0),
-					}),
-				}),
-			{ columns: 40, rows: 24 },
-		),
-		[
-			{
-				...shown(first, DOWN_KEY),
-				act: () => {
-					before = new Map(renders);
-				},
+	await presented(Scrolling, { pointed }, [
+		{
+			...shown(first, DOWN_KEY),
+			act: () => {
+				before = new Map(renders);
 			},
-			shown(second, 'q'),
-		],
-	);
+		},
+		shown(second, 'q'),
+	]);
 	return before;
 }
 
 describe('scrollKeys', () => {
-	test('moves the window a row, a page and to either end', () => {
-		expect(pressed(TOP, [DOWN])).toEqual({ top: 1 });
-		expect(pressed(TOP, [DOWN, DOWN, UP])).toEqual({ top: 1 });
-		expect(pressed(TOP, [PAGE_DOWN])).toEqual({ top: 9 });
-		expect(pressed(TOP, [PAGE_DOWN, PAGE_DOWN, PAGE_UP])).toEqual({
-			top: 9,
-		});
-		expect(pressed(TOP, [LAST])).toEqual({ top: 21 });
-		expect(pressed(TOP, [LAST, FIRST])).toEqual(TOP);
-	});
-
-	test('answers the scroll it was handed where a key moves nothing', () => {
-		const bottom = pressed(TOP, [LAST]);
-		for (const press of [UP, PAGE_UP, FIRST])
-			expect(pressed(TOP, [press])).toBe(TOP);
-		for (const press of [DOWN, PAGE_DOWN, LAST])
-			expect(pressed(bottom, [press])).toBe(bottom);
-	});
-
 	test('moves the pointed row where the scroll points, the window following only as far as it must', () => {
 		const pointed: Scroll = { top: 0, at: 0 };
 		expect(pressed(pointed, [DOWN])).toEqual({ top: 0, at: 1 });
@@ -249,7 +274,7 @@ describe('scrollKeys', () => {
 		expect(pressed(last, [DOWN, PAGE_DOWN, LAST])).toBe(last);
 	});
 
-	test('moves the pointed row over rows that all fit, and lists no key where nothing can move', () => {
+	test('moves the pointed row over rows that all fit, and lists no key where none can change the scroll', () => {
 		expect(pressed({ top: 0, at: 0 }, [DOWN], 3, HEIGHT)).toEqual({
 			top: 0,
 			at: 1,
@@ -261,13 +286,28 @@ describe('scrollKeys', () => {
 		expect(scrollKeys(COUNT, 0)(TOP)).toEqual([]);
 	});
 
-	test('brings a scroll left past the rows back within them', () => {
-		expect(pressed({ top: 50 }, [UP], COUNT, HEIGHT)).toEqual({
-			top: 20,
-		});
-		expect(pressed({ top: 50, at: 50 }, [UP], COUNT, HEIGHT)).toEqual({
+	test('brings a scroll left past the rows back within them, over one row too', () => {
+		expect(pressed({ top: 50 }, [UP])).toEqual({ top: 20 });
+		expect(pressed({ top: 50, at: 50 }, [UP])).toEqual({
 			top: 21,
 			at: 28,
+		});
+		const stale: Scroll = { top: 21, at: 29 };
+		for (const press of [UP, DOWN, PAGE_DOWN, FIRST])
+			expect(pressed(stale, [press], 1, HEIGHT)).toEqual({
+				top: 0,
+				at: 0,
+			});
+	});
+
+	test('moves from row 0 where the pointed row is given as -1', () => {
+		expect(pressed({ top: 0, at: -1 }, [UP])).toEqual({
+			top: 0,
+			at: 0,
+		});
+		expect(pressed({ top: 0, at: -1 }, [DOWN])).toEqual({
+			top: 0,
+			at: 1,
 		});
 	});
 
@@ -297,48 +337,85 @@ describe('scrolledTo', () => {
 		expect(scrolledTo(middle, -3, COUNT, HEIGHT)).toEqual({ top: 0 });
 	});
 
-	test('points at the row where the scroll points at one', () => {
-		expect(scrolledTo({ top: 10, at: 12 }, 25, COUNT, HEIGHT)).toEqual({
+	test('points at the row where the scroll points at one, and answers the scroll as it is over no rows', () => {
+		const pointed: Scroll = { top: 10, at: 12 };
+		expect(scrolledTo(pointed, 25, COUNT, HEIGHT)).toEqual({
 			top: 17,
 			at: 25,
 		});
-		expect(scrolledTo({ top: 10, at: 12 }, 99, COUNT, HEIGHT)).toEqual({
+		expect(scrolledTo(pointed, 99, COUNT, HEIGHT)).toEqual({
 			top: 21,
 			at: 29,
 		});
-		const pointed: Scroll = { top: 10, at: 12 };
 		expect(scrolledTo(pointed, 12, COUNT, HEIGHT)).toBe(pointed);
+		expect(scrolledTo(pointed, 4, 0, HEIGHT)).toBe(pointed);
 	});
 });
 
 describe('windowOf', () => {
+	const unpointed = (top: number, size: number, counted: boolean) => ({
+		top,
+		size,
+		counted,
+		at: undefined,
+	});
+
 	test('answers the first row shown and how many, a row kept for the count where they do not all fit', () => {
-		expect(windowOf(TOP, COUNT, HEIGHT)).toEqual({ top: 0, size: 9 });
-		expect(windowOf({ top: 99 }, COUNT, HEIGHT)).toEqual({
-			top: 21,
-			size: 9,
-		});
-		expect(windowOf({ top: 4 }, 3, HEIGHT)).toEqual({
-			top: 0,
-			size: 3,
-		});
-		expect(windowOf(TOP, COUNT, 1)).toEqual({ top: 0, size: 1 });
-		expect(windowOf(TOP, COUNT, 0)).toEqual({ top: 0, size: 0 });
+		expect(windowOf(TOP, COUNT, HEIGHT)).toEqual(unpointed(0, 9, true));
+		expect(windowOf({ top: 99 }, COUNT, HEIGHT)).toEqual(
+			unpointed(21, 9, true),
+		);
+		expect(windowOf({ top: 4 }, 3, HEIGHT)).toEqual(
+			unpointed(0, 3, false),
+		);
+		expect(windowOf({ top: 4 }, COUNT, 1)).toEqual(
+			unpointed(4, 1, false),
+		);
+		expect(windowOf(TOP, COUNT, 0)).toEqual(unpointed(0, 0, false));
+	});
+
+	test('reads a height and a top that are not whole as the whole rows below them', () => {
+		expect(windowOf({ top: 2.5 }, COUNT, 4.5)).toEqual(
+			unpointed(2, 3, true),
+		);
+		expect(pressed(TOP, [LAST], COUNT, 4.5)).toEqual({ top: 27 });
+	});
+
+	test('holds the pointed row within the rows and the window over it', () => {
+		const pointing = (
+			scroll: Scroll,
+			count: number,
+			height: number,
+		) => {
+			const { top, at } = windowOf(scroll, count, height);
+			return [top, at];
+		};
+
+		expect(pointing({ top: 0, at: 20 }, COUNT, HEIGHT)).toEqual([
+			12, 20,
+		]);
+		expect(pointing({ top: 0, at: 8 }, COUNT, 5)).toEqual([5, 8]);
+		expect(pointing({ top: 0, at: 9 }, 11, HEIGHT)).toEqual([1, 9]);
+		expect(pointing({ top: 21, at: 29 }, 12, HEIGHT)).toEqual([3, 11]);
+		expect(pointing({ top: 0, at: -1 }, COUNT, HEIGHT)).toEqual([0, 0]);
+		expect(pointing({ top: 0, at: 4 }, 0, HEIGHT)).toEqual([
+			0,
+			undefined,
+		]);
 	});
 });
 
 describe('ScrollBox', () => {
 	test('a scroll box stays within its ends', () => {
 		expect(boxed(TOP)).toEqual([...rowsFrom(0, 9), '  1 to 9 of 30']);
-
-		const held = pressed(TOP, [UP]);
-		expect(held).toBe(TOP);
-		expect(pressed(TOP, [PAGE_UP, FIRST])).toBe(TOP);
+		for (const press of [UP, PAGE_UP, FIRST])
+			expect(pressed(TOP, [press])).toBe(TOP);
 
 		expect(boxed(pressed(TOP, [DOWN]))).toEqual([
 			...rowsFrom(1, 9),
 			'  2 to 10 of 30',
 		]);
+		expect(pressed(TOP, [DOWN, DOWN, UP])).toEqual({ top: 1 });
 		expect(boxed(pressed(TOP, [PAGE_DOWN]))).toEqual([
 			...rowsFrom(9, 9),
 			'  10 to 18 of 30',
@@ -357,9 +434,6 @@ describe('ScrollBox', () => {
 			expect(after).toBe(bottom);
 			expect(boxed(after)).toHaveLength(HEIGHT);
 		}
-		expect(
-			boxed(pressed(TOP, [PAGE_DOWN, PAGE_DOWN, PAGE_DOWN])),
-		).toEqual(boxed(bottom));
 		expect(boxed(pressed(bottom, [FIRST]))).toEqual(boxed(TOP));
 	});
 
@@ -368,13 +442,38 @@ describe('ScrollBox', () => {
 		expect(boxed(TOP, HEIGHT)).toEqual(rowsFrom(0, HEIGHT));
 	});
 
-	test('draws within its height however short, and a scroll past its rows at their end', () => {
+	test('draws within its height however short: no count in one row, nothing in none', () => {
 		expect(boxed(TOP, COUNT, 2)).toEqual(['row 0', '  1 to 1 of 30']);
 		expect(boxed({ top: 4 }, COUNT, 1)).toEqual(['row 4']);
 		expect(boxed(TOP, COUNT, 0)).toEqual(['']);
-		expect(boxed({ top: 99 })).toEqual([
-			...rowsFrom(21, 9),
-			'  22 to 30 of 30',
+	});
+
+	test('keeps the pointed row in view as it opens, as its height changes and as rows come and go', () => {
+		expect(pointedBox({ top: 0, at: 20 })).toEqual([
+			...markedFrom(12, 9, 20),
+			'  13 to 21 of 30',
+		]);
+
+		const eighth: Scroll = { top: 0, at: 8 };
+		expect(pointedBox(eighth)).toEqual([
+			...markedFrom(0, 9, 8),
+			'  1 to 9 of 30',
+		]);
+		expect(pointedBox(eighth, COUNT, 5)).toEqual([
+			...markedFrom(5, 4, 8),
+			'  6 to 9 of 30',
+		]);
+
+		const ninth: Scroll = { top: 0, at: 9 };
+		expect(pointedBox(ninth, 10)).toEqual(markedFrom(0, 10, 9));
+		expect(pointedBox(ninth, 11)).toEqual([
+			...markedFrom(1, 9, 9),
+			'  2 to 10 of 11',
+		]);
+
+		expect(pointedBox({ top: 21, at: 29 }, 12)).toEqual([
+			...markedFrom(3, 9, 11),
+			'  4 to 12 of 12',
 		]);
 	});
 
@@ -394,7 +493,7 @@ describe('ScrollBox', () => {
 		expect(boxed(TOP, 0)).toEqual(['']);
 	});
 
-	test('cuts each row and its count at its width, a row that wraps to its first line', () => {
+	test('cuts each row and its count at its width, and gives a row that wraps one line', () => {
 		const wide = (index: number): ReactNode => (
 			<Text
 				wrap={index === 1 ? 'wrap' : 'truncate-end'}
@@ -434,7 +533,7 @@ describe('ScrollBox', () => {
 
 	test('a scroll box renders only what entered', async () => {
 		const before = await scrolledOnce(
-			Scrolling,
+			false,
 			'1 to 9 of 10000',
 			'2 to 10 of 10000',
 		);
@@ -445,8 +544,18 @@ describe('ScrollBox', () => {
 	});
 
 	test('renders the two rows a pointer moves between, through a memo row', async () => {
-		const before = await scrolledOnce(Pointing, '> row 0', '> row 1');
+		const before = await scrolledOnce(true, '> row 0', '> row 1');
 		expect(renderedAgain(before)).toEqual([0, 1]);
 		expect(renders.size).toBe(HEIGHT - 1);
+	});
+
+	test('keeps each row its own by the key it is given as a row comes in above', async () => {
+		const { screen } = await presented(Growing, {}, [
+			shown('c born c', 'i'),
+			shown('new born', 'q'),
+		]);
+		expect(screen.slice(screen.lastIndexOf('new born'))).toStartWith(
+			'new born new\na born a\nb born b\nc born c',
+		);
 	});
 });

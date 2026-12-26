@@ -1,18 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 import { stripVTControlCharacters } from 'node:util';
 
-import { renderToString } from 'ink';
+import { Box, renderToString, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { drive, open, shown } from '../../testing/index.ts';
 import { useKeyed } from '../hooks/useKeyed.ts';
-import { dispatchKeys, helpOf, hintsOf } from '../keys.ts';
-import type { KeyPress } from '../keys.ts';
+import {
+	dispatchKeys,
+	helpOf,
+	hintsOf,
+	hintsWithin,
+	keysOver,
+	STOP,
+} from '../keys.ts';
+import type { KeyPress, KeyTable } from '../keys.ts';
 import { presentView } from '../screen.ts';
 import type { Exit } from '../screen.ts';
 import {
-	pointedRow,
+	pointedNode,
 	rowsOf,
+	toggled,
 	treeKeys,
 	treeScroll,
 	treeStateOf,
@@ -25,6 +33,9 @@ const RIGHT_KEY = '\u001b[C';
 const DOWN_KEY = '\u001b[B';
 
 const ENTER_KEY = '\r';
+
+/** G then enter, as one write hands a screen both. */
+const LAST_THEN_ENTER = 'G\r';
 
 const UP: KeyPress = { key: 'up' };
 
@@ -76,6 +87,19 @@ const TALL: readonly TreeNode[] = Array.from(
 
 const HEIGHT = 5;
 
+/** Eight closed branches of two leaves each. */
+const BRANCHES: readonly TreeNode[] = Array.from(
+	{ length: 8 },
+	(_, at) => ({
+		id: `b${at}`,
+		label: `branch ${at}`,
+		children: [
+			{ id: `b${at}/x`, label: 'x' },
+			{ id: `b${at}/y`, label: 'y' },
+		],
+	}),
+);
+
 const CLOSED = treeStateOf();
 
 /** What a table's callbacks were handed, in order. */
@@ -90,10 +114,7 @@ const idsOf = (state: TreeState, nodes = NODES): string[] =>
 const pointedOf = (
 	state: TreeState,
 	nodes = NODES,
-): string | undefined =>
-	rowsOf(nodes, state.open)[
-		pointedRow(nodes, rowsOf(nodes, state.open), state.pointed)
-	]?.node.id;
+): string | undefined => pointedNode(nodes, state)?.id;
 
 function heard(
 	options: Partial<TreeKeys> = {},
@@ -159,6 +180,46 @@ function Picking({
 			nodes={NODES}
 			state={state}
 		/>
+	);
+}
+
+/** A screen that holds a tree beside a word of its own. */
+interface Lifted {
+	readonly tree: TreeState;
+	readonly said: string;
+}
+
+/** A tree lifted into a screen's state, which reads the pick from it. */
+function Lifting({
+	onEnd,
+}: {
+	readonly onEnd: (said: string) => void;
+}): ReactNode {
+	const table: KeyTable<Lifted> = now => [
+		...keysOver(
+			treeKeys(NODES, { onPick: () => {} }),
+			(lifted: Lifted) => lifted.tree,
+			(lifted, tree) => ({ ...lifted, tree }),
+		)(now),
+		{
+			keys: ['q'],
+			does: 'quits',
+			act: lifted => {
+				onEnd(lifted.tree.picked ?? 'nothing');
+				return STOP;
+			},
+		},
+	];
+
+	const [state] = useKeyed<Lifted>({ tree: CLOSED, said: '' }, table);
+	return (
+		<Box flexDirection='column'>
+			<TreeSelect
+				nodes={NODES}
+				state={state.tree}
+			/>
+			<Text>{`picked ${state.tree.picked ?? 'nothing'}`}</Text>
+		</Box>
 	);
 }
 
@@ -259,7 +320,7 @@ describe('a tree select opens and closes its nodes', () => {
 	test('→ on a leaf, or on a branch with no children, is left to the screen', () => {
 		const { table, pressed: press } = heard();
 		for (const id of ['LICENSE', 'empty']) {
-			const state = treeStateOf([], id);
+			const state = treeStateOf({ pointed: id });
 			expect(
 				table(state).some(each => each.keys.includes('right')),
 			).toBe(false);
@@ -295,21 +356,78 @@ describe('a tree select opens and closes its nodes', () => {
 		expect(pointedOf(pressed(reopened, [UP]))).toBe('src/index.ts');
 	});
 
-	test('a pointer whose node vanished falls to the nearest shown node above it', () => {
+	test('a pointer whose node is under a closed branch falls to the nearest shown node above it', () => {
 		const deep = pressed(CLOSED, [RIGHT, RIGHT, RIGHT, RIGHT]);
 		expect(pointedOf(deep)).toBe('src/ui/tree.ts');
+		expect(deep.pointed).toBe('src/ui/tree.ts');
 		expect(pointedOf({ ...deep, open: new Set(['src']) })).toBe(
 			'src/ui',
 		);
 		expect(pointedOf({ ...deep, open: new Set() })).toBe('src');
-		expect(pointedOf(treeStateOf([], 'gone'))).toBe('src');
+		expect(pointedOf(treeStateOf({ pointed: 'gone' }))).toBe('src');
+		expect(CLOSED.pointed).toBeUndefined();
+		expect(pointedOf(CLOSED)).toBe('src');
+		expect(pointedOf(CLOSED, [])).toBeUndefined();
 		expect(pressed({ ...deep, open: new Set() }, [DOWN]).pointed).toBe(
 			'docs',
 		);
 	});
 
-	test("enter answers the pointed node's id, once, and leaves the rest of the burst unread", () => {
-		const { heard: calls, pressed: press } = heard();
+	test('a pointer whose node is removed keeps its row, and enter picks what is there', () => {
+		const { heard: calls, pressed: press } = heard(
+			{ height: HEIGHT },
+			TALL,
+		);
+		const far = press(
+			CLOSED,
+			Array.from({ length: 9 }, () => DOWN),
+		);
+		expect(far).toMatchObject({ pointed: 'n9', at: 9, top: 6 });
+		const without = TALL.filter(node => node.id !== 'n9');
+		expect(pointedOf(far, without)).toBe('n10');
+		expect(treeScroll(without, far, HEIGHT)).toEqual({ top: 6, at: 9 });
+		expect(drawnOf(far, without, HEIGHT)).toEqual([
+			'    node 6',
+			'    node 7',
+			'    node 8',
+			'▸   node 10',
+			'  7 to 10 of 11',
+		]);
+		dispatchKeys(
+			treeKeys(without, {
+				onPick: id => {
+					calls.picked.push(id);
+				},
+				height: HEIGHT,
+			}),
+			far,
+			[ENTER],
+		);
+		expect(calls.picked).toEqual(['n10']);
+		expect(pointedOf(far, TALL.slice(0, 4))).toBe('n3');
+
+		const nested = pressed(CLOSED, [RIGHT, RIGHT, RIGHT, RIGHT, DOWN]);
+		expect(nested).toMatchObject({ pointed: 'src/ui/keys.ts', at: 3 });
+		const pruned: readonly TreeNode[] = [
+			{
+				id: 'src',
+				label: 'src',
+				children: [
+					{
+						id: 'src/ui',
+						label: 'ui',
+						children: [{ id: 'src/ui/tree.ts', label: 'tree.ts' }],
+					},
+					{ id: 'src/index.ts', label: 'index.ts' },
+				],
+			},
+			...NODES.slice(1),
+		];
+		expect(pointedOf(nested, pruned)).toBe('src/index.ts');
+	});
+
+	test("enter answers the pointed node's id once, and the state holds it", () => {
+		const { heard: calls, pressed: press, table } = heard();
 		const after = press(CLOSED, [
 			RIGHT,
 			RIGHT,
@@ -317,34 +435,70 @@ describe('a tree select opens and closes its nodes', () => {
 			RIGHT,
 			ENTER,
 			DOWN,
+			ENTER,
 		]);
 		expect(calls.picked).toEqual(['src/ui/tree.ts']);
-		expect(pointedOf(after)).toBe('src/ui/tree.ts');
-		press(CLOSED, [ENTER]);
-		expect(calls.picked).toEqual(['src/ui/tree.ts', 'src']);
-		expect(calls.cancelled).toBe(0);
+		expect(after).toMatchObject({
+			answered: true,
+			picked: 'src/ui/tree.ts',
+			pointed: 'src/ui/tree.ts',
+		});
+		expect(table(after)).toEqual([]);
+		expect(press(after, [ENTER, ESC, DOWN])).toBe(after);
+		expect(calls).toEqual({ picked: ['src/ui/tree.ts'], cancelled: 0 });
+		expect(CLOSED).toMatchObject({
+			answered: false,
+			picked: undefined,
+		});
 	});
 
 	test('picking leaves only, enter on a branch opens or closes it and answers nothing', () => {
-		const { heard: calls, pressed: press } = heard({ pick: 'leaves' });
+		const {
+			heard: calls,
+			pressed: press,
+			table,
+		} = heard({ pick: 'leaves' });
 		const opened = press(CLOSED, [ENTER]);
 		expect(idsOf(opened)).toContain('src/ui');
+		expect(opened.answered).toBe(false);
 		expect(idsOf(press(opened, [ENTER]))).toEqual(idsOf(CLOSED));
 		expect(calls.picked).toEqual([]);
+		expect(hintsOf(table(CLOSED))).toContainEqual(['enter', 'opens']);
+		expect(hintsOf(table(opened))).toContainEqual(['enter', 'closes']);
 		press(opened, [DOWN, DOWN, ENTER]);
 		expect(calls.picked).toEqual(['src/index.ts']);
-		press(treeStateOf([], 'empty'), [ENTER]);
+		press(treeStateOf({ pointed: 'empty' }), [ENTER]);
 		expect(calls.picked).toEqual(['src/index.ts', 'empty']);
 	});
 
-	test('esc cancels, and is left to the screen where nothing cancels', () => {
+	test('esc cancels once, and is left to the screen where nothing cancels', () => {
 		const { heard: calls, pressed: press } = heard();
-		press(CLOSED, [ESC, ENTER]);
+		const after = press(CLOSED, [ESC, ENTER, ESC]);
 		expect(calls).toEqual({ picked: [], cancelled: 1 });
+		expect(after).toMatchObject({ answered: true, picked: undefined });
 		const alone = treeKeys(NODES, { onPick: () => {} });
 		expect(alone(CLOSED).some(each => each.keys.includes('esc'))).toBe(
 			false,
 		);
+	});
+
+	test('a move and enter in one write leave the pick in the state a screen lifts the tree into', async () => {
+		const { result } = await drive(
+			open(
+				(stdin, stdout) =>
+					presentView({
+						io: { stdin, stdout, stderr: stdout },
+						refusal: 'needs a terminal',
+						view: () => Promise.resolve(Lifting),
+						props: (exit: Exit<string>) => ({
+							onEnd: (said: string) => exit.done(said),
+						}),
+					}),
+				{ columns: 40, rows: 24 },
+			),
+			[shown('+ src', LAST_THEN_ENTER), shown('picked empty', 'q')],
+		);
+		expect(result).toBe('empty');
 	});
 
 	test('↑↓ move over the rows shown and stop at either end', () => {
@@ -366,7 +520,7 @@ describe('a tree select opens and closes its nodes', () => {
 		const inside = pressed(CLOSED, [RIGHT, RIGHT]);
 		expect(hintsOf(table(pressed(CLOSED, [RIGHT])))).toEqual([
 			['↑↓', 'moves'],
-			['→', 'enters'],
+			['→', 'steps in'],
 			['←', 'closes'],
 			['enter', 'picks'],
 			['esc', 'cancels'],
@@ -383,6 +537,15 @@ describe('a tree select opens and closes its nodes', () => {
 		expect(
 			helpOf(heard({ pick: 'leaves' }).table(CLOSED)),
 		).toContainEqual(['enter', 'opens the pointed branch']);
+		expect(hintsOf(table(inside))).toContainEqual(['←', 'steps out']);
+	});
+
+	test('keeps enter and esc on a hint line too narrow for the rest', () => {
+		const { table } = heard();
+		const narrow = hintsWithin(table(pressed(CLOSED, [RIGHT])), 30);
+		expect(narrow).toContainEqual(['enter', 'picks']);
+		expect(narrow).toContainEqual(['esc', 'cancels']);
+		expect(narrow).not.toContainEqual(['↑↓', 'moves']);
 	});
 
 	test('over no nodes it lists esc alone and draws what it is told to', () => {
@@ -400,7 +563,9 @@ describe('a tree select opens and closes its nodes', () => {
 	});
 
 	test('indents two cells a depth and marks each branch open or closed', () => {
-		expect(drawnOf(treeStateOf(['src', 'src/ui', 'docs']))).toEqual([
+		expect(
+			drawnOf(treeStateOf({ open: ['src', 'src/ui', 'docs'] })),
+		).toEqual([
 			'▸ - src',
 			'    - ui',
 			'        tree.ts',
@@ -428,7 +593,7 @@ describe('a tree select opens and closes its nodes', () => {
 			const lines = linesOf(
 				<TreeSelect
 					nodes={wide}
-					state={treeStateOf(['a'])}
+					state={treeStateOf({ open: ['a'] })}
 					height={HEIGHT}
 					width={width}
 				/>,
@@ -469,6 +634,132 @@ describe('a tree select opens and closes its nodes', () => {
 		const stale: TreeState = { ...CLOSED, pointed: 'n9', top: 0 };
 		expect(treeScroll(TALL, stale, HEIGHT)).toEqual({ top: 6, at: 9 });
 		expect(drawnOf(stale, TALL, HEIGHT)).toContain('▸   node 9');
+	});
+
+	test('opening a branch on the last row of its window brings its first child in', () => {
+		const { pressed: press } = heard({ height: HEIGHT }, BRANCHES);
+		const low = press(CLOSED, [DOWN, DOWN, DOWN]);
+		expect(drawnOf(low, BRANCHES, HEIGHT)).toEqual([
+			'  + branch 0',
+			'  + branch 1',
+			'  + branch 2',
+			'▸ + branch 3',
+			'  1 to 4 of 8',
+		]);
+		const opened = press(low, [RIGHT]);
+		expect(opened).toMatchObject({ pointed: 'b3', at: 3, top: 1 });
+		expect(drawnOf(opened, BRANCHES, HEIGHT)).toEqual([
+			'  + branch 1',
+			'  + branch 2',
+			'▸ - branch 3',
+			'      x',
+			'  2 to 5 of 10',
+		]);
+		const closed = press(opened, [LEFT]);
+		expect(closed).toMatchObject({ pointed: 'b3', at: 3, top: 1 });
+		expect(drawnOf(closed, BRANCHES, HEIGHT)).toEqual([
+			'  + branch 1',
+			'  + branch 2',
+			'▸ + branch 3',
+			'  + branch 4',
+			'  2 to 5 of 8',
+		]);
+	});
+
+	test('opening and closing a branch in a scrolled window moves it no further than it must', () => {
+		const { pressed: press } = heard({ height: HEIGHT }, BRANCHES);
+		const scrolled = press(CLOSED, [
+			DOWN,
+			DOWN,
+			DOWN,
+			DOWN,
+			DOWN,
+			UP,
+			UP,
+		]);
+		expect(scrolled).toMatchObject({ pointed: 'b3', top: 2 });
+		const opened = press(scrolled, [RIGHT]);
+		expect(opened).toMatchObject({ pointed: 'b3', top: 2 });
+		expect(drawnOf(opened, BRANCHES, HEIGHT)).toEqual([
+			'  + branch 2',
+			'▸ - branch 3',
+			'      x',
+			'      y',
+			'  3 to 6 of 10',
+		]);
+		const inside = press(opened, [RIGHT, DOWN]);
+		expect(inside).toMatchObject({ pointed: 'b3/y', top: 2 });
+		const out = press(inside, [LEFT, LEFT]);
+		expect(out).toMatchObject({ pointed: 'b3', top: 2 });
+		expect(idsOf(out, BRANCHES)).toHaveLength(8);
+		const above: TreeState = {
+			...press(opened, [DOWN, DOWN, DOWN, DOWN]),
+			open: new Set(),
+		};
+		expect(pointedOf(above, BRANCHES)).toBe('b5');
+		expect(drawnOf(above, BRANCHES, HEIGHT)).toContain('▸ + branch 5');
+	});
+
+	test('toggled opens or closes a branch by id and points at it, as a click does', () => {
+		const opened = toggled(NODES, CLOSED, 'docs');
+		expect(idsOf(opened)).toContain('docs/README.md');
+		expect(opened).toMatchObject({ pointed: 'docs', at: 1 });
+		expect(idsOf(toggled(NODES, opened, 'docs'))).toEqual(
+			idsOf(CLOSED),
+		);
+		const hidden = toggled(NODES, CLOSED, 'src/ui');
+		expect(hidden.open.has('src/ui')).toBe(true);
+		expect(hidden.pointed).toBeUndefined();
+		expect(
+			toggled(BRANCHES, treeStateOf({ pointed: 'b3' }), 'b3', HEIGHT),
+		).toMatchObject({ top: 1, at: 3 });
+	});
+
+	test('opens only what an array or a set of ids names', () => {
+		expect(idsOf(treeStateOf({ open: new Set(['docs']) }))).toContain(
+			'docs/README.md',
+		);
+		// @ts-expect-error a bare id is not a list of them
+		treeStateOf({ open: 'src' });
+		// @ts-expect-error nor is one in the state's place
+		treeStateOf('src');
+	});
+
+	test('draws a label with nothing in it that drives the terminal', () => {
+		const odd: readonly TreeNode[] = [
+			{ id: 'a', label: 'one\ntwo' },
+			{ id: 'b', label: 'red\u001b[31m' },
+			{ id: 'c', label: 'over\u202eride' },
+		];
+		expect(drawnOf(CLOSED, odd)).toEqual([
+			'▸   one\\x0atwo',
+			'    red\\x1b[31m',
+			'    over\\u{202e}ride',
+		]);
+	});
+
+	test('at a width, a deep node keeps cells for its label', () => {
+		const chain = (depth: number): TreeNode =>
+			depth === 12
+				? { id: 'leaf', label: 'needle.ts' }
+				: {
+						id: `d${depth}`,
+						label: `dir${depth}`,
+						children: [chain(depth + 1)],
+					};
+
+		const open = Array.from({ length: 12 }, (_, depth) => `d${depth}`);
+		const lines = linesOf(
+			<TreeSelect
+				nodes={[chain(0)]}
+				state={treeStateOf({ open, pointed: 'leaf' })}
+				width={24}
+			/>,
+		);
+		expect(lines[1]).toBe('    - dir1');
+		expect(lines.at(-1)).toBe('▸                 needl…');
+		for (const line of lines)
+			expect(Bun.stringWidth(line)).toBeLessThanOrEqual(24);
 	});
 
 	test('answers the id a terminal picks with →, ↓ and enter', async () => {

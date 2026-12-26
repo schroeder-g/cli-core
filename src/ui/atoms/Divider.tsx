@@ -1,7 +1,8 @@
 import { Text } from 'ink';
 import type { ReactNode } from 'react';
 
-import { padColumns } from '../../core/text.ts';
+import { padColumns, visibleText } from '../../core/text.ts';
+import { cellsOf, OneRow } from './OneRow.tsx';
 
 const LINE = '─';
 
@@ -24,9 +25,11 @@ const ruled = (char: string, width: number): string =>
 	);
 
 /**
- * A line `width` columns wide, `title` centred on it between blanks; an
- * odd cell goes to the right. A title with no room for the blanks goes
- * without them, at the left, cut where it is wider than the line.
+ * A line `width` columns wide of `char`, `─` unless given, `title`
+ * centred on it between blanks; an odd cell goes to the right. A title
+ * with no room for the blanks goes without them, at the left, cut where
+ * it is wider than the line. An empty title is none, and a hidden
+ * character in it, a newline say, is escaped.
  */
 export function Divider({
 	width,
@@ -37,15 +40,18 @@ export function Divider({
 	readonly title?: string;
 	readonly char?: string;
 }): ReactNode {
-	const columns = Math.max(0, Math.floor(width));
-	const spaced = title === undefined ? '' : ` ${title} `;
+	const columns = cellsOf(width);
+	const shown = visibleText(title ?? '');
+	const spaced = shown === '' ? '' : ` ${shown} `;
 	const fits = Bun.stringWidth(spaced) <= columns;
-	const middle = fits ? spaced : cut(title ?? '', columns);
+	const middle = fits ? spaced : cut(shown, columns);
 	const rest = columns - Bun.stringWidth(middle);
 	const left = fits ? Math.floor(rest / 2) : 0;
 	return (
-		<Text wrap='truncate-end'>
-			{ruled(char, left) + middle + ruled(char, rest - left)}
-		</Text>
+		<OneRow width={columns}>
+			<Text wrap='truncate-end'>
+				{ruled(char, left) + middle + ruled(char, rest - left)}
+			</Text>
+		</OneRow>
 	);
 }

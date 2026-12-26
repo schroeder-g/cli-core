@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { stripVTControlCharacters } from 'node:util';
 
 import { once } from 'es-toolkit/function';
-import { Box, renderToString } from 'ink';
+import { Box, renderToString, Text } from 'ink';
 import type { ReactNode } from 'react';
 
 import { Byline } from '../atoms/Byline.tsx';
@@ -10,10 +10,13 @@ import { Divider } from '../atoms/Divider.tsx';
 import { ListItem } from '../atoms/ListItem.tsx';
 import { ProgressBar } from '../atoms/ProgressBar.tsx';
 import { ThemeScope } from '../theme.tsx';
-import { drawings } from './theme-scenes.tsx';
+import type { SCENES } from './drawing-scenes.tsx';
+import { inColor } from './in-color.tsx';
 
 /** A terminal wider than any row drawn here. */
 const COLUMNS = 80;
+
+const BOLD = '\u001b[1m';
 
 const DIM = '\u001b[2m';
 
@@ -26,7 +29,11 @@ const CYAN = '\u001b[36m';
 const COLOR_OFF = '\u001b[39m';
 
 /** The atoms as a terminal with colours shows them, drawn once. */
-const coloured = once(() => drawings().drawing);
+const coloured = once(
+	() =>
+		inColor(Bun.resolveSync('./drawing-scenes.tsx', import.meta.dir))
+			.drawing as Record<keyof typeof SCENES.drawing, string>,
+);
 
 const linesOf = (node: ReactNode, columns = COLUMNS): string[] =>
 	stripVTControlCharacters(renderToString(node, { columns })).split(
@@ -80,12 +87,13 @@ describe('Divider', () => {
 });
 
 describe('ProgressBar', () => {
-	const bar = (ratio: number, width = 10) =>
+	const bar = (ratio: number, width = 10, columns = COLUMNS) =>
 		linesOf(
 			<ProgressBar
 				ratio={ratio}
 				width={width}
 			/>,
+			columns,
 		);
 
 	const filled = (cells: number, width = 10) => [
@@ -102,26 +110,24 @@ describe('ProgressBar', () => {
 		expect(bar(Number.NaN)).toEqual(filled(0));
 	});
 
-	test('fills whole cells of its ratio, and is cut by a narrow terminal', () => {
-		// 0.29 * 100 is 28.999999999999996 in floating point.
+	test('fills 29 cells of 100 for 0.29, short of it in floating point', () => {
+		expect(bar(0.29, 100, 120)).toEqual(filled(29, 100));
+	});
+
+	test('is cut with … where its terminal is narrower, alone or in a row', () => {
+		const cut = [`${'█'.repeat(11)}…`];
+		expect(bar(1, 30, 12)).toEqual(cut);
 		expect(
 			linesOf(
-				<ProgressBar
-					ratio={0.29}
-					width={100}
-				/>,
-				120,
-			),
-		).toEqual(filled(29, 100));
-		expect(
-			linesOf(
-				<ProgressBar
-					ratio={1}
-					width={30}
-				/>,
+				<Box>
+					<ProgressBar
+						ratio={1}
+						width={30}
+					/>
+				</Box>,
 				12,
 			),
-		).toEqual([`${'█'.repeat(11)}…`]);
+		).toEqual(cut);
 	});
 });
 
@@ -166,27 +172,23 @@ describe('ListItem', () => {
 
 	test('a list item shows its state', () => {
 		expect(linesOf(item())).toEqual(['  api']);
-		expect(linesOf(item({ pointed: true }))).toEqual(['▸ api']);
-		expect(linesOf(item({ selected: true }))).toEqual(['  ✓ api']);
 		// A list that selects keeps the mark's cells either way.
 		expect(linesOf(item({ selected: false }))).toEqual(['    api']);
-		expect(linesOf(item({ disabled: true }))).toEqual(['  api']);
-		expect(linesOf(item({ description: 'the server' }))).toEqual([
-			'  api  the server',
-		]);
 		expect(linesOf(item({ pointed: true, selected: true }))).toEqual([
 			'▸ ✓ api',
 		]);
 
 		const drawn = coloured();
-		expect(drawn['item pointed']).toBe(`${CYAN}▸ api${COLOR_OFF}`);
+		expect(drawn['item pointed']).toBe(
+			`${BOLD}${CYAN}▸ api${COLOR_OFF}${DIM_OFF}`,
+		);
 		expect(drawn['item selected']).toBe(`  ${GREEN}✓${COLOR_OFF} api`);
 		expect(drawn['item disabled']).toBe(`${DIM}  api${DIM_OFF}`);
 		expect(drawn['item described']).toBe(
 			`  api${DIM}  the server${DIM_OFF}`,
 		);
 		expect(drawn['item pointed and selected']).toStartWith(
-			`${CYAN}▸ ${GREEN}✓`,
+			`${BOLD}${CYAN}▸ ${GREEN}✓`,
 		);
 	});
 
@@ -201,12 +203,157 @@ describe('ListItem', () => {
 		expect(
 			linesOf(
 				<Box flexDirection='column'>
-					<ThemeScope theme={{ pointer: { glyph: '->' } }}>
-						{item({ pointed: true })}
-						{item()}
+					<ThemeScope
+						theme={{
+							pointer: { glyph: '->' },
+							looks: { done: { glyph: 'ok' } },
+						}}
+					>
+						{item({ pointed: true, selected: true })}
+						{item({ selected: false })}
 					</ThemeScope>
 				</Box>,
 			),
-		).toEqual(['-> api', '   api']);
+		).toEqual(['-> ok api', '      api']);
+	});
+});
+
+describe('a drawing atom', () => {
+	const atoms = (width: number): readonly ReactNode[] => [
+		<Divider
+			key='divider'
+			width={width}
+		/>,
+		<ProgressBar
+			key='bar'
+			ratio={0.5}
+			width={width}
+		/>,
+		<Byline
+			key='byline'
+			parts={['abcdefghij', 'klmnopqrst']}
+			width={width}
+		/>,
+		<ListItem
+			key='item'
+			label='abcdefghijklmnopqrst'
+			width={width}
+		/>,
+	];
+
+	const whole = [
+		'─'.repeat(20),
+		'█'.repeat(10) + '░'.repeat(10),
+		'abcdefghij · klmnop…',
+		'  abcdefghijklmnopq…',
+	];
+
+	test('holds its width beside a sibling on a tight row', () => {
+		for (const [at, atom] of atoms(20).entries()) {
+			const [first] = linesOf(
+				<Box>
+					<Text>{'a long label beside it, past the row'}</Text>
+					{atom}
+				</Box>,
+				40,
+			);
+			expect(first).toEndWith(whole[at] ?? '');
+		}
+	});
+
+	test('keeps its row in a column too short for what it holds', () => {
+		for (const width of [undefined, 20]) {
+			const item = (label: string) => (
+				<ListItem
+					label={label}
+					{...(width === undefined ? {} : { width })}
+				/>
+			);
+
+			expect(
+				linesOf(
+					<Box
+						flexDirection='column'
+						height={3}
+					>
+						{item('one')}
+						{item('two')}
+						{item('three')}
+						{item('four')}
+						{item('five')}
+					</Box>,
+				),
+			).toEqual(['  one', '  two', '  three']);
+		}
+		for (const [at, atom] of atoms(20).entries())
+			expect(
+				linesOf(
+					<Box
+						flexDirection='column'
+						height={2}
+					>
+						<Text>head</Text>
+						{atom}
+						<Text>foot</Text>
+						<Text>end</Text>
+					</Box>,
+				),
+			).toContain(whole[at] ?? '');
+	});
+
+	test('draws nothing in a width that is negative or no number', () => {
+		for (const width of [-3, Number.NaN, Number.POSITIVE_INFINITY])
+			for (const atom of atoms(width))
+				expect(linesOf(atom)).toEqual(['']);
+		expect(
+			linesOf(
+				<Byline
+					parts={['abcdefghij']}
+					width={7.5}
+				/>,
+			),
+		).toEqual(['abcdef…']);
+	});
+
+	test('keeps one row for text with a newline or a tab', () => {
+		expect(
+			linesOf(
+				<ListItem
+					label={'a\nb'}
+					description={'c\td'}
+				/>,
+			),
+		).toEqual(['  a\\x0ab  c\\x09d']);
+		expect(linesOf(<Byline parts={['a\nb']} />)).toEqual(['a\\x0ab']);
+		expect(
+			linesOf(
+				<Divider
+					width={20}
+					title={'a\tb'}
+				/>,
+			),
+		).toEqual([`${'─'.repeat(6)} a\\x09b ${'─'.repeat(6)}`]);
+	});
+
+	test('takes an empty title or part as none', () => {
+		expect(
+			linesOf(
+				<Divider
+					width={6}
+					title=''
+				/>,
+			),
+		).toEqual(['──────']);
+		expect(linesOf(<Byline parts={['a', '', 'c']} />)).toEqual([
+			'a · c',
+		]);
+		expect(
+			linesOf(
+				<Box flexDirection='column'>
+					<Byline parts={[]} />
+					<Text>end</Text>
+				</Box>,
+			),
+		).toEqual(['', 'end']);
 	});
 });
