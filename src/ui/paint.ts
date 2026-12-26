@@ -24,10 +24,11 @@ export interface Rule {
 	readonly when?: RegExp;
 }
 
-interface Span {
+export interface Span {
 	readonly start: number;
 	readonly end: number;
 	readonly style: Style;
+	/** Which of two spans over the same text wins: the lower. */
 	readonly rank: number;
 }
 
@@ -93,8 +94,14 @@ function settle(spans: readonly Span[]): Span[] {
 	return kept;
 }
 
-/** `text` cut into segments by `spans`, the gaps plain. */
-function segmentsOf(text: string, spans: readonly Span[]): Segment[] {
+/**
+ * `text` cut into segments by `spans`, which come in order and apart,
+ * the gaps plain.
+ */
+export function segmentsOf(
+	text: string,
+	spans: readonly Span[],
+): Segment[] {
 	const segments: Segment[] = [];
 	let at = 0;
 	for (const span of spans) {

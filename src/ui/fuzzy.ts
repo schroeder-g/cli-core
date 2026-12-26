@@ -10,6 +10,9 @@ const HEAD = 2;
 /** What a matched character adds when it opens a word. */
 const WORD = 1;
 
+/** What a match adds when it takes the whole text. */
+const WHOLE = 1;
+
 /** What each character between two matched ones takes off. */
 const GAP = 1;
 
@@ -21,98 +24,137 @@ const LETTER = /[\p{L}\p{N}]/u;
 export interface FuzzyMatch {
 	/** Higher is better; comparable between texts of one query. */
 	readonly score: number;
-	/** Where each character of the query matched, as indices of the text. */
+	/**
+	 * Where each character of the query matched: indices into the text
+	 * it was given, in UTF-16 units, each the start of a character.
+	 */
 	readonly at: readonly number[];
 }
 
-/** One character of a text: where it starts, and its lower case. */
-interface Char {
-	readonly from: number;
-	readonly lower: string;
-	readonly letter: boolean;
+/**
+ * A text made ready to be searched: where each character starts, its
+ * lower case, and what a match there adds for where it stands.
+ */
+interface Searched {
+	readonly from: readonly number[];
+	readonly lower: readonly string[];
+	readonly standing: readonly number[];
 }
 
-function charsOf(text: string): Char[] {
-	const chars: Char[] = [];
+/**
+ * Each character of `text` in lower case. The lower case is the whole
+ * text's, as a substring search has it, so a letter whose lower case
+ * depends on its place, a final sigma say, reads as it does there;
+ * where lowering moves a position, each character is lowered alone.
+ */
+function lowerOf(text: string): string[] {
+	const whole = text.toLowerCase();
+	if (whole.length !== text.length)
+		return Array.from(text, char => char.toLowerCase());
 	let from = 0;
-	for (const char of text) {
-		chars.push({
-			from,
-			lower: char.toLowerCase(),
-			letter: LETTER.test(char),
-		});
+	return Array.from(text, char => {
 		from += char.length;
-	}
-	return chars;
+		return whole.slice(from - char.length, from);
+	});
 }
 
-/** What a match at `at` adds for where it stands in the text. */
-const standing = (chars: readonly Char[], at: number): number => {
-	if (at === 0) return HEAD;
-	return chars[at]?.letter === true && chars[at - 1]?.letter === false
-		? WORD
-		: 0;
-};
+function searched(text: string): Searched {
+	const chars = Array.from(text);
+	const letters = chars.map(char => LETTER.test(char));
+	let from = 0;
+	return {
+		from: chars.map(char => {
+			from += char.length;
+			return from - char.length;
+		}),
+		lower: lowerOf(text),
+		standing: letters.map((letter, at) => {
+			if (at === 0) return HEAD;
+			return letter && letters[at - 1] === false ? WORD : 0;
+		}),
+	};
+}
+
+/** Whether `lower` holds `sought` in order at all. */
+function holds(
+	sought: readonly string[],
+	lower: readonly string[],
+): boolean {
+	let nth = 0;
+	for (let at = 0; at < lower.length && nth < sought.length; at++)
+		if (lower[at] === sought[nth]) nth++;
+	return nth === sought.length;
+}
+
+/** The best way `text` holds `sought` in order, or undefined. */
+function aligned(
+	sought: readonly string[],
+	{ from, lower, standing }: Searched,
+): FuzzyMatch | undefined {
+	const count = lower.length;
+	if (sought.length === 0) return { score: 0, at: [] };
+	if (!holds(sought, lower)) return undefined;
+
+	// best[i]: the best score of the query so far with its last character
+	// at i. came[nth * count + i]: where the character before it stood.
+	let best = new Float64Array(count);
+	let next = new Float64Array(count);
+	const came = new Int32Array(sought.length * count);
+	for (let nth = 0; nth < sought.length; nth++) {
+		const char = sought[nth];
+		// The best start of a gap: best[k] + GAP * k, over k two or more
+		// back.
+		let apart = NONE;
+		let apartAt = -1;
+		for (let at = 0; at < count; at++) {
+			if (nth > 0 && at >= 2) {
+				const reach = (best[at - 2] ?? NONE) + GAP * (at - 2);
+				if (reach > apart) {
+					apart = reach;
+					apartAt = at - 2;
+				}
+			}
+			if (lower[at] !== char) {
+				next[at] = NONE;
+				continue;
+			}
+			const together =
+				nth === 0 ? 0 : at === 0 ? NONE : (best[at - 1] ?? NONE) + RUN;
+			const gapped = nth === 0 ? NONE : apart - GAP * (at - 1);
+			next[at] = Math.max(together, gapped) + (standing[at] ?? 0);
+			came[nth * count + at] = together >= gapped ? at - 1 : apartAt;
+		}
+		[best, next] = [next, best];
+	}
+	let place = 0;
+	for (let at = 1; at < count; at++)
+		if ((best[at] ?? NONE) > (best[place] ?? NONE)) place = at;
+	const score = best[place] ?? NONE;
+	const at: number[] = [];
+	for (let nth = sought.length - 1; nth >= 0; nth--) {
+		at.unshift(from[place] ?? 0);
+		place = came[nth * count + place] ?? 0;
+	}
+	return {
+		score: sought.length === count ? score + WHOLE : score,
+		at,
+	};
+}
 
 /**
  * The best way `text` holds the characters of `query` in order, case
  * aside, or undefined where it does not hold them. A matched character
  * scores 4 when it follows the one matched before it, 2 when it opens
- * the text and 1 when it opens a word, and each character between two
- * matched ones costs 1; of two alignments that score alike, the
- * earlier is taken. An empty query matches every text with score 0.
+ * the text and 1 when it opens a word, each character between two
+ * matched ones costs 1, and a match that takes the whole text scores 1
+ * more, so a text equal to the query ranks above one it opens. Of the
+ * alignments that score best, one is taken, the same every time. An
+ * empty query matches every text with score 0.
  */
-export function fuzzyMatch(
+export const fuzzyMatch = (
 	query: string,
 	text: string,
-): FuzzyMatch | undefined {
-	const sought = Array.from(query, char => char.toLowerCase());
-	const chars = charsOf(text);
-	if (sought.length > chars.length) return undefined;
-
-	// best[i]: the best score of the query so far with its last character
-	// at i. from[j][i]: where the character before it stood.
-	let best: number[] = chars.map(() => 0);
-	const from: number[][] = [];
-	for (const [nth, char] of sought.entries()) {
-		const next: number[] = [];
-		const came: number[] = [];
-		// The best start of a gap: best[k] + GAP * k, over k two or more
-		// back.
-		let apart = NONE;
-		let apartAt = -1;
-		for (const [at, { lower }] of chars.entries()) {
-			const before = at - 2;
-			const reach = (best[before] ?? NONE) + GAP * before;
-			if (nth > 0 && reach > apart) {
-				apart = reach;
-				apartAt = before;
-			}
-			const together = nth === 0 ? 0 : (best[at - 1] ?? NONE) + RUN;
-			const gapped = nth === 0 ? NONE : apart - GAP * (at - 1);
-			const prior = Math.max(together, gapped);
-			next.push(
-				lower === char && prior > NONE
-					? prior + standing(chars, at)
-					: NONE,
-			);
-			came.push(together >= gapped ? at - 1 : apartAt);
-		}
-		best = next;
-		from.push(came);
-	}
-	if (sought.length === 0) return { score: 0, at: [] };
-
-	const score = Math.max(...best);
-	if (score === NONE) return undefined;
-	const at: number[] = [];
-	let place = best.indexOf(score);
-	for (let nth = sought.length - 1; nth >= 0; nth--) {
-		at.unshift(chars[place]?.from ?? 0);
-		place = from[nth]?.[place] ?? 0;
-	}
-	return { score, at };
-}
+): FuzzyMatch | undefined => aligned(lowerOf(query), searched(text));
 
 /**
  * A `keptBy` that keeps the rows whose first cell, as drawn, holds the
@@ -125,13 +167,13 @@ export const fuzzyKept = (
 ): ((query: string) => Kept) => {
 	const texts = rows.map(({ word, cells }) => ({
 		word,
-		text: visibleText(cells[0] ?? word),
-		marked: cells.length > 0,
+		text: searched(visibleText(cells[0] ?? word)),
 	}));
 	return query => {
-		const found = texts.flatMap(({ word, text, marked }) => {
-			const match = fuzzyMatch(query, text);
-			return match === undefined ? [] : [{ word, marked, ...match }];
+		const sought = lowerOf(query);
+		const found = texts.flatMap(({ word, text }) => {
+			const match = aligned(sought, text);
+			return match === undefined ? [] : [{ word, ...match }];
 		});
 		const order = found
 			.toSorted((a, b) => b.score - a.score)
@@ -139,11 +181,7 @@ export const fuzzyKept = (
 		return {
 			words: new Set(order),
 			order,
-			marks: new Map(
-				found.flatMap(({ word, marked, at }) =>
-					marked ? [[word, at] as const] : [],
-				),
-			),
+			marks: new Map(found.map(({ word, at }) => [word, at])),
 		};
 	};
 };

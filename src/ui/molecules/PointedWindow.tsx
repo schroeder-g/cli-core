@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 import type { Segment } from '../paint.ts';
 import { useTheme } from '../theme.tsx';
+import { Painted } from './Painted.tsx';
 
 export interface PointedWindowProps {
 	/** Lines drawn above the window, dim, a table's header say. */
@@ -133,14 +134,7 @@ export function PointedWindow({
 							) : (
 								<>
 									{opens}
-									{text.map(({ text: run, style }, nth) => (
-										<Text
-											key={nth}
-											{...style}
-										>
-											{run}
-										</Text>
-									))}
+									<Painted segments={text} />
 								</>
 							)}
 						</Text>
