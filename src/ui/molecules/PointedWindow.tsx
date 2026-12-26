@@ -2,12 +2,15 @@ import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
 
+import type { Segment } from '../paint.ts';
 import { useTheme } from '../theme.tsx';
+import { Painted } from './Painted.tsx';
 
 export interface PointedWindowProps {
 	/** Lines drawn above the window, dim, a table's header say. */
 	readonly head?: readonly string[];
-	readonly lines: readonly string[];
+	/** Each line: its text, or its text in runs, each in its style. */
+	readonly lines: readonly (string | readonly Segment[])[];
 	/** The pointed line, -1 for none. */
 	readonly at: number;
 	/** The rows it may take, its head and its count among them. */
@@ -117,6 +120,8 @@ export function PointedWindow({
 			) : (
 				shown.map(line => {
 					const on = line === at;
+					const text = lines[line] ?? '';
+					const opens = `${on ? pointer.glyph : ' '} `;
 					return (
 						<Text
 							key={line}
@@ -124,7 +129,14 @@ export function PointedWindow({
 							color={on ? pointer.color : undefined}
 							wrap='truncate-end'
 						>
-							{`${on ? pointer.glyph : ' '} ${lines[line] ?? ''}`}
+							{typeof text === 'string' ? (
+								`${opens}${text}`
+							) : (
+								<>
+									{opens}
+									<Painted segments={text} />
+								</>
+							)}
 						</Text>
 					);
 				})
