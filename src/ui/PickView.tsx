@@ -1,5 +1,5 @@
 import { useWindowSize } from 'ink';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { messageOf } from '../core/errors.ts';
@@ -10,14 +10,26 @@ import { hintsWithin, STOP, WAIT } from './keys.ts';
 import type { Binding } from './keys.ts';
 import { PointedWindow } from './molecules/PointedWindow.tsx';
 import { QueryLine } from './molecules/QueryLine.tsx';
+import { segmentsOf } from './paint.ts';
+import type { Segment, Span } from './paint.ts';
 import { moved, pointedIn } from './pointer.ts';
 import type { Pointer } from './pointer.ts';
+import { useTheme } from './theme.tsx';
 
 const KEEPS_NONE = 'the query keeps no row';
 
 const COLUMN_GAP = '  ';
 
 const START: Pointer = { key: undefined, at: 0 };
+
+/** Every column set left: one array, so a table drawn once stays. */
+const LEFT: readonly ('left' | 'right')[] = [];
+
+const ASCII = /^[ -~]*$/;
+
+const CLUSTERS = new Intl.Segmenter(undefined, {
+	granularity: 'grapheme',
+});
 
 /** One row a picker offers: the word it picks, and the cells it shows. */
 export interface PickRow {
@@ -30,6 +42,24 @@ export interface Kept {
 	readonly words: ReadonlySet<string> | null;
 	/** What the screen says of the query, its error say. */
 	readonly notice?: string;
+	/**
+	 * The kept words, best first: the rows are drawn in this order, a
+	 * kept word it leaves out after those it names. Without it the rows
+	 * keep their given order. It ranks and keeps nothing: a word it
+	 * names that `words` does not hold is not drawn, and a word named
+	 * twice stands at its first place. Ignored where `words` is null.
+	 */
+	readonly order?: readonly string[];
+	/**
+	 * By word, where the query matched its row's first cell, each
+	 * character there drawn marked. An index counts UTF-16 units into
+	 * that cell's text as drawn, which is `visibleText(cell)` and not
+	 * the cell as given, so match that text: `fuzzyMatch(query,
+	 * visibleText(cell)).at`. An index outside the cell marks nothing.
+	 * Ignored where `words` is null, which keeps the marks shown
+	 * before with the rows.
+	 */
+	readonly marks?: ReadonlyMap<string, readonly number[]>;
 }
 
 export interface PickViewProps {
@@ -59,6 +89,14 @@ interface Place {
 interface Shown {
 	readonly rows: readonly PickRow[];
 	readonly notice?: string;
+	readonly marks?: Kept['marks'];
+}
+
+/** A row as drawn, and the span of it its first cell takes. */
+interface Line {
+	readonly text: string;
+	readonly from: number;
+	readonly to: number;
 }
 
 const containing =
@@ -78,6 +116,25 @@ const containing =
 		};
 	};
 
+/**
+ * `rows` with those `order` names first, in its order, then the rest
+ * as given; as given where there is no order.
+ */
+function ordered(
+	rows: readonly PickRow[],
+	order: readonly string[] | undefined,
+): readonly PickRow[] {
+	if (order === undefined) return rows;
+	const places = new Map(
+		order.map((word, at) => [word, at] as const).toReversed(),
+	);
+
+	const placeOf = ({ word }: PickRow): number =>
+		places.get(word) ?? order.length;
+
+	return rows.toSorted((a, b) => placeOf(a) - placeOf(b));
+}
+
 /** Each row's cells, and the header's, padded into aligned columns. */
 function tableOf(
 	header: readonly string[] | undefined,
@@ -85,7 +142,7 @@ function tableOf(
 	align: readonly ('left' | 'right')[],
 ): {
 	readonly head: readonly string[];
-	readonly lines: Map<string, string>;
+	readonly lines: Map<string, Line>;
 } {
 	const shown = (cells: readonly string[]) =>
 		cells.map(cell => visibleText(cell));
@@ -97,22 +154,73 @@ function tableOf(
 		(_, at) => widthOf(all, cells => cells[at] ?? ''),
 	);
 
+	/** The spaces before a cell: those that set it right, if any. */
+	const indent = (cell: string, at: number): number =>
+		align[at] === 'right'
+			? (widths[at] ?? 0) - Bun.stringWidth(cell)
+			: 0;
+
 	const lineOf = (cells: readonly string[]): string =>
 		cells
 			.map((cell, at) => {
-				const width = widths[at] ?? 0;
-				if (align[at] === 'right')
-					return ' '.repeat(width - Bun.stringWidth(cell)) + cell;
-				return at === cells.length - 1 ? cell : padColumns(cell, width);
+				const set = ' '.repeat(indent(cell, at)) + cell;
+				return at === cells.length - 1
+					? set
+					: padColumns(set, widths[at] ?? 0);
 			})
 			.join(COLUMN_GAP);
 
 	return {
 		head: header === undefined ? [] : [lineOf(shown(header))],
 		lines: new Map(
-			rows.map(({ word }, at) => [word, lineOf(body[at] ?? [])]),
+			rows.map(({ word }, at) => {
+				const cells = body[at] ?? [];
+				const first = cells[0] ?? '';
+				const from = indent(first, 0);
+				return [
+					word,
+					{ text: lineOf(cells), from, to: from + first.length },
+				];
+			}),
 		),
 	};
+}
+
+/**
+ * Where each character of `text` starts and ends, a character being
+ * what a reader takes for one: an emoji made of several is one.
+ */
+function clustersOf(text: string): (readonly [number, number])[] {
+	if (ASCII.test(text))
+		return Array.from(text, (_, at) => [at, at + 1] as const);
+	return Array.from(CLUSTERS.segment(text), ({ index, segment }) => [
+		index,
+		index + segment.length,
+	]);
+}
+
+/**
+ * `line` with the characters of its first cell at `marks` underlined
+ * in `color`; the line's text alone where nothing is marked.
+ */
+function marked(
+	{ text, from, to }: Line,
+	marks: readonly number[] | undefined,
+	color: string,
+): string | Segment[] {
+	const starts = (marks ?? [])
+		.map(at => from + at)
+		.filter(at => at >= from && at < to);
+	if (starts.length === 0) return text;
+	const style = { color, underline: true };
+	const spans: Span[] = [];
+	for (const [start, end] of clustersOf(text)) {
+		if (!starts.some(at => at >= start && at < end)) continue;
+		const last = spans.at(-1);
+		if (last?.end === start) spans[spans.length - 1] = { ...last, end };
+		else spans.push({ start, end, style, rank: 0 });
+	}
+	return segmentsOf(text, spans);
 }
 
 /**
@@ -124,7 +232,7 @@ export function PickView({
 	title,
 	sub,
 	header,
-	align = [],
+	align = LEFT,
 	rows,
 	keptBy: judged,
 	initial = '',
@@ -133,6 +241,7 @@ export function PickView({
 	onCancel,
 }: PickViewProps): ReactNode {
 	const { columns } = useWindowSize();
+	const { accent } = useTheme();
 	const keptBy = useMemo(
 		() => judged ?? containing(rows),
 		[judged, rows],
@@ -149,17 +258,27 @@ export function PickView({
 		[header, rows, align],
 	);
 
-	const settle = (query: string, { words, notice }: Kept): void => {
-		const fresh = {
-			rows:
-				words === null
-					? lastGood.current.rows
-					: rows.filter(({ word }) => words.has(word)),
-			notice,
-		};
+	// `drawn` is false for an answer that settles while the screen is
+	// being drawn, which draws it without being told to draw again.
+	const settle = (
+		query: string,
+		{ words, notice, order, marks }: Kept,
+		drawn: boolean,
+	): void => {
+		const fresh =
+			words === null
+				? { ...lastGood.current, notice }
+				: {
+						rows: ordered(
+							rows.filter(({ word }) => words.has(word)),
+							order,
+						),
+						notice,
+						marks,
+					};
 		if (words !== null) lastGood.current = fresh;
 		answers.set(query, fresh);
-		setAnswered(count => count + 1);
+		if (drawn) setAnswered(count => count + 1);
 	};
 
 	const thrown = (error: unknown): Kept => ({
@@ -167,28 +286,30 @@ export function PickView({
 		notice: messageOf(error),
 	});
 
-	const ask = (query: string): void => {
+	const ask = (query: string, drawn = true): void => {
 		if (answers.has(query) || asking.has(query)) return;
 		let answer: Kept | Promise<Kept>;
 		try {
 			answer = keptBy(query);
 		} catch (error) {
-			settle(query, thrown(error));
+			settle(query, thrown(error), drawn);
 			return;
 		}
 		if (!(answer instanceof Promise)) {
-			settle(query, answer);
+			settle(query, answer, drawn);
 			return;
 		}
 		asking.add(query);
 		void answer.catch(thrown).then(kept => {
 			asking.delete(query);
-			settle(query, kept);
+			settle(query, kept, true);
 		});
 	};
 
+	// A query still to be answered keeps the rows shown before, without
+	// their marks, which were another query's.
 	const shownFor = (query: string): Shown =>
-		answers.get(query) ?? lastGood.current;
+		answers.get(query) ?? { ...lastGood.current, marks: undefined };
 
 	const wordsOf = (query: string): string[] =>
 		shownFor(query).rows.map(({ word }) => word);
@@ -206,14 +327,19 @@ export function PickView({
 		{
 			keys: ['up', 'down'],
 			does: 'move',
-			act: (place, press) => ({
-				...place,
-				pointer: moved(
-					wordsOf(place.query),
-					place.pointer,
-					'key' in press && press.key === 'up' ? -1 : 1,
-				),
-			}),
+			act: (place, press) => {
+				// A query typed in the same read has no answer yet, and
+				// the pointer moves over its rows, not the last one's.
+				ask(place.query);
+				return {
+					...place,
+					pointer: moved(
+						wordsOf(place.query),
+						place.pointer,
+						'key' in press && press.key === 'up' ? -1 : 1,
+					),
+				};
+			},
 		},
 		{
 			keys: ['enter'],
@@ -257,9 +383,21 @@ export function PickView({
 		{ query: initial, pointer: START },
 		keys,
 	);
-	useEffect(() => ask(place.query));
-	const { rows: kept, notice } = shownFor(place.query);
-	const words = kept.map(({ word }) => word);
+	// Judged as the screen is drawn, so the frame that first shows a
+	// query shows its rows where its judge answers at once.
+	ask(place.query, false);
+	const { rows: kept, notice, marks } = shownFor(place.query);
+	const words = useMemo(() => kept.map(({ word }) => word), [kept]);
+	const lines = useMemo(
+		() =>
+			words.map(word => {
+				const line = table.lines.get(word);
+				return line === undefined
+					? ''
+					: marked(line, marks?.get(word), accent);
+			}),
+		[words, marks, table, accent],
+	);
 	return (
 		<Frame
 			title={visibleText(title)}
@@ -271,7 +409,7 @@ export function PickView({
 			{height => (
 				<PointedWindow
 					head={table.head}
-					lines={words.map(word => table.lines.get(word) ?? '')}
+					lines={lines}
 					at={pointedIn(words, place.pointer)}
 					height={height}
 					empty={empty}
