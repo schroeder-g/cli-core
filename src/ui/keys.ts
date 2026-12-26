@@ -158,6 +158,29 @@ export function dispatchKeys<S>(
 	return { state: now, stopped: false, held: [] };
 }
 
+/**
+ * A component's table as rows of the screen holding it: each binding
+ * acts on the part `get` reads and answers the state `set` puts it back
+ * in, a STOP or a WAIT as it is. A screen lists them before its own, so
+ * the component takes a key both name.
+ */
+export const keysOver =
+	<S, C>(
+		table: KeyTable<C>,
+		get: (state: S) => C,
+		set: (state: S, part: C) => S,
+	): KeyTable<S> =>
+	state =>
+		table(get(state)).map(({ act, ...named }) => ({
+			...named,
+			act: (now, press) => {
+				const next = act(get(now), press);
+				if (next === STOP) return STOP;
+				if (next === WAIT) return WAIT;
+				return set(now, next);
+			},
+		}));
+
 function labelOf<S>({ keys, label }: Binding<S>): string {
 	if (label !== undefined) return label;
 	const paired = new Map<string, string>();

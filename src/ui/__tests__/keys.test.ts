@@ -11,6 +11,7 @@ import {
 	hintsOf,
 	hintsWithin,
 	keyPressesOf,
+	keysOver,
 	listsKeys,
 	STOP,
 	WAIT,
@@ -42,6 +43,8 @@ const PLAIN: Key = {
 };
 
 const ENTER: KeyPress = { key: 'enter' };
+
+const ESC: KeyPress = { key: 'esc' };
 
 const text = (typed: string): KeyPress => ({ text: typed });
 
@@ -210,6 +213,121 @@ describe('dispatchKeys', () => {
 			dispatchKeys(table, '', [{ key: 'tab' }, text('x')]),
 		).toEqual({ state: 'first', stopped: false, held: [] });
 		expect(first).toHaveBeenCalledTimes(1);
+	});
+});
+
+interface Form {
+	readonly name: string;
+	readonly sent: number;
+	readonly left: boolean;
+}
+
+const FORM: Form = { name: '', sent: 0, left: false };
+
+/**
+ * A text field: esc clears what it holds, and is not listed while
+ * empty.
+ */
+const fieldTable: KeyTable<string> = value => [
+	{
+		keys: ['enter'],
+		does: 'keeps the name',
+		label: '⏎',
+		explains: 'keeps the name typed',
+		shown: 'help',
+		rank: 2,
+		keep: true,
+		act: now => `${now}!`,
+	},
+	...(value === ''
+		? []
+		: [{ keys: ['esc'], does: 'clears', act: () => '' }]),
+	{ keys: ['!'], does: 'stops', act: () => STOP },
+	{ keys: ['~'], does: 'waits', act: () => WAIT },
+	{
+		keys: ['typed'],
+		does: 'types',
+		act: (now: string, press: KeyPress) =>
+			now + ('text' in press ? press.text : ''),
+	},
+];
+
+/** A screen holding the field, binding enter and esc itself as well. */
+const formTable: KeyTable<Form> = form => [
+	...keysOver(
+		fieldTable,
+		(now: Form) => now.name,
+		(now, name) => ({ ...now, name }),
+	)(form),
+	{
+		keys: ['enter'],
+		does: 'sends',
+		act: now => ({ ...now, sent: now.sent + 1 }),
+	},
+	{
+		keys: ['esc'],
+		does: 'leaves',
+		act: now => ({ ...now, left: true }),
+	},
+];
+
+describe('keysOver', () => {
+	test("a component's keys come before its screen's", () => {
+		expect(dispatchKeys(formTable, FORM, [text('a'), ENTER])).toEqual({
+			state: { name: 'a!', sent: 0, left: false },
+			stopped: false,
+			held: [],
+		});
+		expect(
+			dispatchKeys(formTable, { ...FORM, name: 'a' }, [ESC]).state,
+		).toEqual(FORM);
+		expect(dispatchKeys(formTable, FORM, [ESC]).state).toEqual({
+			...FORM,
+			left: true,
+		});
+		expect(
+			dispatchKeys(formTable, FORM, [text('a'), ESC, ESC]).state,
+		).toEqual({ ...FORM, left: true });
+	});
+
+	test("passes a component's STOP and WAIT through unchanged", () => {
+		expect(
+			dispatchKeys(formTable, FORM, [text('a'), text('!'), text('b')]),
+		).toEqual({
+			state: { ...FORM, name: 'a' },
+			stopped: true,
+			held: [],
+		});
+		expect(
+			dispatchKeys(formTable, FORM, [text('a'), text('~'), text('b')]),
+		).toEqual({
+			state: { ...FORM, name: 'a' },
+			stopped: false,
+			held: [text('~'), text('b')],
+		});
+	});
+
+	test("names the component's keys before its screen's, each binding as the component wrote it", () => {
+		const composed = formTable({ ...FORM, name: 'a' });
+		expect(hintsOf(composed)).toEqual([
+			['esc', 'clears'],
+			['!', 'stops'],
+			['~', 'waits'],
+			['type', 'types'],
+			['enter', 'sends'],
+			['esc', 'leaves'],
+		]);
+		expect(helpOf(composed)[0]).toEqual(['⏎', 'keeps the name typed']);
+		const { act: _, ...named } = composed[0]!;
+		expect(named).toEqual({
+			keys: ['enter'],
+			does: 'keeps the name',
+			label: '⏎',
+			explains: 'keeps the name typed',
+			shown: 'help',
+			rank: 2,
+			keep: true,
+		});
 	});
 });
 
