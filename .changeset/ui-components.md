@@ -13,6 +13,6 @@
 - The selects: `Select`, `MultiSelect`, `SelectOption`, `Selecting`, `MultiSelecting`, `selecting`, `multiSelecting`, `selectKeys`, `multiSelectKeys`, `SelectKeys`, `MultiSelectKeys` and `pointedOf`.
 - The fuzzy picker: `FuzzyPicker`, `fuzzyKept`, `fuzzyMatch` and `FuzzyMatch`.
 - The tree select: `TreeSelect`, `TreeNode`, `TreeRow`, `TreeState`, `TreeKeys`, `treeStateOf`, `treeKeys`, `rowsOf`, `isBranch`, `pointedNode`, `treeScroll` and `toggled`.
-- The wizard: `Wizard`, `wizardStep`, `wizardOf`, `wizardKeys`, `useWizard`, `WizardStep`, `WizardStepSpec`, `WizardGiven`, `WizardState` and `WizardKeys`.
+- The wizard: `Wizard`, `wizardStep`, `wizardOf`, `wizardKeys`, `useWizard`, `WizardStep`, `WizardStepSpec`, `WizardGiven`, `WizardState`, `WizardKeys`, `WizardOptions` and `Wizarding`.
 
 `/ui` loads Jotai beside Ink and React; `/screen` loads it only for a view given a `theme`. `jotai` is the one dependency added, and no renderer, layout engine or reconciler is.

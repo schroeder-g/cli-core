@@ -96,6 +96,8 @@ const COMPONENTS: Readonly<Record<string, readonly string[]>> = {
 		'WizardStep',
 		'WizardState',
 		'WizardKeys',
+		'WizardOptions',
+		'Wizarding',
 		'wizardStep',
 		'wizardOf',
 		'wizardKeys',
