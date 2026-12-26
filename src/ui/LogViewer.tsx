@@ -8,7 +8,6 @@ import type { LogFollower, LogLine } from '../process/follower.ts';
 import { Hints } from './atoms/Hints.tsx';
 import { Notice } from './atoms/Notice.tsx';
 import { Title } from './atoms/Title.tsx';
-import { SEPARATOR } from './glyphs.ts';
 import type { Hint } from './hints.ts';
 import { useHelp } from './hooks/useHelp.ts';
 import { useLeave } from './hooks/useLeave.ts';
@@ -23,21 +22,18 @@ import { isInterrupt } from './ScreenFrame.tsx';
 import { highlight, paint } from './paint.ts';
 import type { Rule } from './paint.ts';
 import { pressesOf } from './presses.ts';
+import { useTheme } from './theme.tsx';
 
 /** The rows assumed when the terminal does not say. */
 const DEFAULT_ROWS = 24;
 
-/** The colours the sources take, in order; a seventh starts over. */
-const NAME_COLORS: readonly string[] = [
-	'cyan',
-	'green',
-	'magenta',
-	'yellow',
-	'blue',
-	'red',
-];
-
 const PROMPT_CURSOR = '▏';
+
+/**
+ * The colour of a line's name once its source is no longer listed: it
+ * has no place among the theme's source colours.
+ */
+const UNLISTED = 'white';
 
 /** The screen row the name strip is on: under the title and a blank. */
 const STRIP_ROW = 3;
@@ -60,8 +56,23 @@ export interface LogViewerProps {
 	readonly rules?: readonly Rule[];
 }
 
-const colorOf = (names: readonly string[], name: string): string =>
-	NAME_COLORS[names.indexOf(name) % NAME_COLORS.length] ?? 'white';
+/**
+ * The colour of `name` among `names`: the theme's `sources` in order,
+ * starting over past the last, none where the theme has none, and
+ * `UNLISTED` for a name the follower no longer lists.
+ */
+function colorOf({
+	sources,
+	names,
+	name,
+}: {
+	readonly sources: readonly string[];
+	readonly names: readonly string[];
+	readonly name: string;
+}): string | undefined {
+	const at = names.indexOf(name);
+	return at < 0 ? UNLISTED : sources[at % sources.length];
+}
 
 /** The chip of each name as the strip lays it out: `n name`. */
 const chipOf = (name: string, at: number): string =>
@@ -71,12 +82,13 @@ const chipOf = (name: string, at: number): string =>
 function nameAt(
 	names: readonly string[],
 	x: number,
+	separator: string,
 ): string | undefined {
 	let from = 1;
 	for (const [at, name] of names.entries()) {
 		const to = from + Bun.stringWidth(chipOf(name, at));
 		if (x >= from && x < to) return name;
-		from = to + Bun.stringWidth(SEPARATOR);
+		from = to + Bun.stringWidth(separator);
 	}
 	return undefined;
 }
@@ -131,13 +143,18 @@ function Names({
 	readonly names: readonly string[];
 	readonly hidden: ReadonlySet<string>;
 }) {
+	const { sources, separator } = useTheme();
 	return (
 		<Text>
 			{names.map((name, at) => (
 				<Text key={name}>
-					{at > 0 ? <Text dimColor>{SEPARATOR}</Text> : null}
+					{at > 0 ? <Text dimColor>{separator}</Text> : null}
 					<Text
-						color={hidden.has(name) ? undefined : colorOf(names, name)}
+						color={
+							hidden.has(name)
+								? undefined
+								: colorOf({ sources, names, name: name })
+						}
 						dimColor={hidden.has(name)}
 						strikethrough={hidden.has(name)}
 					>
@@ -163,6 +180,7 @@ const Line = memo(function Line({
 	readonly regex: RegExp | undefined;
 	readonly rules: readonly Rule[];
 }) {
+	const { sources } = useTheme();
 	const painted = useMemo(
 		() => paint(line.text, rules),
 		[line.text, rules],
@@ -175,7 +193,9 @@ const Line = memo(function Line({
 		<Box flexShrink={0}>
 			<Labeled
 				label={
-					<Text color={colorOf(names, line.name)}>{line.name}</Text>
+					<Text color={colorOf({ sources, names, name: line.name })}>
+						{line.name}
+					</Text>
 				}
 				width={nameWidth + 2}
 			>
@@ -204,6 +224,7 @@ export function LogViewer({
 	rules = LOG_RULES,
 }: LogViewerProps): ReactNode {
 	const leave = useLeave();
+	const { separator, warning } = useTheme();
 	const snapshot = useStore(logs);
 	const { names, hidden, pattern, regex, problem, visible } = snapshot;
 	const { rows } = useWindowSize();
@@ -288,7 +309,7 @@ export function LogViewer({
 	useMouse({
 		onClick: ({ x, y }) => {
 			if (y !== STRIP_ROW) return;
-			const name = nameAt(names, x);
+			const name = nameAt(names, x, separator);
 			if (name !== undefined) logs.toggle(name);
 		},
 		onWheel: direction => scroll(-direction),
@@ -316,14 +337,14 @@ export function LogViewer({
 					names={names}
 					hidden={hidden}
 				/>
-				<Text dimColor>{SEPARATOR}</Text>
+				<Text dimColor>{separator}</Text>
 				{prompt === undefined ? (
 					<Text>
 						<Text dimColor>/ </Text>
 						{pattern === '' ? (
 							<Text dimColor>no pattern</Text>
 						) : (
-							<Text color='yellow'>{pattern}</Text>
+							<Text color={warning}>{pattern}</Text>
 						)}
 					</Text>
 				) : (
@@ -332,7 +353,7 @@ export function LogViewer({
 						<Text inverse>{`${prompt}${PROMPT_CURSOR}`}</Text>
 						<Text
 							dimColor
-						>{`${SEPARATOR}enter applies${SEPARATOR}esc abandons`}</Text>
+						>{`${separator}enter applies${separator}esc abandons`}</Text>
 					</Text>
 				)}
 			</Box>
@@ -374,9 +395,9 @@ export function LogViewer({
 					{visible.length === 0
 						? 'showing 0 of 0'
 						: `showing ${start + 1}-${end} of ${visible.length}`}
-					{anchor === undefined ? `${SEPARATOR}following` : ''}
+					{anchor === undefined ? `${separator}following` : ''}
 					{snapshot.lines.length !== visible.length
-						? `${SEPARATOR}${snapshot.lines.length - visible.length} filtered out`
+						? `${separator}${snapshot.lines.length - visible.length} filtered out`
 						: ''}
 				</Text>
 			</Box>

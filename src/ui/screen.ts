@@ -19,6 +19,7 @@ import type {
 } from './ChecklistView.tsx';
 import type { LogViewerProps } from './LogViewer.tsx';
 import type { Kept, PickRow, PickViewProps } from './PickView.tsx';
+import type { PartialTheme } from './theme.tsx';
 import {
 	MOUSE_OFF,
 	MOUSE_ON,
@@ -227,6 +228,11 @@ export interface ScreenOptions {
 	readonly presentation?: Presentation;
 	/** Draws on stderr, so stdout carries only what the screen answers. */
 	readonly onStderr?: boolean;
+	/**
+	 * The colours and glyphs this screen draws with, over the default
+	 * theme; no other screen takes them.
+	 */
+	readonly theme?: PartialTheme;
 }
 
 /**
@@ -255,8 +261,9 @@ export interface ViewSpec<T, P> extends Presenting<T, NoInfer<P>> {
  * Draws the view `view` loads inside the screen frame until it ends,
  * and answers the value it ended with through `exit.done`, or
  * `undefined` on an interrupt or when the input ended first. Ink, React
- * and the view load only here. `T` comes from where the answer goes,
- * or from the `exit` parameter's type when nothing names it there.
+ * and the view load only here, and a `theme` is held in a scope of the
+ * view's own. `T` comes from where the answer goes, or from the `exit`
+ * parameter's type when nothing names it there.
  */
 export async function presentView<T, P extends object>({
 	io,
@@ -266,21 +273,35 @@ export async function presentView<T, P extends object>({
 	from,
 	presentation = from === undefined ? {} : WHOLE_SCREEN,
 	onStderr = false,
+	theme,
 }: ViewSpec<T, P>): Promise<T | undefined> {
 	return draw<T>(
 		{ ...io, screen: onStderr ? io.stderr : io.stdout },
 		refusal,
 		async exit => {
-			const [{ createElement }, { ScreenFrame }, component] =
+			const [{ createElement }, { ScreenFrame }, component, scope] =
 				await Promise.all([
 					import('react'),
 					import('./ScreenFrame.tsx'),
 					view(),
+					theme === undefined
+						? undefined
+						: import('./theme.tsx').then(({ ThemeScope }) => ({
+								ThemeScope,
+								theme,
+							})),
 				]);
+			const drawn = createElement(component, props(exit));
 			return createElement(ScreenFrame, {
 				from,
 				onInterrupt: () => exit.interrupt(),
-				children: createElement(component, props(exit)),
+				children:
+					scope === undefined
+						? drawn
+						: createElement(scope.ThemeScope, {
+								theme: scope.theme,
+								children: drawn,
+							}),
 			});
 		},
 		presentation,
@@ -338,6 +359,8 @@ export interface PickerSpec<C extends Context = Context> {
 	readonly title?: (ctx: C) => string;
 	/** What the title is over; `which <noun>` by default. */
 	readonly sub?: string;
+	/** The colours and glyphs the pick screen draws with. */
+	readonly theme?: PartialTheme;
 }
 
 const rowOf = (offer: string | Offer): PickRow => {
@@ -395,6 +418,7 @@ export function picker<C extends Context>(
 				}),
 				onStderr: true,
 				presentation: { alternate: true },
+				theme: spec.theme,
 			});
 			return word === undefined ? undefined : { word, completes: true };
 		} finally {

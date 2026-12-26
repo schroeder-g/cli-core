@@ -2,7 +2,7 @@ import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
 
-import { POINTER } from '../glyphs.ts';
+import { useTheme } from '../theme.tsx';
 
 export interface PointedWindowProps {
 	/** Lines drawn above the window, dim, a table's header say. */
@@ -80,6 +80,7 @@ export function PointedWindow({
 	headingOf,
 	rowLines,
 }: PointedWindowProps): ReactNode {
+	const { pointer } = useTheme();
 	const last = useRef(0);
 	const fits = height - head.length;
 	const { top, shown } = windowed(
@@ -120,10 +121,10 @@ export function PointedWindow({
 						<Text
 							key={line}
 							bold={on}
-							color={on ? 'cyan' : undefined}
+							color={on ? pointer.color : undefined}
 							wrap='truncate-end'
 						>
-							{`${on ? POINTER : ' '} ${lines[line] ?? ''}`}
+							{`${on ? pointer.glyph : ' '} ${lines[line] ?? ''}`}
 						</Text>
 					);
 				})
