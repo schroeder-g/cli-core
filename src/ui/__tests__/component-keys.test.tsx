@@ -4,7 +4,6 @@ import {
 	dialogKeys,
 	dispatchKeys,
 	helpOf,
-	hintsOf,
 	KEY_NAMES,
 	multiSelecting,
 	multiSelectKeys,
@@ -21,6 +20,7 @@ import {
 	wizardStep,
 } from '../index.ts';
 import type {
+	Binding,
 	KeyPress,
 	KeyTable,
 	Scroll,
@@ -42,14 +42,11 @@ interface Answers {
 	readonly mode: string;
 }
 
-/** How a hint spells a key that it does not spell as the table does. */
-const SPELLED: Readonly<Record<string, string>> = {
-	up: '↑',
-	down: '↓',
-	left: '←',
-	right: '→',
-	' ': 'space',
-	typed: 'type',
+/**
+ * How a label a binding writes for itself spells a key, where it is not
+ * the key's own name.
+ */
+const WRITTEN: Readonly<Record<string, string>> = {
 	pageup: 'PgUp',
 	pagedown: 'PgDn',
 };
@@ -65,9 +62,6 @@ const PRESSES: readonly KeyPress[] = [
 
 /** The presses deep a sweep goes from its first state. */
 const DEPTH = 3;
-
-/** The states a sweep stops at, however many more the presses reach. */
-const LIMIT = 400;
 
 const ROWS = 30;
 
@@ -127,55 +121,68 @@ const STEPS = [
 
 const noop = (): void => {};
 
-/** Whether `label`, a hint's keys, names `key`. */
-function names(label: string, key: string): boolean {
-	const spelled = SPELLED[key] ?? key;
-	return label
-		.split(' ')
-		.some(word =>
-			spelled.length === 1 && word.length <= 2
-				? word.includes(spelled)
-				: word === spelled,
-		);
+/** A state as text, two states that hold the same reading the same. */
+const written = (state: unknown): string =>
+	JSON.stringify(state, (_, value: unknown) =>
+		value instanceof Set ? [...value].map(String).toSorted() : value,
+	);
+
+/**
+ * The keys `bindings` take that their ? list names on no row. The list
+ * holds every row the hint line does. A label the table derives spells
+ * each key of its binding, so only a label a binding writes is read.
+ */
+function unnamedIn<S>(bindings: readonly Binding<S>[]): string[] {
+	const rows = helpOf(bindings);
+	const named = new Set(
+		bindings
+			.filter(binding => binding.shown !== 'never')
+			.flatMap(({ keys, label }, at) => {
+				const words = rows[at]?.[0].split(' ');
+				if (words === undefined) return [];
+				return label === undefined
+					? keys
+					: keys.filter(key => words.includes(WRITTEN[key] ?? key));
+			}),
+	);
+	return bindings
+		.flatMap(binding => binding.keys)
+		.filter(key => !named.has(key));
 }
 
 /**
  * A sweep of `table` from `start`, through every press, `DEPTH` presses
- * deep.
+ * deep, a state counted once however it is reached; nothing caps it,
+ * the presses and the depth bounding the states.
  */
 const swept = <S,>(table: KeyTable<S>, start: S): Swept => ({
 	unnamed: () => {
-		const reached = new Set<S>([start]);
+		const reached = new Map<string, S>([[written(start), start]]);
 		let edge: readonly S[] = [start];
 		for (let depth = 0; depth < DEPTH; depth += 1) {
 			const next: S[] = [];
 			for (const state of edge)
 				for (const press of PRESSES) {
 					const after = dispatchKeys(table, state, [press]).state;
-					if (reached.size < LIMIT && !reached.has(after)) {
-						reached.add(after);
-						next.push(after);
-					}
+					const text = written(after);
+					if (reached.has(text)) continue;
+					reached.set(text, after);
+					next.push(after);
 				}
 			edge = next;
 		}
 		return [
 			...new Set(
-				[...reached].flatMap(state => {
-					const bindings = table(state);
-					const labels = [
-						...hintsOf(bindings),
-						...helpOf(bindings),
-					].map(([label]) => label);
-					return bindings
-						.flatMap(binding => binding.keys)
-						.filter(key => !labels.some(label => names(label, key)));
-				}),
+				[...reached.values()].flatMap(state => unnamedIn(table(state))),
 			),
 		];
 	},
 });
 
+/**
+ * Every key table the components export. `FuzzyPicker` exports none and
+ * is not swept: it reads its own keys, as the `PickView` it is does.
+ */
 const TABLES: readonly (readonly [name: string, swept: Swept])[] = [
 	[
 		'a text input',

@@ -30,6 +30,7 @@ const COMPONENTS: Readonly<Record<string, readonly string[]>> = {
 	'molecules/LoadingState.tsx': ['LoadingState'],
 	'molecules/OrderedList.tsx': ['OrderedList', 'OrderedItem'],
 	'keys.ts': ['keysOver'],
+	'paint.ts': ['segmentsOf', 'Span'],
 	'hooks/useScroll.ts': [
 		'Scroll',
 		'ScrollWindow',
@@ -75,7 +76,7 @@ const COMPONENTS: Readonly<Record<string, readonly string[]>> = {
 	'Select.tsx': ['Select'],
 	'MultiSelect.tsx': ['MultiSelect'],
 	'fuzzy.ts': ['FuzzyMatch', 'fuzzyMatch', 'fuzzyKept'],
-	'FuzzyPicker.tsx': ['FuzzyPicker'],
+	'FuzzyPicker.tsx': ['FuzzyPicker', 'FuzzyPickerProps'],
 	'tree.ts': [
 		'TreeNode',
 		'TreeRow',
@@ -106,6 +107,117 @@ const COMPONENTS: Readonly<Record<string, readonly string[]>> = {
 	'Wizard.tsx': ['Wizard'],
 };
 
+/**
+ * What `/ui` exported before the components and the README's row names,
+ * the older components among them.
+ */
+const OLDER_NAMED: readonly string[] = [
+	'back',
+	'Binding',
+	'Checkbox',
+	'ChecklistView',
+	'Columns',
+	'dispatchKeys',
+	'Frame',
+	'helpOf',
+	'hintLine',
+	'Hints',
+	'hintsOf',
+	'hintsWithin',
+	'hintWidth',
+	'Kept',
+	'KEY_NAMES',
+	'KeyHelp',
+	'KeyPress',
+	'keyPressesOf',
+	'KeyTable',
+	'Labeled',
+	'Link',
+	'listsKeys',
+	'LOG_RULES',
+	'logRules',
+	'LogViewer',
+	'moved',
+	'Notice',
+	'OneLine',
+	'Painted',
+	'Pane',
+	'PickRow',
+	'PickView',
+	'PickViewProps',
+	'pointedIn',
+	'PointedWindow',
+	'Pointer',
+	'pressesOf',
+	'QueryLine',
+	'Row',
+	'ScreenFrame',
+	'Status',
+	'StatusRow',
+	'STOP',
+	'Title',
+	'useHelp',
+	'useKeyed',
+	'useScreen',
+	'WAIT',
+];
+
+/**
+ * What `/ui` exported before the components and the README's row leaves
+ * out: helpers, constants and types, no component. A name that joins
+ * the entry joins a list here, or `COMPONENTS`, or the test fails.
+ */
+const OLDER_UNNAMED: readonly string[] = [
+	'CHECKLIST',
+	'Checklist',
+	'ChecklistItem',
+	'ChecklistRules',
+	'ChecklistScreen',
+	'ChecklistScreenKeys',
+	'ChecklistViewProps',
+	'Dispatched',
+	'FrameProps',
+	'HandOver',
+	'Help',
+	'highlight',
+	'Hint',
+	'hintsFitting',
+	'hyperlink',
+	'isInterrupt',
+	'isLeftPress',
+	'KeyedOptions',
+	'KeyName',
+	'LogViewerProps',
+	'Look',
+	'LOOKS',
+	'MOUSE_OFF',
+	'MOUSE_ON',
+	'MouseHandlers',
+	'MouseReport',
+	'mouseReports',
+	'MOVE',
+	'paint',
+	'PANE_FRAME',
+	'PointedWindowProps',
+	'POINTER',
+	'Press',
+	'QUIT',
+	'rowWidth',
+	'Rule',
+	'Screen',
+	'ScreenKeys',
+	'Segment',
+	'SEPARATOR',
+	'splitReports',
+	'Tone',
+	'useChecklist',
+	'useChecklistScreen',
+	'useLeave',
+	'useMouse',
+	'useStore',
+	'wheelOf',
+];
+
 const NAMES = Object.values(COMPONENTS).flat();
 
 /**
@@ -132,8 +244,10 @@ const ADDED = 'jotai';
 const UI_ROW = /^\| `\/ui` \|.*$/m;
 
 /**
- * Every name a module exports, its types among them, declared in
- * `module` or re-exported.
+ * Every name a module exports, its types among them, with the file that
+ * declares it. `tools/api/snapshot.ts` walks exports the same way and
+ * stays apart: it is a script that runs on import, exports nothing, and
+ * reads the built `.d.ts` files, where this reads the sources.
  */
 function exportsOf(module: string): Map<string, string> {
 	const program = ts.createProgram([module], {
@@ -167,29 +281,20 @@ function exportsOf(module: string): Map<string, string> {
 
 test('the ui entry exports every component', () => {
 	const exported = exportsOf(join(ROOT, 'src', 'ui', 'index.ts'));
-	const missing = Object.entries(COMPONENTS).flatMap(([file, names]) =>
-		names
-			.filter(
-				name => exported.get(name) !== join(ROOT, 'src', 'ui', file),
-			)
-			.map(name => `${name} from ${file}`),
+	const misplaced = Object.entries(COMPONENTS).flatMap(
+		([file, names]) =>
+			names
+				.filter(
+					name => exported.get(name) !== join(ROOT, 'src', 'ui', file),
+				)
+				.map(name => `${name} from ${file}`),
 	);
-	expect(missing).toEqual([]);
-});
-
-test('the ui entry exports nothing of a component the list leaves out', () => {
-	const listed = new Set(NAMES);
-	const files = new Set(
-		Object.keys(COMPONENTS)
-			.filter(file => file !== 'keys.ts')
-			.map(file => join(ROOT, 'src', 'ui', file)),
+	expect(misplaced).toEqual([]);
+	// Every export is one the lists know, so a new module's cannot ship
+	// unlisted, nor a new name of an older module.
+	expect([...exported.keys()].toSorted()).toEqual(
+		[...NAMES, ...OLDER_NAMED, ...OLDER_UNNAMED].toSorted(),
 	);
-	const unlisted = [
-		...exportsOf(join(ROOT, 'src', 'ui', 'index.ts')),
-	].flatMap(([name, file]) =>
-		files.has(file) && !listed.has(name) ? [name] : [],
-	);
-	expect(unlisted).toEqual([]);
 });
 
 test('the ui entry adds no dependency', () => {
@@ -209,7 +314,9 @@ test('the README names every ui component', () => {
 	const row =
 		UI_ROW.exec(readFileSync(join(ROOT, 'README.md'), 'utf8'))?.[0]
 		?? '';
-	expect(NAMES.filter(name => !row.includes(`\`${name}\``))).toEqual(
-		[],
-	);
+	expect(
+		[...NAMES, ...OLDER_NAMED].filter(
+			name => !row.includes(`\`${name}\``),
+		),
+	).toEqual([]);
 });
