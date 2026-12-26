@@ -29,6 +29,12 @@ const DEFAULT_ROWS = 24;
 
 const PROMPT_CURSOR = '▏';
 
+/**
+ * The colour of a line's name once its source is no longer listed: it
+ * has no place among the theme's source colours.
+ */
+const UNLISTED = 'white';
+
 /** The screen row the name strip is on: under the title and a blank. */
 const STRIP_ROW = 3;
 
@@ -51,15 +57,22 @@ export interface LogViewerProps {
 }
 
 /**
- * The colour of `name` among `names`: the theme's source colours in
- * order, starting over past the last, and none where the theme has
- * none.
+ * The colour of `name` among `names`: the theme's `sources` in order,
+ * starting over past the last, none where the theme has none, and
+ * `UNLISTED` for a name the follower no longer lists.
  */
-const colorOf = (
-	colors: readonly string[],
-	names: readonly string[],
-	name: string,
-): string | undefined => colors[names.indexOf(name) % colors.length];
+function colorOf({
+	sources,
+	names,
+	name,
+}: {
+	readonly sources: readonly string[];
+	readonly names: readonly string[];
+	readonly name: string;
+}): string | undefined {
+	const at = names.indexOf(name);
+	return at < 0 ? UNLISTED : sources[at % sources.length];
+}
 
 /** The chip of each name as the strip lays it out: `n name`. */
 const chipOf = (name: string, at: number): string =>
@@ -140,7 +153,7 @@ function Names({
 						color={
 							hidden.has(name)
 								? undefined
-								: colorOf(sources, names, name)
+								: colorOf({ sources, names, name: name })
 						}
 						dimColor={hidden.has(name)}
 						strikethrough={hidden.has(name)}
@@ -180,7 +193,7 @@ const Line = memo(function Line({
 		<Box flexShrink={0}>
 			<Labeled
 				label={
-					<Text color={colorOf(sources, names, line.name)}>
+					<Text color={colorOf({ sources, names, name: line.name })}>
 						{line.name}
 					</Text>
 				}
@@ -303,7 +316,12 @@ export function LogViewer({
 	});
 	const start = Math.max(0, end - height);
 	const shown = visible.slice(start, end);
-	const nameWidth = widthOf(names, name => name);
+	// Each line takes the width as a prop, and it follows the names alone:
+	// a scroll leaves it, and every line already shown, as they were.
+	const nameWidth = useMemo(
+		() => widthOf(names, name => name),
+		[names],
+	);
 	return (
 		<Box
 			flexDirection='column'

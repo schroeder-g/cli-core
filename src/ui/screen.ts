@@ -284,17 +284,22 @@ export async function presentView<T, P extends object>({
 					import('react'),
 					import('./ScreenFrame.tsx'),
 					view(),
-					theme === undefined ? undefined : import('./theme.tsx'),
+					theme === undefined
+						? undefined
+						: import('./theme.tsx').then(({ ThemeScope }) => ({
+								ThemeScope,
+								theme,
+							})),
 				]);
 			const drawn = createElement(component, props(exit));
 			return createElement(ScreenFrame, {
 				from,
 				onInterrupt: () => exit.interrupt(),
 				children:
-					scope === undefined || theme === undefined
+					scope === undefined
 						? drawn
 						: createElement(scope.ThemeScope, {
-								theme,
+								theme: scope.theme,
 								children: drawn,
 							}),
 			});

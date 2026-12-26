@@ -1,18 +1,27 @@
-import { mapValues } from 'es-toolkit/object';
-import { atom, createStore, Provider, useAtomValue } from 'jotai';
-import { useEffect, useState } from 'react';
+import { mapValues, omitBy } from 'es-toolkit/object';
+import { isEqual, isUndefined } from 'es-toolkit/predicate';
+import { atom, createStore, useAtomValue } from 'jotai';
+import { createContext, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { LOOKS, POINTER, SEPARATOR } from './glyphs.ts';
 import type { Look, Tone } from './glyphs.ts';
 
-/** The colours and glyphs every component draws with. */
+/**
+ * The colours and glyphs the components draw with. A colour is one
+ * Ink's `Text` takes: a name such as `red` or `cyanBright`, `#rrggbb`,
+ * `rgb(r, g, b)` or `ansi256(n)`; any other string draws plain. A glyph
+ * is one cell wide: rows keep their columns by counting it as one.
+ */
 export interface Theme {
 	/** How each tone reads: its glyph and its colour. */
 	readonly looks: Readonly<Record<Tone, Look>>;
 	/** What the pointed row opens with, and the colour that row takes. */
 	readonly pointer: Look;
-	/** How two things on one line keep apart. */
+	/**
+	 * How two things on one line keep apart. A hint line keeps
+	 * `SEPARATOR` whatever this says.
+	 */
 	readonly separator: string;
 	/** The colour of what stands out: a link, a notice that informs. */
 	readonly accent: string;
@@ -24,17 +33,14 @@ export interface Theme {
 
 /**
  * The part of a theme a program sets: a tone's glyph or colour alone,
- * the pointer's, or any other token. What it leaves out is the
- * default's.
+ * the pointer's, or any other token. What it leaves out, or gives as
+ * `undefined`, is the default's, but for a look's `color`, where
+ * `undefined` draws that look plain.
  */
-export interface PartialTheme {
+export type PartialTheme = Partial<Omit<Theme, 'looks' | 'pointer'>> & {
 	readonly looks?: Readonly<Partial<Record<Tone, Partial<Look>>>>;
 	readonly pointer?: Partial<Look>;
-	readonly separator?: string;
-	readonly accent?: string;
-	readonly warning?: string;
-	readonly sources?: readonly string[];
-}
+};
 
 /** What a component draws with under no `ThemeScope`. */
 export const DEFAULT_THEME: Theme = {
@@ -46,33 +52,53 @@ export const DEFAULT_THEME: Theme = {
 	sources: ['cyan', 'green', 'magenta', 'yellow', 'blue', 'red'],
 };
 
+/** `look` with what `set` gives: its glyph if any, its colour if named. */
+const lookOver = (look: Look, set: Partial<Look> = {}): Look => ({
+	glyph: set.glyph ?? look.glyph,
+	color: 'color' in set ? set.color : look.color,
+});
+
+/** The whole theme `set` makes: what it sets, over the default. */
+export function themeOf({
+	looks = {},
+	pointer,
+	...tokens
+}: PartialTheme): Theme {
+	return {
+		...DEFAULT_THEME,
+		...omitBy(tokens, isUndefined),
+		looks: mapValues(DEFAULT_THEME.looks, (look, tone) =>
+			lookOver(look, looks[tone]),
+		),
+		pointer: lookOver(DEFAULT_THEME.pointer, pointer),
+	};
+}
+
 /**
- * What a store's theme sets over the default. A `ThemeScope` sets it in
- * a store of its own; Jotai's default store, one per process, keeps it
- * empty.
+ * What a scope's theme sets over the default, in the store that scope
+ * makes. No component reads it from any other store, Jotai's default
+ * store among them, so a write there themes nothing.
  */
 export const themeAtom = atom<PartialTheme>({});
 
-/** A store's theme whole: what it sets, over the default. */
-const wholeAtom = atom((get): Theme => {
-	const { looks = {}, pointer, ...tokens } = get(themeAtom);
-	return {
-		looks: mapValues(DEFAULT_THEME.looks, (look, tone) => ({
-			...look,
-			...looks[tone],
-		})),
-		pointer: { ...DEFAULT_THEME.pointer, ...pointer },
-		separator: tokens.separator ?? DEFAULT_THEME.separator,
-		accent: tokens.accent ?? DEFAULT_THEME.accent,
-		warning: tokens.warning ?? DEFAULT_THEME.warning,
-		sources: tokens.sources ?? DEFAULT_THEME.sources,
-	};
-});
+/** A store's theme whole. */
+const wholeAtom = atom(get => themeOf(get(themeAtom)));
+
+type Store = ReturnType<typeof createStore>;
+
+/**
+ * The store the nearest scope made; under no scope, one that nothing
+ * writes. Only `useTheme` reads it, so a scope leaves a program's own
+ * atoms, and its own Jotai providers, as they were.
+ */
+const ScopeStore = createContext<Store>(createStore());
 
 /**
  * Draws `children` with `theme` over the default theme. The theme is
  * held in a store this scope makes, so it reaches nothing outside the
- * scope, and a scope inside another starts from the default again.
+ * scope, and a scope inside another starts from the default again. A
+ * theme that changes is drawn at once, and one equal to the last, a
+ * new object or not, draws nothing again.
  */
 export function ThemeScope({
 	theme,
@@ -81,16 +107,16 @@ export function ThemeScope({
 	readonly theme: PartialTheme;
 	readonly children: ReactNode;
 }): ReactNode {
-	const [store] = useState(() => {
+	const [held, setHeld] = useState(theme);
+	if (held !== theme && !isEqual(held, theme)) setHeld(theme);
+	const store = useMemo(() => {
 		const made = createStore();
-		made.set(themeAtom, theme);
+		made.set(themeAtom, held);
 		return made;
-	});
-	useEffect(() => {
-		store.set(themeAtom, theme);
-	}, [store, theme]);
-	return <Provider store={store}>{children}</Provider>;
+	}, [held]);
+	return <ScopeStore value={store}>{children}</ScopeStore>;
 }
 
 /** The theme of the nearest `ThemeScope`, or the default under none. */
-export const useTheme = (): Theme => useAtomValue(wholeAtom);
+export const useTheme = (): Theme =>
+	useAtomValue(wholeAtom, { store: useContext(ScopeStore) });
