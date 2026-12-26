@@ -1,8 +1,9 @@
-import { Box, Text } from 'ink';
+import { Text } from 'ink';
 import type { ReactNode } from 'react';
 
-import { padColumns } from '../../core/text.ts';
+import { padColumns, visibleText } from '../../core/text.ts';
 import { useTheme } from '../theme.tsx';
+import { OneRow } from './OneRow.tsx';
 
 /** The blank that holds the cells of `glyph`. */
 const blank = (glyph: string): string =>
@@ -10,10 +11,13 @@ const blank = (glyph: string): string =>
 
 /**
  * One option of a list, on one row: the pointer or its blank, the
- * `done` glyph or its blank when the list selects (`selected` given),
- * the label, then a dim description. The pointed row takes the
- * pointer's colour and a disabled one is dim. Cut at `width` or else at
- * the edge.
+ * `done` glyph or its blank, the label, then a dim description.
+ * `pointed` is the row the pointer is on; `selected` is a chosen one. A
+ * list that selects passes `selected={false}` on its other rows: left
+ * out, a row holds no cells for the glyph. The pointed row reads bold
+ * in the pointer's colour and a disabled one is dim. A hidden character
+ * in the text, a newline say, is escaped. Cut at `width` or else at the
+ * edge.
  */
 export function ListItem({
 	label,
@@ -33,8 +37,9 @@ export function ListItem({
 	const { pointer, looks } = useTheme();
 	const { glyph, color } = looks.done;
 	return (
-		<Box {...(width === undefined ? {} : { width, flexShrink: 0 })}>
+		<OneRow width={width}>
 			<Text
+				bold={pointed}
 				color={pointed ? pointer.color : undefined}
 				dimColor={disabled}
 				wrap='truncate-end'
@@ -47,11 +52,11 @@ export function ListItem({
 						</Text>{' '}
 					</>
 				)}
-				{label}
+				{visibleText(label)}
 				{description === undefined ? null : (
-					<Text dimColor>{`  ${description}`}</Text>
+					<Text dimColor>{`  ${visibleText(description)}`}</Text>
 				)}
 			</Text>
-		</Box>
+		</OneRow>
 	);
 }
