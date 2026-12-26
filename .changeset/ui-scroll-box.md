@@ -1,0 +1,7 @@
+---
+'@four7/cli-core': minor
+---
+
+`/ui` gains a scroll box: a window a fixed number of rows tall over any rows a program draws. `ScrollBox({ count, height, scroll, rowOf, keyOf, empty })` draws the rows of `count` that `height` holds, `rowOf(index)` answering each as one terminal row and `keyOf(index)` its key, cuts each row to one line, and where the rows do not all fit keeps its last row for a count worded as `PointedWindow` words it, `1 to 9 of 30`; over no rows it says `empty`, or draws nothing. A row is drawn again only when its index or `rowOf` changes, so with a `rowOf` kept between renders a scroll of one row renders the one row that entered, whatever the count.
+
+Its place is a `Scroll`, the first row shown as `top` and, where the box points at a row, that row as `at`, which the screen holds in its own state. `scrollKeys(count, height)` is its key table: ↑↓ move a row, PgUp and PgDn a page, `g` and `G` to the first and the last row, the pointed row where the scroll has one, the window following only as far as it must, and the window itself otherwise. No key moves past either end, a key that moves nothing answers the scroll it was handed, and the table lists no key where nothing can move. `scrolledTo(scroll, at, count, height)` answers the scroll that keeps row `at` in view, pointing at it where the scroll points, for a click or a pointer that follows its row. `windowOf(scroll, count, height)` answers the first row shown and how many are, which is how a screen maps a clicked line to its row.
