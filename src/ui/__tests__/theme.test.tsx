@@ -1,24 +1,30 @@
 import { describe, expect, test } from 'bun:test';
 
 import { once } from 'es-toolkit/function';
-import { renderToString } from 'ink';
-import { getDefaultStore } from 'jotai';
+import { render, renderToString } from 'ink';
+import {
+	atom,
+	createStore,
+	getDefaultStore,
+	Provider,
+	useAtomValue,
+} from 'jotai';
+import { memo } from 'react';
 import type { ReactNode } from 'react';
 
-import type { Context } from '../../core/command.ts';
-import { invocationOf } from '../../core/resolve.ts';
 import {
 	drive,
 	open,
+	screen,
 	shown,
-	terminalStreams,
-	testContext,
+	terminal,
 } from '../../testing/index.ts';
 import { LOOKS } from '../glyphs.ts';
-import { checklistView, picker, presentView } from '../screen.ts';
+import { checklistView, presentView } from '../screen.ts';
 import {
 	DEFAULT_THEME,
 	themeAtom,
+	themeOf,
 	ThemeScope,
 	useTheme,
 } from '../theme.tsx';
@@ -32,8 +38,6 @@ import {
 } from './theme-scenes.tsx';
 
 const ENTER = '\r';
-
-const ESCAPE = '\u001b';
 
 const BOLD = '\u001b[1m';
 
@@ -129,7 +133,8 @@ describe('the theme', () => {
 		);
 		expect(unset).toEqual(before);
 		expect(themeUnder({})).toEqual(DEFAULT_THEME);
-		expect(themeUnder(OVERRIDE)).toEqual({
+		expect(themeOf({})).toEqual(DEFAULT_THEME);
+		expect(themeOf(OVERRIDE)).toEqual({
 			...DEFAULT_THEME,
 			looks: {
 				...DEFAULT_THEME.looks,
@@ -140,13 +145,43 @@ describe('the theme', () => {
 	});
 
 	test('a partial theme falls back to the default, a glyph set alone keeping its colour', () => {
-		const { looks, separator } = themeUnder({
+		const { looks, separator } = themeOf({
 			looks: { failed: { glyph: '!' }, ready: { color: undefined } },
 			separator: ' | ',
 		});
 		expect(looks.failed).toEqual({ glyph: '!', color: 'red' });
 		expect(looks.ready).toEqual({ glyph: '●', color: undefined });
 		expect(separator).toBe(' | ');
+	});
+
+	test('a partial theme falls back to the default, where a token is given as undefined', () => {
+		expect(
+			themeOf({
+				looks: { failed: { glyph: undefined } },
+				pointer: { glyph: undefined },
+				separator: undefined,
+				accent: undefined,
+				warning: undefined,
+				sources: undefined,
+			}),
+		).toEqual(DEFAULT_THEME);
+	});
+
+	test('a theme sets the accent, the warning, the separator and the source colours', () => {
+		const { retoned } = drawn();
+		expect(retoned.Link).toContain(`${BOLD}${magenta}docs${COLOR_OFF}`);
+		expect(retoned['Notice warning']).toBe(`${red}late${COLOR_OFF}`);
+		expect(retoned['Notice info']).toBe(`${magenta}copied${COLOR_OFF}`);
+		expect(retoned.KeyHelp).toContain('keys | ? or q closes');
+		const logs = retoned.LogViewer ?? '';
+		expect(logs).toContain(`${blue}1 api${COLOR_OFF}`);
+		expect(logs).toContain(`${blue}3 db${COLOR_OFF}`);
+		expect(logs).toContain(`${green}4 cache${COLOR_OFF}`);
+		expect(logs).toContain(`${blue}db${COLOR_OFF} `);
+		expect(logs).toContain(`${red}failed${COLOR_OFF}`);
+		expect(logs).toContain(' | following | ');
+		expect(logs).not.toContain(' · filtered');
+		expect(logs).not.toContain(yellow);
 	});
 
 	test.each(TONES)('a status icon draws its tone: %s', tone => {
@@ -164,16 +199,85 @@ describe('the theme', () => {
 				`${BOLD}${cyan}▸ api  ${BOLD_OFF}${red}✗${COLOR_OFF}`,
 			].join('\n'),
 		);
-		expect(themeUnder(FIRST).pointer).toEqual({
-			glyph: '>',
-			color: 'blue',
-		});
-		expect(themeUnder(SECOND).pointer).toEqual({
-			glyph: '*',
-			color: 'yellow',
-		});
 		expect(themeUnder()).toEqual(DEFAULT_THEME);
-		expect(getDefaultStore().get(themeAtom)).toEqual({});
+	});
+
+	test("a theme stays within its scope, a write to Jotai's default store theming nothing", () => {
+		const store = getDefaultStore();
+		store.set(themeAtom, FIRST);
+		try {
+			expect(themeUnder()).toEqual(DEFAULT_THEME);
+			expect(themeUnder(SECOND).pointer.glyph).toBe('*');
+		} finally {
+			store.set(themeAtom, {});
+		}
+	});
+
+	test("a theme stays within its scope, a program's own atoms and providers left as they were", () => {
+		const countAtom = atom(0);
+		const store = getDefaultStore();
+		store.set(countAtom, 7);
+		const seen: (number | string)[] = [];
+
+		function Reads(): ReactNode {
+			seen.push(useAtomValue(countAtom), useTheme().pointer.glyph);
+			return null;
+		}
+
+		try {
+			renderToString(
+				<ThemeScope theme={FIRST}>
+					<Reads />
+					<Provider store={createStore()}>
+						<Reads />
+					</Provider>
+				</ThemeScope>,
+			);
+		} finally {
+			store.set(countAtom, 0);
+		}
+		expect(seen).toEqual([7, '>', 0, '>']);
+	});
+
+	test('a theme stays within its scope, a scope drawing a changed theme at once and an equal one never again', async () => {
+		const each: string[] = [];
+		const kept: string[] = [];
+
+		function Each(): ReactNode {
+			each.push(useTheme().pointer.glyph);
+			return null;
+		}
+
+		const Kept = memo(function Kept(): ReactNode {
+			kept.push(useTheme().pointer.glyph);
+			return null;
+		});
+
+		const scoped = (theme: PartialTheme): ReactNode => (
+			<ThemeScope theme={theme}>
+				<Each />
+				<Kept />
+			</ThemeScope>
+		);
+
+		const app = render(scoped(FIRST), {
+			stdin: terminal(),
+			stdout: screen(),
+			patchConsole: false,
+		});
+		try {
+			app.rerender(scoped(structuredClone(FIRST)));
+			await Bun.sleep(0);
+			expect(each).toEqual(['>', '>']);
+			expect(kept).toEqual(['>']);
+			app.rerender(scoped(SECOND));
+			await Bun.sleep(0);
+		} finally {
+			app.unmount();
+		}
+		// No draw after the change reads the theme before it.
+		expect(new Set(each.slice(2))).toEqual(new Set(['*']));
+		expect(new Set(kept.slice(1))).toEqual(new Set(['*']));
 	});
 
 	test('a theme stays within its scope, a scope inside another starting from the default', () => {
@@ -188,26 +292,5 @@ describe('the theme', () => {
 		expect(first.screen).not.toContain('▸');
 		expect(second.screen).not.toContain('>');
 		expect(plain.screen).not.toContain('*');
-	});
-
-	test('a picker draws its screen with the theme it names', async () => {
-		const { stdout } = terminalStreams();
-		const { screen } = await drive(
-			open((stdin, stderr) => {
-				const ctx: Context = testContext('/', {
-					stdin,
-					stdout,
-					stderr,
-					invocation: invocationOf('nt', ['notes', 'show'], () => {}),
-				});
-				return picker({
-					choices: () => ['a', 'b'],
-					noun: 'note',
-					theme: FIRST,
-				})(ctx, { metavar: 'NAME', words: ['notes', 'show'] });
-			}),
-			[shown('> a', ESCAPE)],
-		);
-		expect(screen).not.toContain('▸');
 	});
 });

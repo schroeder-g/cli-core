@@ -10,7 +10,8 @@ import { Divider } from '../atoms/Divider.tsx';
 import { ListItem } from '../atoms/ListItem.tsx';
 import { ProgressBar } from '../atoms/ProgressBar.tsx';
 import { ThemeScope } from '../theme.tsx';
-import { drawings } from './theme-scenes.tsx';
+import type { SCENES } from './drawing-scenes.tsx';
+import { inColor } from './in-color.tsx';
 
 /** A terminal wider than any row drawn here. */
 const COLUMNS = 80;
@@ -28,7 +29,11 @@ const CYAN = '\u001b[36m';
 const COLOR_OFF = '\u001b[39m';
 
 /** The atoms as a terminal with colours shows them, drawn once. */
-const coloured = once(() => drawings().drawing);
+const coloured = once(
+	() =>
+		inColor(Bun.resolveSync('./drawing-scenes.tsx', import.meta.dir))
+			.drawing as Record<keyof typeof SCENES.drawing, string>,
+);
 
 const linesOf = (node: ReactNode, columns = COLUMNS): string[] =>
 	stripVTControlCharacters(renderToString(node, { columns })).split(
