@@ -52,7 +52,11 @@ export interface LogViewerProps {
 	readonly backKey?: string;
 	/** What the keys call a source; `log` by default. */
 	readonly noun?: string;
-	/** How each line is painted; `LOG_RULES` by default. */
+	/**
+	 * How each line is painted; `LOG_RULES` by default. Pass the same
+	 * array on each render: a new one paints and renders every shown
+	 * line again.
+	 */
 	readonly rules?: readonly Rule[];
 }
 
@@ -136,7 +140,7 @@ function typed(
  * The names as a filter strip: its number, each in its colour, dim when
  * hidden.
  */
-function Names({
+const Names = memo(function Names({
 	names,
 	hidden,
 }: {
@@ -164,7 +168,7 @@ function Names({
 			))}
 		</Text>
 	);
-}
+});
 
 /** One log line: its name in the name's colour, then the text painted. */
 const Line = memo(function Line({
@@ -316,8 +320,8 @@ export function LogViewer({
 	});
 	const start = Math.max(0, end - height);
 	const shown = visible.slice(start, end);
-	// Each line takes the width as a prop, and it follows the names alone:
-	// a scroll leaves it, and every line already shown, as they were.
+	// The width follows the names alone, so a scroll does not measure them
+	// again.
 	const nameWidth = useMemo(
 		() => widthOf(names, name => name),
 		[names],
