@@ -11,7 +11,7 @@ export interface FuzzyPickerProps extends PickViewProps {
 	 * first cell holds the query's characters in order, case aside, best
 	 * match first. The word and the other cells are not searched.
 	 */
-	readonly keptBy?: PickViewProps['keptBy'];
+	readonly keptBy?: NonNullable<PickViewProps['keptBy']>;
 }
 
 /**
